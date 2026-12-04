@@ -1,5 +1,88 @@
 # Local verification and continuous integration
 
+## Concurrent verification lanes (D528, local)
+
+Verified on 3 December 2026 on local branch `test-cleanup`, for decision
+[D528](decisions.md#d528--concurrent-verification-lanes-inside-a-job-local-branch).
+The groups ran in a Linux x86-64 container limited to 4 processors, with .NET
+SDK 10.0.402, Node 24.22.0, stock PostgreSQL 19.0 and headless Google Chrome
+158, from a disposable repository holding a copy of the working tree. Every
+database check created its own disposable cluster with synthetic data. Hosted
+runs followed; see [the hosted runs](#hosted-runs) below.
+
+| Check | Result |
+| --- | --- |
+| Runner unit tests (`python3 -m unittest tests.test_check_all`, Linux) | 61 passed, including the six lane tests |
+| `tools/check_all.py --group repository --jobs 3` | Passed in 78 s: 6 checks in three lanes, including 249 repository unit tests |
+| `tools/check_all.py --group managed --jobs 3` | Passed in 859 s: 92 checks in three lanes. Not shorter than the sequential hosted job of about 13.5 minutes; its two MarketData checks each took about 530 s side by side |
+| `tools/check_all.py --group lifecycle --jobs 3`, with a second container building on the same host | Failed after 1,506 s. 29 of 37 checks passed, `check_physical_option_value.py` failed with `synthetic_read_was_accepted`, and the runner started none of the remaining 7 |
+| `tools/check_physical_option_value.py` alone, before the fixture change | Passed in 193 s |
+| `tools/check_all.py --group lifecycle --jobs 3`, alone on the host, before the fixture change | Passed in 1,651 s: all 37 checks in three lanes, after about 5 minutes of preparation per lane without an npm download cache |
+| `tools/check_physical_option_value.py` alone, after the fixture change | Passed in 135 s, 29 printed checks |
+
+The failed run exposed a wall-clock dependency, not shared state between lanes.
+The physical option admission fixture let a 60-second grant run down to its last
+second and then opened a new session that had to bind the grant before it
+expired. Under load the session bound the successor grant. The fixture now
+starts the probe with five seconds left and waits on the deadline itself.
+
+Not established locally: the duration of a sequential `lifecycle` run in the
+same container, and a three-lane run of any integration group other than
+`lifecycle`.
+
+### Hosted runs
+
+CI now uses two lanes for `database` and the integration groups. Both runs below
+used three, and no hosted run has yet used two.
+
+On 4 December 2026 a manually dispatched full gate ran on GitHub-hosted
+`ubuntu-24.04` runners in a fork, on commit `c70763eb` (run 47253987891). That
+commit carries the lanes, the fixture change and three lanes for `database` and
+the integration groups only. All 20 groups passed, and the gate completed in
+40 minutes from dispatch.
+
+The comparison is with four sequential full runs of 3 December 2026 on the
+upstream repository, so the runners may not be identical.
+
+| Group | Hosted run with lanes | Earlier sequential runs |
+| --- | --- | --- |
+| `gas` | 34 min | 62–90 min |
+| `lifecycle` | 31 min | 50–75 min |
+| `physical` | 30 min | 37–38 min |
+| `gas-native` | 27 min | 38–51 min |
+| `gas-browser` | 27 min | 31–47 min |
+| `standard` | 27 min | 26–29 min |
+| `portfolio` | 25 min | 40–58 min |
+| `trading` | 21 min | 35–54 min |
+| `risk` | 20 min | 30–41 min |
+| `ppa` | 15 min | 29–41 min |
+| `reference` | 14 min | 24–28 min |
+| `workspace` | 14 min | 22–33 min |
+| `assistant` | 12 min | 17–21 min |
+| `database` | 11 min | 18–26 min |
+| `exchange`, one check | 40 min | 40–64 min |
+| `settlement`, one check | 17 min | 14–23 min |
+| `managed`, one checkout | 18 min | 10–17 min |
+
+`exchange` is now the longest job. It holds a single check, which lanes do not
+split.
+
+The same day a pull request run on the upstream repository, on commit `87b935cf`
+with the same three lanes (run 47260502846), failed. Sixteen groups passed. Four
+groups each lost one check to a time limit, and every other check in those
+groups passed:
+
+| Group | Check | Limit exceeded |
+| --- | --- | --- |
+| `reference` | custom curve graphs and editor | 180 s for the browser suite, after a cancelled query (SQLSTATE 57014) in a market-closes read |
+| `risk` | large retained report custody and exact reconstruction | Monte Carlo job submission returned 503 `risk_job_outcome_unknown`, after a cancelled query (SQLSTATE 57014) |
+| `portfolio` | generated pilot close, actual worker and immutable report | 90 s for `dotnet publish` of the worker |
+| `gas-browser` | `check_gas_balance_fee_browser` | 900 s for the browser script |
+
+Not established: that two lanes keep these checks inside their limits, and how
+long the groups take with two. Other wall-clock windows of a few seconds remain
+in the native helpers.
+
 ## Persisted exchange intake, native observation promotion and workspace (D527, local)
 
 Verified on 3 December 2026 on branch `exchange-intake-workspace` over

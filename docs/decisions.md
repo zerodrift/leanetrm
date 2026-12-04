@@ -11724,3 +11724,47 @@ quote units; creating phantom `trading.publications` or batch rows on duplicate
 D238 imports; silently self-comparing clearing statement positions without
 explicit opt-in; or exposing synthetic loopback import/margin proxy controls in
 hosted mode.
+
+## D528 — Concurrent verification lanes inside a job (local branch)
+
+D405 runs each verification group as one job whose checks run one after another,
+so a job lasts the sum of its checks. D528 lets `tools/check_all.py --jobs N` run
+a group's checks in up to N concurrent lanes on the same runner. It changes no
+check, group or selection rule, and the default remains one sequential run in
+the checkout.
+
+Each lane copies the checkout's tracked and unignored files into a temporary
+directory, runs the group's preparation there (locked restores, `npm ci` and
+builds, marked `prepares` in the gate), and then takes unstarted checks from a
+queue shared by the lanes. Every check runs exactly once, in a tree where checks
+run one at a time. A lane's output is printed whole when its command ends. A
+failure lets running checks finish, starts no further check and fails the group.
+CI passes `--jobs 2` to the database and integration jobs. The `repository`,
+`frontend` and `managed` jobs keep one checkout: in local qualification three
+lanes did not shorten `managed`, whose time is two processor-bound checks.
+
+Lanes share the runner's processors, so a check that depends on a short
+wall-clock window or a fixed time limit is more exposed. One such window, in the
+physical option admission fixture, missed under load and now waits on the
+deadline itself. CI first used three lanes: one hosted full run passed, and the
+next lost four checks in four jobs to time limits, so CI uses two. Other
+windows of a few seconds remain in the native helpers; the
+[verification record](verification.md#concurrent-verification-lanes-d528-local)
+states what was run.
+
+Lanes are separate checkouts because disposable databases are not the only
+resource a check uses: many checks rebuild, run or publish the API check project
+or the worker from the tree they run in. See
+[the tools guide](../tools/README.md#concurrent-lanes).
+
+Rejected:
+
+- Running checks concurrently in one checkout. Concurrent builds of one project
+  write the same intermediate and output files.
+- Marking individual checks as safe to share a checkout. The property depends on
+  every helper a check imports, and nothing would detect a later regression.
+- Copying build outputs into each lane instead of preparing there. Restored
+  project state records absolute paths, and a moved build is not a locked build
+  of that tree.
+- More matrix jobs. Each needs its own runner, and jobs of a full run already
+  start late when several runs overlap.
