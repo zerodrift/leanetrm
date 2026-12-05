@@ -11754,3 +11754,41 @@ limit; the separately enabled product-and-expiry reader returned the series in
 bounded results.
 
 These are branch checks. CI, merge and production deployment are separate gates.
+
+
+## Release envelope file bound (5 December 2026)
+
+D538 raises the release reader's file bound from 512 to 8,192. Against a
+512-file reader the three new file-bound checks failed: the release with
+migration `0508` (513 files) and the 8,192-file release were refused at the
+expansion limit, and the 8,193-file check found 512 files written. With the
+raised bound they pass, together with the deployer's quarantine of a release
+past the bound.
+
+The check on the present inventory packs every migration, 488 when these checks
+ran, under its own name and bytes. In a scratch copy it failed for a migration
+of 1 MiB + 1 byte and for three names outside the reader's pattern, and passed
+for a migration of exactly 1 MiB. Nineteen single-change variants of the
+reader's file and byte bounds were each run against the release checks in a
+scratch copy; every one failed at least one check. On 400 generated archives,
+valid and malformed, the 8,192-file reader and the reader at `d21031f9` gave
+the same result and left the same files, except where the earlier reader
+stopped at its 512th file.
+
+An isolated unmodified PostgreSQL 19.0 database on a private socket, with
+`db/bootstrap.sql` and migrations `0001` to `0488` applied in order, gave
+`pg_dump --schema-only` output of 11,056,845 bytes (8,868,060 after 388
+migrations) in a form the deployer's schema fingerprint accepts. The database
+was removed. This measures the output that the installed updater bounds at
+32 MiB; the updater itself was not run.
+
+The release and worker-release unit checks passed (49 tests), and so did the
+unit discovery that the `repository` group runs (305 tests). After `master` at
+`83d7fe02`, which adds migration `0489`, was merged into the branch, the unit
+discovery passed again (306 tests). The locked `ruff` and `ty` report nothing
+on the changed definitions.
+
+Not run: `tools/check_all.py`, the Docker release qualification
+(`tools/check_release_docker.py`), a published release, an installed host and
+Linux CI. These are branch checks. CI, merge and production deployment are
+separate gates.

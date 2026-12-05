@@ -2985,6 +2985,21 @@ attestation admission, bounded data-only packaging, isolated candidate checks an
 interruption/retention controls. Automatic database upgrades and rollback of
 financial state remain outside that contract. See [pilot operations](hosted-pilot.md) for release gates and limits.
 
+D538 raises the release envelope's file bound from 512 to 8,192, which leaves
+7,699 migrations beyond the 488 measured on 2026-12-05. Each installation needs
+that reader installed by hand before the poll that is to deploy a head with
+migration `0508` or later; see
+[pilot operations](hosted-pilot.md#automated-release-distribution). It is
+checked with synthetic bundles only, not with a published release or on an
+installed host. Three limits remain open. The installed updater refuses a schema
+dump above 32 MiB. The dump is 10.5 MiB at 488 migrations and, at the growth of
+the last hundred, passes that near migration 1,500, so the updater needs a
+changed bound and a hand install before an installation's schema reaches it.
+The packager does not read back the bundle it builds, so a bundle that every
+reader refuses, for example one whose expansion passes 2 GiB, can be published.
+The repository check on the present inventory fails only once a bound is
+exceeded.
+
 The standard execution-policy extension (D158) separates real exchange definitions
 from generated price observations and installation seeding. Qualification covers
 explicit execution eligibility, date-only source preservation, source/role matching,
