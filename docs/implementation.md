@@ -1996,10 +1996,11 @@ the pricing model or load observation values or the unit-conversion catalog.
 The browser retains navigation separately from the full workspace and hydrates
 the latter only for consumers of its definitions, references or source pins.
 Hydration must match the same account, selection, context and revision pins;
-late responses cannot restore an earlier view. Existing full workspace endpoints
-retain their response contracts. Every definition and reference read orders its
-rows by the table's primary key within the selected revision, so identical pins
-give identical arrays whatever plan the database chooses.
+late responses cannot restore an earlier view. The full workspace endpoints, an
+operator inspection read (D144), retain their response contracts. Every
+definition and reference read orders its rows by the table's primary key within
+the selected revision, so identical pins give identical arrays whatever plan the
+database chooses.
 
 First dated-curve pricing explicitly requests complete workspace metadata with
 the evaluation. Both projections share one bound authorized model read; catalog
@@ -3299,14 +3300,15 @@ Report mode distinguishes an existing close from a generated close. Typed receip
 rows retain interval input revisions, shape and collected actual sources, asset
 versions and payment discount provenance.
 
-Migration 0094 adds the admission and report relationships. The new claim overload
-accepts an explicit supported-operation list. Old signatures keep their historical
-operation set, and a generated-v1 occurrence containing PPA positions is blocked
-before a legacy worker can omit them. Existing jobs, runs and reports are not
-renamed. The existing-close processor shares the report phase and cannot publish
-market prices. Retained reads reuse certified contexts instead of certifying later
-corrections. Current owner/service authority and the live occurrence fence remain
-mandatory, including after blocking reads and before report publication.
+Migration 0094 adds the admission and report relationships and a claim that names
+its supported operations; migration 0498 dropped the earlier claim signatures,
+which named none. A claim naming `generated_pilot_close_v1` blocks an occurrence of
+it that contains PPA positions instead of running it without them. Existing jobs,
+runs and reports are not renamed. The existing-close processor shares the report
+phase and cannot publish market prices. Retained reads reuse certified contexts
+instead of certifying later corrections. Current owner/service authority and the
+live occurrence fence remain mandatory, including after blocking reads and before
+report publication.
 
 Bound admission needs exact immutable series headers before a worker profile
 exists. The metadata helper is owned by `openetrm_interval_metadata_reader`, a

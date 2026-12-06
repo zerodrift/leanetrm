@@ -236,7 +236,7 @@ internal static class VolSurfaceCurveTermStructureChecks
         RetainedGasMember Member(Side side, bool receive) => new(side.Id, D(receive ? "1" : "-1"), ExactRatio.One,
             BookedSideProgram.Compile(ScheduleDefinitionCompiler.Generate(side, lifecycle: ScheduleLifecycleSelection.StartedPhysicalDelivery)), 0);
         var instrument = new RetainedGasInstrument(f.Instrument.Id, [Member(gas, true), Member(payment, false)],
-            [assignment], [assignment.Lookup], [right], marks);
+            [assignment], [0, 0], [assignment.Lookup], [right], marks);
         var q = ExactQuantity.FromRatio(new(10000, 1), f.Quote.Quantity);
         var rawState = f.State([new(0, from, q, q, PhysicalLifecycle.ContractQuantity, [])]);
         var state = new PhysicalCashState(rawState.TradeId, rawState.BindingId, new(D("10000"), f.Quote.Quantity),

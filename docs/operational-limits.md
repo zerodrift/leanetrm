@@ -37,13 +37,16 @@ listed limit is configurable or that a release has been qualified.
   SHA-256 configuration identity. A fixed startup guard precedes bootstrap only.
   Page admission is atomic; logout releases capacity and a full hosted registry
   reclaims only sign-ins verified ended by the database.
-- Version 2 requires an integer `previewRecipeSampleReferences` for custom-curve
-  preparation. An operator can lower it in the host limits or in the standalone
-  preview's process-limits file. Startup checks it against the positive range in
-  the [versioned engine policy](../src/OpenEtrm.MarketData/CustomCurves/recipe-preparation-v1.json).
-  Existing version 1 settings keep their original configuration digest and
-  preparation allowance. Retained valuation and risk replay use the versioned
-  engine allowance independently of the current host setting.
+- Version 2 is the only accepted implementation. It requires an integer
+  `previewRecipeSampleReferences` for custom-curve preparation. An operator can
+  lower it in the host limits or in the standalone preview's process-limits file.
+  Startup checks it against the positive range in the
+  [versioned engine policy](../src/OpenEtrm.MarketData/CustomCurves/recipe-preparation-v1.json)
+  and refuses version 1 limits, which named no budget; naming the policy's
+  maximum keeps the allowance version 1 applied, under a new configuration
+  digest ([pilot operations guide](hosted-pilot.md#removed-compatibility-entry-points)).
+  Retained valuation and risk replay use the versioned engine allowance
+  independently of the current host setting.
 - This budget counts references while preparing a recipe's panels. Two branches
   that consume the same samples still count both uses. The check can follow
   database reads for selecting the inputs. It applies to draft, saved and

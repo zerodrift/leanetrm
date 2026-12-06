@@ -3002,9 +3002,7 @@ a change removes what it replaces, including obsolete tables and superseded
 code, and ships a tested transition for stored data or declares the transition
 unsupported. Guides still describe compatibility paths written before D541: the deal
 ticket's reconstruction of fields absent from a retained predecessor command
-format ([gas payment entry](deal-ticket.md#gas-payment-entry-d447)), pooled
-geometry as the compatibility path for direct calls without a source map
-([instrument schedule](instrument-contracts.md#instrument-schedule-d446)) and
+format ([gas payment entry](deal-ticket.md#gas-payment-entry-d447)) and
 pre-0465 volatility surface revisions read as legacy history
 ([surface definitions](vol-surfaces.md#surface-definitions-dated-default-shocks-and-product-bindings-d513--d514--d518--d522)).
 The code also keeps earlier versions readable for retained data: `date_schedule_v1`

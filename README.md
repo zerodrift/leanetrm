@@ -674,8 +674,8 @@ statement reconciliation and financial-accounting work for each.
 
 - **Page assistant:** bounded delegated reads, human-approved business proposals,
   page guidance, selection questions and presentation walkthroughs, plus recorded
-  conversations, provider configuration and usage accounting. You can enable
-  search of your own chat history for an individual question. Walkthroughs use
+  conversations, provider configuration and usage accounting. You can allow it
+  to search your own chat history in Personal Settings. Walkthroughs use
   supported native controls and stop at unsaved edits. They can fill an unsaved
   futures, swap or futures option ticket from terms you state (option tickets:
   D535, merged through PR #491); booking stays with you. On P&L explain the
