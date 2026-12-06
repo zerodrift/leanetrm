@@ -13454,3 +13454,115 @@ transaction time is this decision's reading of a correction and awaits the
 owner's confirmation. An `unchanged` outcome writes no trade revision, so the
 native futures endpoints do not see its request id; reuse of that id there is
 not refused. Only futures executions are covered, as for booking.
+
+## D544 — The installation decides what the assistant may do, for all pages and page by page
+
+Date: 2026-12-06. Status: implemented on branch `claude/peaceful-keller-9wnid5`
+(pending review; not merged or deployed).
+
+Context. The owner has directed that the repository stays a blank slate an
+installation shapes for itself, prompts included, with nothing hard-coded for
+the assistant beyond limiting its tools. Page prompts already let an
+installation guide the assistant on each page. What the assistant may do there
+was fixed in code: the operation catalog and the agent version's tools. An
+installation that wanted the assistant to read a page but not propose changes on
+it, or to keep one tool off one page, had no way to say so.
+
+Decision.
+- **Settings are versioned installation configuration.** Migration
+  `0492_assistant_page_settings.sql` stores settings for the scope `application`
+  (shown as All pages) and for each page, as immutable versions saved with an
+  expected version and an idempotent request id, exactly as page prompts are.
+  Saving and reading them needs `ManageAssistantPrompts`.
+- **Each setting is allow, deny or absent.** A scope may set `page` (open and
+  read the page), `reads` (reads and previews), `proposals` (commands prepared
+  for approval), `tools` (one choice per agent tool) and `operations` (one
+  choice per operation id). The database accepts only these names and values; the
+  application accepts only tools it implements and operations of its catalog, a
+  page naming only operations it owns.
+- **A page's own choice comes first, then All pages, then allow.** An operation
+  follows the page that owns it, wherever an entry page also shows it, so one
+  choice governs it. A tool choice applies on the page the question was asked
+  from: a denied tool is not offered to the model on that turn.
+- **Settings only narrow.** The agent version's tools, the person's permissions,
+  the catalog and the person's approval of every proposal still apply. A denied
+  page is not read, discovered, opened, or shown in a walkthrough step; a denied operation is not
+  discovered, read or proposed. Each refusal is `page_setting_denied`.
+- **A turn keeps the settings it was asked under.** Every scope's version
+  current at ask is pinned to the turn and added to the worker's start answer.
+- **The assistant never changes its own settings.** It may read the settings
+  directory on AI settings; saving them is not in its catalog.
+- **Nothing is seeded.** With no settings an installation behaves exactly as
+  before this decision.
+
+Consequences. Opening a page in code (D545) no longer forces it on every
+installation: each may close it, or any of its operations, without a code
+change. The private codebase search tool registers as an agent tool, so these
+settings govern it page by page with no wiring of its own.
+
+Verification. The .NET checks cover precedence and validation; the assistant
+workspace integration check saves, retries and conflicts settings, denies a page,
+an operation and a tool on a real turn, checks the pinned versions, clears them
+and checks that the next turn inherits again, and closes a page's proposals while
+its reads stay. The provider check's inventory of tables and definer functions is
+updated. The web test covers the saved request.
+
+Independent adversarial review found that a walkthrough could still go to, or show
+steps on, a page the settings close, through a target a typed read had issued; the
+walkthrough now refuses such a page. A missing settings pin at start now fails the
+turn instead of reading as no settings. The editor names tools and operations in
+words, keeping their identities as the saved values.
+
+Remaining limitations. A proposal prepared while allowed can still be approved
+after a later save denies it: approval is the person's own act under their own
+authority. Read tools tied to one data source (`read_market_data`,
+`read_trades` and the like) are governed by their `tools` choice, not by the
+page they read. The runtime set version is unchanged.
+
+## D545 — Vol surfaces, Surface definitions and Options are open to the assistant
+
+Date: 2026-12-06. Status: implemented on branch `claude/peaceful-keller-9wnid5`
+(pending review; not merged or deployed).
+
+Context. The three pages were identity-only: a question could be asked from
+them, but the assistant read nothing there, so the volatility film could not be
+led by the assistant. With D544 each installation may close what code opens.
+
+Decision.
+- **Vol surfaces** reads its stored surface, axes and library at the turn's
+  context through the page's own handlers, and the close sweep choices as
+  current data. A fit is a proposal the person approves. Enrolling a close sweep
+  stays the person's own control.
+- **Surface definitions** reads its definitions at the turn's context. Saving a
+  draft definition is a proposal. Publishing stays the person's: it names a draft,
+  and the read at the turn's context shows only published definitions. The page is
+  read where it is shown and
+  issues no navigation target: a person opens it from Vol surfaces, as the page
+  does. Shock defaults and bindings are not catalogued: their handlers read their
+  request body themselves, so the catalog cannot describe it.
+- **Options** reads listings, positions, a holding, strategy setup and analysis
+  at the turn's context, and an operation's status as current data. Booking is a
+  proposal the person approves; this replaces the earlier rule that an option
+  booking is never proposed (D535). Exercise, assignment, instructions and expiry
+  run through Lifecycle, whose actions are already proposals; the Options page's
+  own event routes are retired and are not catalogued.
+- Migration `0493_assistant_surface_option_pages.sql` adds Vol surfaces and
+  Options to the navigation targets. No permission, grant or command is added:
+  each operation keeps its handler's permissions, temporal checks and request
+  identity.
+
+Verification. The integration check reads Vol surfaces and Surface definitions,
+discovers Options' booking proposal and that the retired event routes are not
+offered, navigates to Options, reads option positions at a
+retained context exactly as the page reads them, and closes the Options page's
+proposals through settings while its reads stay.
+
+Independent adversarial review found that `options/status` reads current data and
+was classed as a pinned read, that the Options event routes always refuse, and that
+publishing could not be prepared from the pinned read; each is corrected as above.
+
+Remaining limitations. The remaining identity-only pages (physical power, REC
+inventory, the facility views, the gas and crude workbenches and bookings, curve
+definitions, dashboard and the physical entry tickets) are not opened by this
+decision.
+

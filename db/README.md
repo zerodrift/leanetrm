@@ -26,6 +26,13 @@ application. See [current implementation](../docs/implementation.md) and
 
 Recent schema groups and their contracts:
 
+- [0493](migrations/0493_assistant_surface_option_pages.sql) adds Vol surfaces and
+  Options to the assistant's navigation targets. Surface definitions is read where it is
+  shown and is not a target. No permission, grant or command is added (D545).
+- [0492](migrations/0492_assistant_page_settings.sql) stores the installation's
+  assistant settings for all pages and for each page as immutable versions, pins every
+  scope's version to each turn at ask and adds them to the worker's start answer.
+  Saving needs `ManageAssistantPrompts`; nothing is seeded (D544).
 - [0491](migrations/0491_exchange_execution_amendments.sql) reports later
   exchange revisions of a booked execution stream and records reviewed
   amendments of the booked futures trade, or that a revision changed nothing,
