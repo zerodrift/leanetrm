@@ -2,14 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   activePerspective,
+  buildDockArrangement,
   clonePresetToDraft,
+  defaultPanelConfig,
+  dockUnavailablePanels,
+  firstAvailableLanding,
   formatUnavailableReason,
   pageLabelForDesk,
   perspectiveSelectValue,
   parseSelectValue,
   reconcileLanding,
+  slugifyDockId,
   visibleGroupsForPerspective,
 } from '../dist/perspectives-model.js';
+import {restoreArrangement} from '../dist/dock-model.js';
 
 const sampleCatalog = {
   pages: [
@@ -19,6 +25,11 @@ const sampleCatalog = {
     { id: 'physical-operations', label: 'Trade deliveries', group: 'Scheduling' },
     { id: 'delivery', label: 'Delivery prices', group: 'Markets' },
     { id: 'risk-scenarios', label: 'Scenarios & Greeks', group: 'Risk' },
+  ],
+  composablePanels: [
+    { kind: 'blotter', label: 'Positions & trades', group: 'Trading', supportsChannels: true },
+    { kind: 'curves', label: 'Forward curves & prices', group: 'Markets', supportsChannels: true },
+    { kind: 'risk_jobs', label: 'Risk reports & runs', group: 'Risk', supportsChannels: false },
   ],
   blotterViews: ['Power Positions'],
   presets: [
@@ -36,10 +47,22 @@ const sampleCatalog = {
       landing: { kind: 'page', target: 'physical-power' },
       sidebar: {
         groups: [
+          { label: 'Composed desk', entries: [{ kind: 'dock', dockId: 'power-desk' }] },
           { label: 'Trading', entries: [{ kind: 'page', id: 'physical-power' }, { kind: 'page', id: 'futures' }] },
           { label: 'Markets', entries: [{ kind: 'page', id: 'delivery' }] },
         ],
       },
+      docks: [
+        {
+          id: 'power-desk',
+          name: 'Power Trading Desk',
+          panels: [
+            { panelId: 'blotter', kind: 'blotter', title: null, linkChannel: 'a', config: defaultPanelConfig('blotter') },
+            { panelId: 'curves', kind: 'curves', title: null, linkChannel: 'a', config: defaultPanelConfig('curves') },
+          ],
+          arrangement: buildDockArrangement(['blotter', 'curves'], 'primary_right'),
+        },
+      ],
     },
     {
       code: 'lng',
@@ -83,7 +106,17 @@ const sampleCatalog = {
   ],
   selection: { version: 's1', selectedKind: 'personal', presetCode: null, perspectiveId: 'p1' },
   selectionUnavailable: null,
-  limits: { maxPerspectives: 20, maxGroups: 8, maxEntriesPerGroup: 16, maxNameLength: 60, maxGroupLabelLength: 40 },
+  limits: {
+    maxPerspectives: 20,
+    maxGroups: 8,
+    maxEntriesPerGroup: 16,
+    maxNameLength: 60,
+    maxGroupLabelLength: 40,
+    maxDocks: 8,
+    maxPanelsPerDock: 6,
+    maxPanelTitleLength: 40,
+    maxDockDepth: 3,
+  },
 };
 
 test('perspective select value round-trips presets and personal perspectives', () => {
@@ -127,30 +160,81 @@ test('LNG desk labels physical-operations as Cargoes while other desks label it 
   assert.equal(pageLabelForDesk('futures', 'Blotter', 'lng'), 'Blotter');
 });
 
-test('clonePresetToDraft creates a clean editable copy with a non-reserved name', () => {
+test('clonePresetToDraft creates a clean editable copy with a non-reserved name and preserves composed docks', () => {
   const draft = clonePresetToDraft(sampleCatalog.presets[1], ['Power & ISO (custom)']);
   assert.equal(draft.basePreset, 'power');
   assert.equal(draft.schedulingDesk, 'power');
   assert.notEqual(draft.name.toLowerCase(), 'power & iso');
   assert.notEqual(draft.name, 'Power & ISO (custom)');
   assert.deepEqual(draft.landing, { kind: 'page', target: 'physical-power' });
-  assert.equal(draft.sidebar.groups.length, 2);
+  assert.equal(draft.sidebar.groups.length, 3);
+  assert.equal(draft.docks.length, 1);
+  assert.equal(draft.docks[0].id, 'power-desk');
+  assert.deepEqual(draft.docks[0].panels.map(p => p.kind), ['blotter', 'curves']);
 });
 
-test('reconcileLanding preserves valid landing and moves to first remaining entry when removed', () => {
+test('reconcileLanding preserves valid landing (including dock) and moves to first remaining entry when removed', () => {
   const groups = [
-    { label: 'Desk', entries: [{ kind: 'blotter_view', name: 'Power Positions' }, { kind: 'page', id: 'delivery' }] },
+    { label: 'Desk', entries: [{ kind: 'dock', dockId: 'power-desk' }, { kind: 'blotter_view', name: 'Power Positions' }, { kind: 'page', id: 'delivery' }] },
   ];
+  assert.deepEqual(reconcileLanding({ kind: 'dock', dockId: 'power-desk' }, groups), { kind: 'dock', dockId: 'power-desk' });
   assert.deepEqual(reconcileLanding({ kind: 'page', target: 'delivery' }, groups), { kind: 'page', target: 'delivery' });
-  assert.deepEqual(reconcileLanding({ kind: 'page', target: 'physical-power' }, groups), { kind: 'blotter_view', name: 'Power Positions' });
+  assert.deepEqual(reconcileLanding({ kind: 'page', target: 'physical-power' }, groups), { kind: 'dock', dockId: 'power-desk' });
   assert.equal(reconcileLanding({ kind: 'page', target: 'physical-power' }, []), null);
 });
 
 test('formatUnavailableReason uses plain domain language without raw wire codes', () => {
   const perm = formatUnavailableReason('permission_unavailable');
   const view = formatUnavailableReason('blotter_view_missing');
-  assert.doesNotMatch(perm, /_/);
-  assert.doesNotMatch(view, /_/);
+  const panel = formatUnavailableReason('panel_unavailable');
+  for (const text of [perm, view, panel]) {
+    assert.doesNotMatch(text, /_/);
+  }
   assert.match(perm, /permission/i);
   assert.match(view, /Blotter view/i);
+  assert.match(panel, /panel/i);
+});
+
+test('buildDockArrangement generates valid restoreArrangement-accepted trees for every layout preset and 1..6 panels', () => {
+  const styles = ['primary_right', 'side_by_side', 'grid', 'tabs'];
+  const rules = { maxDepth: 3, fixed: ['p1'], ratioRange: [0.05, 0.95] };
+  for (const count of [1, 2, 3, 4, 5, 6]) {
+    const ids = Array.from({ length: count }, (_, i) => `p${i + 1}`);
+    for (const style of styles) {
+      const arr = buildDockArrangement(ids, style);
+      const restored = restoreArrangement(arr, ids, rules, buildDockArrangement(ids, 'tabs'));
+      assert.deepEqual(restored, arr, `layout ${style} with ${count} panels must pass dock-model validation unchanged`);
+    }
+  }
+});
+
+test('slugifyDockId generates unique lowercase slugs and dockUnavailablePanels maps dock/panel reasons cleanly', () => {
+  assert.equal(slugifyDockId('Power Trading Desk!', []), 'power-trading-desk');
+  assert.equal(slugifyDockId('Power Trading Desk!', ['power-trading-desk']), 'power-trading-desk-2');
+  assert.match(slugifyDockId('   ', []), /^[a-z0-9][a-z0-9-]{0,39}$/);
+
+  const map = dockUnavailablePanels('desk-1', [
+    { kind: 'dock_panel', id: 'desk-1/risk', name: null, label: 'Desk: Risk', reason: 'permission_unavailable' },
+    { kind: 'dock_panel', id: 'desk-2/blotter', name: null, label: 'Other: Blotter', reason: 'blotter_view_missing' },
+    { kind: 'page', id: 'futures', name: null, label: 'Blotter', reason: 'permission_unavailable' },
+  ]);
+  assert.equal(map.size, 1);
+  assert.equal(map.get('risk')?.reason, 'permission_unavailable');
+});
+
+test('visibleGroupsForPerspective and firstAvailableLanding include composed docks cleanly', () => {
+  const powerCatalog = {
+    ...sampleCatalog,
+    selection: { version: 's3', selectedKind: 'preset', presetCode: 'power', perspectiveId: null },
+  };
+  const active = activePerspective(powerCatalog);
+  const groups = visibleGroupsForPerspective(active, powerCatalog);
+  assert.equal(groups[0].label, 'Composed desk');
+  assert.deepEqual(groups[0].entries, [{ kind: 'dock', dockId: 'power-desk', label: 'Power Trading Desk' }]);
+
+  const dockLanding = firstAvailableLanding(
+    { ...active, landing: { kind: 'dock', dockId: 'power-desk' } },
+    powerCatalog,
+  );
+  assert.deepEqual(dockLanding, { kind: 'dock', dockId: 'power-desk' });
 });

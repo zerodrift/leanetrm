@@ -114,6 +114,10 @@ import {setupFacilityViews,facilityViewNames,facilityViews,isFacilityView} from 
 import {setupSchedulingDesks} from './scheduling-desks.js';
 import {setupSchedulingRoadmap} from './scheduling-roadmap.js';
 import {setupPerspectives} from './perspectives-view.js';
+import type {ActivePerspective} from './perspectives-model.js';
+import {setupComposedDock} from './composed-dock-view.js';
+import './iso-auctions-composed-panel.js';
+import {createSelectionBus,type SelectionBus} from './selection-channel.js';
 import {pagePresentationTarget} from './assistant-walkthroughs.js';
 import {setupAssistant} from './assistant-panel.js';
 import {pageReport,focusedPanel,webPage,facilityReportSection,type TradeShown,type PageState,type PageContext,type Place,type PhysicalDesk} from './assistant-pages.js';
@@ -183,7 +187,7 @@ function cancelCurveRead(){curveRead?.abort();curveRead=undefined;$('market-page
 function invalidateReadIdentity(){
  if(asyncIdentityLost)return;asyncIdentityLost=true;readClient.close();cancelCurveRead();pageRead?.controller.abort();pageRead=undefined;
  curve='';workspace=undefined;result=undefined;historyData=undefined;boardObserver?.cancel();boardObserver=undefined;boardShapes=undefined;
- clearPrices();futures.reset(null);riskJobs.reset();$('curves').replaceChildren();$('market-board-groups').replaceChildren();
+ clearPrices();composedDock.reset();rotateSelectionBus();futures.reset(null);riskJobs.reset();$('curves').replaceChildren();$('market-board-groups').replaceChildren();
  text('error','The account or market context changed in another view. Reload the page to read its current authorized data.');$('error').hidden=false;syncControls();
 }
 function readPage(name:string,work:(signal:AbortSignal)=>Promise<void>){
@@ -241,7 +245,7 @@ function syncControls(){
   for(const id of ['source-contract','pricing-contract'])select(id).disabled=busy||showAllContracts||!result?.points.length;
   for(const id of ['source-all','pricing-all'])$<HTMLButtonElement>(id).disabled=busy||!result||!result.points.length||(result.points.length<2&&!showAllContracts);
   $('reference-previous').toggleAttribute('disabled',busy||!referencePage||referencePage.offset===0);$('reference-next').toggleAttribute('disabled',busy||!canAdvanceReference());
-  recInventory.sync();settlementStatements.sync();settlementDocuments.sync();exchangeIntake.sync();marginWorkbench.sync();structuredPower.sync();deliverySetup.sync();referenceConsole.sync();riskViewsNav.sync();lifecycle.sync();physicalOperations.sync();pointTraderMark.sync();curveMarks.sync();curveWorkspace.sync();facilities.sync();facilityViewsNav.sync();syncFacilitiesTitle();desks.sync();syncScheduling();perspectives.sync();futures.sync();futures.follow();administration.sync();accessPolicy.sync();assistantPolicy.sync();issueReportPolicy.sync();issueReports.sync();riskJobs.sync();parties.sync();agentGrants.sync();jobs.sync();endOfDay.sync();dashboard.sync();aiSettings.sync();referenceEditor.sync();dateEditor.sync();priceSetup.sync();volSurfaceDefinitions.sync();deliveryPrices.sync();intervalSeries.sync();intervalCurves.sync();ppa.sync();gas.sync();crude.sync();gasSetup.sync();crudeSetup.sync();marketCalendar.sync();renderCloseBadge();if(initialWorkspaceReady)customCurves.sync();assistant.sync();contractPanel.sync(busy);contractPanel.place();customCurves.place();refreshContextPanels();document.body.setAttribute('aria-busy',String(busy||!!curveRead||!!pageRead?.pending));if(startupScreen.active()&&initialWorkspaceReady&&!busy&&!curveRead&&!pageRead?.pending&&Boolean($('error').hidden))startupScreen.complete();markWorkspaceReady();
+  recInventory.sync();settlementStatements.sync();settlementDocuments.sync();exchangeIntake.sync();marginWorkbench.sync();structuredPower.sync();deliverySetup.sync();referenceConsole.sync();riskViewsNav.sync();lifecycle.sync();physicalOperations.sync();pointTraderMark.sync();curveMarks.sync();curveWorkspace.sync();facilities.sync();facilityViewsNav.sync();syncFacilitiesTitle();desks.sync();syncScheduling();perspectives.sync();composedDock.sync();futures.sync();futures.follow();administration.sync();accessPolicy.sync();assistantPolicy.sync();issueReportPolicy.sync();issueReports.sync();riskJobs.sync();parties.sync();agentGrants.sync();jobs.sync();endOfDay.sync();dashboard.sync();aiSettings.sync();referenceEditor.sync();dateEditor.sync();priceSetup.sync();volSurfaceDefinitions.sync();deliveryPrices.sync();intervalSeries.sync();intervalCurves.sync();ppa.sync();gas.sync();crude.sync();gasSetup.sync();crudeSetup.sync();marketCalendar.sync();renderCloseBadge();if(initialWorkspaceReady)customCurves.sync();assistant.sync();contractPanel.sync(busy);contractPanel.place();customCurves.place();refreshContextPanels();document.body.setAttribute('aria-busy',String(busy||!!curveRead||!!pageRead?.pending));if(startupScreen.active()&&initialWorkspaceReady&&!busy&&!curveRead&&!pageRead?.pending&&Boolean($('error').hidden))startupScreen.complete();markWorkspaceReady();
 
 }
 function renderWorkspaceMode(){
@@ -280,7 +284,7 @@ async function responseFor(path:string,body?:unknown,root=apiRoot,signal?:AbortS
   try{response=await fetch(root+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',headers:{...readReferenceHeaders(body),'X-OpenETRM-View':workspaceView(),'X-OpenETRM-Document':workspaceDocument,...(path.startsWith('bootstrap?')?reattachHeaders():{}),...(body===undefined?{}:{'Content-Type':'application/json','X-Preview-CSRF':csrf})},body:body===undefined?undefined:JSON.stringify(body),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(deadlines.milliseconds(path))]):AbortSignal.timeout(deadlines.milliseconds(path))});}
   catch{throw Object.assign(Error(body!==undefined?'We could not confirm the result. Refresh and check the saved changes before saving again.':'The app could not connect. Please refresh the page.'),{code:'response_unknown'});}
   signal?.throwIfAborted();
-  if(response.status===401){sessionEnded=true;startupScreen.stop();futures.ended('signed_out');workspace=undefined;result=undefined;historyData=undefined;curve='';document.body.hidden=true;location.replace('/auth');throw Object.assign(Error('Sign in to continue.'),{code:'sign_in_required'});}
+  if(response.status===401){sessionEnded=true;startupScreen.stop();selectionBus.destroy();futures.ended('signed_out');workspace=undefined;result=undefined;historyData=undefined;curve='';document.body.hidden=true;location.replace('/auth');throw Object.assign(Error('Sign in to continue.'),{code:'sign_in_required'});}
   if(!response.ok){const error=await apiRefusal(path,response,hostedPilot);signal?.throwIfAborted();throw Object.assign(error,{status:response.status});}
   return response;
 }
@@ -326,7 +330,7 @@ async function api<T>(path:string,body?:unknown,signal?:AbortSignal):Promise<T>{
  selectedSignal?.throwIfAborted();
  return payload;
 }
-function pageStatus(){return page==='rec-inventory'?'REC inventory · exact certificate serials and supplied evidence.':page==='settlement-statements'?'Settlement statements · issued gas trade bills by agreement and delivery month.':page==='settlement-documents'?'Counterparty documents · issued invoices, credit notes and net statements.':page==='exchange-intake'?'Exchange intake · persisted exchange settlements, mappings and clearing statements.':page==='iso-markets'?'ISO markets & nodes · sealed market contracts, versioned network models and pricing nodes.':page==='iso-auctions'?'ISO LMPs & auctions · multi-component interval prices, spreads and clearing marks.':page==='margin'?'Margin · futures initial margin analytics across booked positions.':page==='physical-power'?'Operating facilities · exact saved parameters and supplied-plan pricing.':page==='lifecycle'?'Lifecycle actions and policies at the selected close.':page==='end-of-day'?'End of day · current operational status by close session.':page==='physical-operations'?'Delivery work for the instrument you choose.':page==='facilities'?'Facilities · physical operations, allocations, Transport capacity and route plans.':page==='dashboard'?'Dashboard · widgets read at the selected market date and context.':page==='crude-setup'?'Crude delivery setup · exact delivery and pricing bindings.':page==='gas-setup'?'Gas delivery setup · immutable drafts and explicit publication.':page==='crude'?'Physical crude · fixed contractual standard volume.':page==='gas'?'Physical gas · reference-backed delivery points and independent delivery dates.':page==='delivery'?'Delivery prices · selected delivery dates and knowledge cutoff.':page==='ppa'?'PPA bookings · exact selected inputs and certified knowledge.':page==='interval-series'?'Interval data · working data, known at the chosen time.':page==='interval-curves'?'Hourly / sub-hourly prices · marks from the selected market date; shapes and actuals known at the chosen time.':page==='custom-curves'?'Curve builder · selected market context.':page==='vol-surface-definitions'?'Surface definitions · versioned volatility models, solver policies and dated default shocks.':page==='vol-surfaces'?'Vol surfaces · stored fits at the selected market date and knowledge cutoff.':page==='curve-marks'?'Volatility and correlation · exact monthly curve marks.':page==='options'?'Options · chains from the surface calibrated at the selected close.':page==='risk'?'Risk jobs and retained reports · current authority.':page==='jobs'?'Jobs and infrastructure · current authority.':page==='futures'?'Trading blotter · saved market inputs.':page==='admin'?'Workspace identity and access administration.':page==='ai'?'Page-assistant settings · current authority.':page==='schedules'?'Schedules and symbolic date mappings.':page==='configuration'?'Configure contract pricing and exact publication sources.':result?`Prices for ${instant(result.at)}`:select('snapshot').value?'Choose a curve to get started.':'Choose a curve and a market date to get started.';}
+function pageStatus(){return page==='dock'?'Composed desk · each panel reads independently under the shared market close and knowledge cutoff.':page==='rec-inventory'?'REC inventory · exact certificate serials and supplied evidence.':page==='settlement-statements'?'Settlement statements · issued gas trade bills by agreement and delivery month.':page==='settlement-documents'?'Counterparty documents · issued invoices, credit notes and net statements.':page==='exchange-intake'?'Exchange intake · persisted exchange settlements, mappings and clearing statements.':page==='iso-markets'?'ISO markets & nodes · sealed market contracts, versioned network models and pricing nodes.':page==='iso-auctions'?'ISO LMPs & auctions · multi-component interval prices, spreads and clearing marks.':page==='margin'?'Margin · futures initial margin analytics across booked positions.':page==='physical-power'?'Operating facilities · exact saved parameters and supplied-plan pricing.':page==='lifecycle'?'Lifecycle actions and policies at the selected close.':page==='end-of-day'?'End of day · current operational status by close session.':page==='physical-operations'?'Delivery work for the instrument you choose.':page==='facilities'?'Facilities · physical operations, allocations, Transport capacity and route plans.':page==='dashboard'?'Dashboard · widgets read at the selected market date and context.':page==='crude-setup'?'Crude delivery setup · exact delivery and pricing bindings.':page==='gas-setup'?'Gas delivery setup · immutable drafts and explicit publication.':page==='crude'?'Physical crude · fixed contractual standard volume.':page==='gas'?'Physical gas · reference-backed delivery points and independent delivery dates.':page==='delivery'?'Delivery prices · selected delivery dates and knowledge cutoff.':page==='ppa'?'PPA bookings · exact selected inputs and certified knowledge.':page==='interval-series'?'Interval data · working data, known at the chosen time.':page==='interval-curves'?'Hourly / sub-hourly prices · marks from the selected market date; shapes and actuals known at the chosen time.':page==='custom-curves'?'Curve builder · selected market context.':page==='vol-surface-definitions'?'Surface definitions · versioned volatility models, solver policies and dated default shocks.':page==='vol-surfaces'?'Vol surfaces · stored fits at the selected market date and knowledge cutoff.':page==='curve-marks'?'Volatility and correlation · exact monthly curve marks.':page==='options'?'Options · chains from the surface calibrated at the selected close.':page==='risk'?'Risk jobs and retained reports · current authority.':page==='jobs'?'Jobs and infrastructure · current authority.':page==='futures'?'Trading blotter · saved market inputs.':page==='admin'?'Workspace identity and access administration.':page==='ai'?'Page-assistant settings · current authority.':page==='schedules'?'Schedules and symbolic date mappings.':page==='configuration'?'Configure contract pricing and exact publication sources.':result?`Prices for ${instant(result.at)}`:select('snapshot').value?'Choose a curve to get started.':'Choose a curve and a market date to get started.';}
 const errorMessage=(error:unknown)=>error instanceof Error?error.message:'Something went wrong. Please refresh the page.';
 function showFailure(error:unknown){const message=errorMessage(error);text('error',message);$('error').hidden=false;text('status','Please check the message above.');if(startupScreen.active()&&!sessionEnded)startupScreen.fail(message);}
 function clearFailure(){$('error').hidden=true;if(!busy)text('status',pageStatus());}
@@ -354,11 +358,17 @@ type Move='discards'|'closes'|'keeps'|'page'|'follows';
 let keptWindowEdits=false;
 let physicalLeaving:Promise<boolean>|undefined;
 let recLeaving:Promise<boolean>|undefined;
+let dockLeaving:Promise<boolean>|undefined;
 async function mayLeave(move:Move='discards',modal?:HTMLDialogElement){
   keptWindowEdits=false;
   if(move!=='keeps'&&move!=='page'&&futures.windowEdits()){
     if(modal?.open)modal.close();
     if(!await futures.leaveWindow()){keptWindowEdits=true;return false;}
+  }
+  if(page==='dock'&&move!=='keeps'&&move!=='follows'&&move!=='closes'&&composedDock.unsaved()){
+    if(modal?.open)modal.close();
+    return dockLeaving??=askInPanel($('dock-page'),{text:'Leaving discards unsaved composed dock layout changes.',keep:'Keep editing',go:'Leave page'})(new AbortController().signal)
+      .finally(()=>{dockLeaving=undefined;});
   }
   if(page==='rec-inventory'&&move!=='keeps'&&move!=='follows'&&recInventory.unsaved()){
     if(modal?.open)modal.close();
@@ -400,13 +410,13 @@ async function mayLeave(move:Move='discards',modal?:HTMLDialogElement){
 }
 // Whether the page showing holds edits that a move to another page, context or account gives up: the Blotter's amendment or the edits
 // its popped-out window holds, a custom curve's unsaved edits or a reference item's.
-function holdsEdits(){return (page==='curve-marks'&&curveMarks.unsaved())||(page==='market'&&pointTraderMark.unsaved())||(page==='rec-inventory'&&recInventory.unsaved())||(page==='physical-power'&&structuredPower.unsaved())||(page==='schedules'&&(dateEditor.datesUnsaved()||dateEditor.contractsEditing()||schedules.unsaved()))||(page==='configuration'&&priceSetup.editing())||(page==='gas-setup'&&gasSetup.unsaved())||(page==='crude-setup'&&crudeSetup.unsaved())||(page==='lifecycle'&&lifecycle.edited())||(page==='physical-operations'&&physicalOperations.edited())||(page==='facilities'&&facilities.edited())||futures.windowEdits()||(page==='futures'?futures.editing():page==='risk'?riskJobs.edited():page==='reference'?referenceEditor.editing():page==='custom-curves'&&customCurves.holds('edits'));}
+function holdsEdits(){return (page==='dock'&&composedDock.unsaved())||(page==='curve-marks'&&curveMarks.unsaved())||(page==='market'&&pointTraderMark.unsaved())||(page==='rec-inventory'&&recInventory.unsaved())||(page==='physical-power'&&structuredPower.unsaved())||(page==='schedules'&&(dateEditor.datesUnsaved()||dateEditor.contractsEditing()||schedules.unsaved()))||(page==='configuration'&&priceSetup.editing())||(page==='gas-setup'&&gasSetup.unsaved())||(page==='crude-setup'&&crudeSetup.unsaved())||(page==='lifecycle'&&lifecycle.edited())||(page==='physical-operations'&&physicalOperations.edited())||(page==='facilities'&&facilities.edited())||futures.windowEdits()||(page==='futures'?futures.editing():page==='risk'?riskJobs.edited():page==='reference'?referenceEditor.editing():page==='custom-curves'&&customCurves.holds('edits'));}
 // What the profile dialog does gives up what the Blotter holds, which is asked about with the dialog closed, for a modal dialog keeps the panel, and
 // the question, out of reach. Keeping the amendment leaves the dialog closed and nothing done, which is said, for a closed dialog looks like a done one.
 async function mayLeaveForDialog(notDone:string,move:Move='discards',modal:HTMLDialogElement=$<HTMLDialogElement>('profile-dialog')){
   if(busy)return false;
   if(await mayLeave(move,modal))return true;
-  notice(keptWindowEdits?`${notDone}, because you kept the edits in the Blotter’s window.`:page==='futures'?`${notDone}, because you kept the amendment you were editing.`:`${notDone} · your ${page==='physical-operations'?'physical operation':page==='reference'?'reference':page==='risk'?'risk setup':'curve'} edits are unchanged.`);
+  notice(keptWindowEdits?`${notDone}, because you kept the edits in the Blotter’s window.`:page==='futures'?`${notDone}, because you kept the amendment you were editing.`:`${notDone} · your ${page==='dock'?'composed dock layout':page==='physical-operations'?'physical operation':page==='reference'?'reference':page==='risk'?'risk setup':'curve'} edits are unchanged.`);
   return false;
 }
 // Runs `work` as an action, once the person has agreed to leave what the page holds. A discarded curve that the work then failed to leave is read again.
@@ -450,6 +460,7 @@ async function setPage(next:string){
   if(next==='futures')futures.showDesk();
   // The Dashboard releases its widgets, and any run a widget follows, when left; it is read afresh when opened again.
   if(page==='dashboard'&&next!=='dashboard')dashboard.leave();
+  if(page==='dock'&&next!=='dock')composedDock.leave();
   // Vol surfaces releases its views, and stops checking on a fit, when left; it is read afresh when opened again.
   if(page==='vol-surfaces'&&next!=='vol-surfaces')volSurfaces.leave();
   if(page==='curve-marks'&&next!=='curve-marks')curveMarks.deactivate();
@@ -464,8 +475,8 @@ async function setPage(next:string){
   if(next!=='risk'&&location.hash.startsWith('#risk'))window.history.replaceState(window.history.state,'',location.pathname+location.search);
   if(page==='lifecycle'&&next!==page)lifecycle.reset();
   if(page==='physical-operations'&&next!==page)physicalOperations.reset();
-  page=next;$('curve-marks-page').hidden=next!=='curve-marks';$('rec-inventory-page').hidden=next!=='rec-inventory';$('settlement-statements-page').hidden=next!=='settlement-statements';$('settlement-documents-page').hidden=next!=='settlement-documents';$('exchange-intake-page').hidden=next!=='exchange-intake';$('iso-markets-page').hidden=next!=='iso-markets';$('iso-auctions-page').hidden=next!=='iso-auctions';$('margin-page').hidden=next!=='margin';$('physical-power-page').hidden=next!=='physical-power';$('lifecycle-page').hidden=next!=='lifecycle';$('physical-operations-page').hidden=next!=='physical-operations';rememberPage(()=>sessionStorage,administrationScope+':'+exampleId+':'+currentProfile,next);$('risk-page').hidden=next!=='risk';$('gas-setup-page').hidden=next!=='gas-setup';$('crude-setup-page').hidden=next!=='crude-setup';$('gas-page').hidden=next!=='gas';$('crude-page').hidden=next!=='crude';$('ppa-page').hidden=next!=='ppa';$('custom-curves-page').hidden=next!=='custom-curves';$('curve-definitions-page').hidden=next!=='curve-definitions';$('vol-surface-definitions-page').hidden=next!=='vol-surface-definitions';$('vol-surfaces-page').hidden=next!=='vol-surfaces';$('options-page').hidden=next!=='options';$('jobs-page').hidden=next!=='jobs';$('end-of-day-page').hidden=next!=='end-of-day';$('facilities-page').hidden=next!=='facilities';$('dashboard-page').hidden=next!=='dashboard';$('delivery-page').hidden=next!=='delivery';$('interval-series-page').hidden=next!=='interval-series';$('interval-curves-page').hidden=next!=='interval-curves';$('parties-page').hidden=next!=='parties';$('futures-page').hidden=next!=='futures'||futures.poppedOut();$('blotter-away').hidden=next!=='futures'||!futures.poppedOut();$('power-page').hidden=next!=='power';select('snapshot').closest<HTMLElement>('.date-control')!.hidden=!showsDate(next)||usesBusinessDate(next);$('context-toolbar').hidden=!showsDate(next);$('business-date-field').hidden=!usesBusinessDate(next);$<HTMLInputElement>('date-context-on').type=usesBusinessDate(next)?'date':'hidden';$('market-page').hidden=next!=='market';$('reference-page').hidden=next!=='reference';$('schedules-page').hidden=next!=='schedules';$('price-setup-page').hidden=next!=='configuration';$('date-context').hidden=!showsContext(next);$('admin-page').hidden=next!=='admin'||!can('ManageIdentities');$('ai-page').hidden=next!=='ai';$('access-policy-page').hidden=next!=='admin'||!can('ManageAccess');$('issue-report-policy-page').hidden=next!=='admin'||!can('ManageIssueReporting');$('assistant-policy-page').hidden=next!=='ai'||!can('ManageAgents');$('no-access-page').hidden=true;
-  text('page-section',pageGroup(next).toUpperCase());showReadContext($('header-calculation-time'),null);text('page-title',next==='end-of-day'?'End of day':next==='rec-inventory'?'REC inventory':next==='settlement-statements'?'Statements':next==='settlement-documents'?'Documents':next==='exchange-intake'?'Exchange intake':next==='fx-markets'?'FX markets':next==='iso-markets'?'ISO markets & nodes':next==='iso-auctions'?'ISO LMPs & auctions':next==='margin'?'Margin':next==='physical-power'?'Operating facilities':next==='lifecycle'?'Lifecycle':next==='physical-operations'?deliveriesName():next==='facilities'?facilityViewNames[facilities.view()]:next==='gas-setup'||next==='crude-setup'?'Delivery setup':next==='dashboard'?'Dashboard':next==='risk'?'Risk':next==='jobs'?'Jobs':isCurvePage(next)?'Curves & prices':next==='custom-curves'?'Curve builder':next==='curve-definitions'?'Curve definitions':next==='vol-surface-definitions'?'Surface definitions':next==='vol-surfaces'?'Vol surfaces':next==='curve-marks'?'Volatility & correlation':next==='options'?'Options':next==='delivery'?'Delivery prices':next==='interval-series'?'Interval data':next==='parties'?'Entities & counterparties':next==='crude'?'Physical crude bookings':next==='gas'?'Physical gas bookings':next==='ppa'?'PPA bookings':next==='futures'?'Blotter':next==='power'?'Power TOUs':next==='admin'?'Users & access':next==='ai'?'AI':next==='configuration'||next==='schedules'?consoleViewName(next,pageView(next)!):'Reference data');
+  page=next;$('dock-page').hidden=next!=='dock';$('curve-marks-page').hidden=next!=='curve-marks';$('rec-inventory-page').hidden=next!=='rec-inventory';$('settlement-statements-page').hidden=next!=='settlement-statements';$('settlement-documents-page').hidden=next!=='settlement-documents';$('exchange-intake-page').hidden=next!=='exchange-intake';$('iso-markets-page').hidden=next!=='iso-markets';$('iso-auctions-page').hidden=next!=='iso-auctions';$('margin-page').hidden=next!=='margin';$('physical-power-page').hidden=next!=='physical-power';$('lifecycle-page').hidden=next!=='lifecycle';$('physical-operations-page').hidden=next!=='physical-operations';if(next!=='dock')rememberPage(()=>sessionStorage,administrationScope+':'+exampleId+':'+currentProfile,next);$('risk-page').hidden=next!=='risk';$('gas-setup-page').hidden=next!=='gas-setup';$('crude-setup-page').hidden=next!=='crude-setup';$('gas-page').hidden=next!=='gas';$('crude-page').hidden=next!=='crude';$('ppa-page').hidden=next!=='ppa';$('custom-curves-page').hidden=next!=='custom-curves';$('curve-definitions-page').hidden=next!=='curve-definitions';$('vol-surface-definitions-page').hidden=next!=='vol-surface-definitions';$('vol-surfaces-page').hidden=next!=='vol-surfaces';$('options-page').hidden=next!=='options';$('jobs-page').hidden=next!=='jobs';$('end-of-day-page').hidden=next!=='end-of-day';$('facilities-page').hidden=next!=='facilities';$('dashboard-page').hidden=next!=='dashboard';$('delivery-page').hidden=next!=='delivery';$('interval-series-page').hidden=next!=='interval-series';$('interval-curves-page').hidden=next!=='interval-curves';$('parties-page').hidden=next!=='parties';$('futures-page').hidden=next!=='futures'||futures.poppedOut();$('blotter-away').hidden=next!=='futures'||!futures.poppedOut();$('power-page').hidden=next!=='power';select('snapshot').closest<HTMLElement>('.date-control')!.hidden=!showsDate(next)||usesBusinessDate(next);$('context-toolbar').hidden=!showsDate(next);$('business-date-field').hidden=!usesBusinessDate(next);$<HTMLInputElement>('date-context-on').type=usesBusinessDate(next)?'date':'hidden';$('market-page').hidden=next!=='market';$('reference-page').hidden=next!=='reference';$('schedules-page').hidden=next!=='schedules';$('price-setup-page').hidden=next!=='configuration';$('date-context').hidden=!showsContext(next);$('admin-page').hidden=next!=='admin'||!can('ManageIdentities');$('ai-page').hidden=next!=='ai';$('access-policy-page').hidden=next!=='admin'||!can('ManageAccess');$('issue-report-policy-page').hidden=next!=='admin'||!can('ManageIssueReporting');$('assistant-policy-page').hidden=next!=='ai'||!can('ManageAgents');$('no-access-page').hidden=true;
+  text('page-section',pageGroup(next).toUpperCase());showReadContext($('header-calculation-time'),null);text('page-title',next==='dock'?(composedDock.activeDockName()??'Composed desk'):next==='end-of-day'?'End of day':next==='rec-inventory'?'REC inventory':next==='settlement-statements'?'Statements':next==='settlement-documents'?'Documents':next==='exchange-intake'?'Exchange intake':next==='fx-markets'?'FX markets':next==='iso-markets'?'ISO markets & nodes':next==='iso-auctions'?'ISO LMPs & auctions':next==='margin'?'Margin':next==='physical-power'?'Operating facilities':next==='lifecycle'?'Lifecycle':next==='physical-operations'?deliveriesName():next==='facilities'?facilityViewNames[facilities.view()]:next==='gas-setup'||next==='crude-setup'?'Delivery setup':next==='dashboard'?'Dashboard':next==='risk'?'Risk':next==='jobs'?'Jobs':isCurvePage(next)?'Curves & prices':next==='custom-curves'?'Curve builder':next==='curve-definitions'?'Curve definitions':next==='vol-surface-definitions'?'Surface definitions':next==='vol-surfaces'?'Vol surfaces':next==='curve-marks'?'Volatility & correlation':next==='options'?'Options':next==='delivery'?'Delivery prices':next==='interval-series'?'Interval data':next==='parties'?'Entities & counterparties':next==='crude'?'Physical crude bookings':next==='gas'?'Physical gas bookings':next==='ppa'?'PPA bookings':next==='futures'?'Blotter':next==='power'?'Power TOUs':next==='admin'?'Users & access':next==='ai'?'AI':next==='configuration'||next==='schedules'?consoleViewName(next,pageView(next)!):'Reference data');
   $('page-title').title=$('page-title').textContent??'';
   for(const name of ['lifecycle','physical-operations','physical-power','rec-inventory','settlement-statements','settlement-documents','exchange-intake','fx-markets','iso-auctions','margin','dashboard','delivery','interval-series','curve-marks','vol-surfaces','options','end-of-day','admin','ai','jobs'])$('nav-'+name).classList.toggle('active',next===name);
   const inConsole=pageGroup(next)==='Reference Data';
@@ -494,6 +505,7 @@ function renderLayout(){
   sidebar.textContent=compactNavigation.matches?(collapsed?'Menu':'Close'):(collapsed?'›':'‹');
   for(const {id} of sidebarGroups){const group=groupNode(id);group.open=collapsed||!prefs.collapsedMenus.includes(id);group.querySelector('summary')!.hidden=collapsed;}
   perspectives.sync();
+  composedDock.relayout();
   const library=$('library-toggle');library.setAttribute('aria-expanded',String(!prefs.libraryCollapsed));library.setAttribute('aria-label',prefs.libraryCollapsed?'Expand curve list':'Collapse curve list');library.title=prefs.libraryCollapsed?'Expand curve list':'Collapse curve list';$('curves').hidden=prefs.libraryCollapsed;
 }
 function renderTimeZones(){document.querySelectorAll<HTMLElement>('[data-user-time-zone]').forEach(n=>{n.textContent=prefs.timeZone;});}
@@ -1343,7 +1355,7 @@ $('show-inactive-contracts').onchange=()=>void act(async()=>{
  if(!await persist(true))throw Error('The contract view preference was not confirmed. Retry or reload your profile.');
  await build();
 });
-$('preferences-form').onsubmit=event=>{event.preventDefault();void (async()=>{if(busy)return;if((['lifecycle','physical-operations'].includes(page)||page==='market'&&pointTraderMark.unsaved())&&!await mayLeaveForDialog('The preferences were not changed'))return;await profileAction($('profile-save'),async()=>{const zone=select('zone').value;if(!validTimeZone(zone))throw Error('Choose a valid time zone.');const selected=select('snapshot').value,zoneChanged=zone!==prefs.timeZone;prefs.timeZone=zone;if(zoneChanged){scheduleWorkspace?.calendar.reset();dateEditor.invalidatePreview();workspaceCloses=undefined;closeCheckDue=true;}await prepareAmountDisplay({points:result?.points,historyData},request=>transport<string[]>('amounts/display',request),decimalTick());prefs.browseBy=select('preferred-browse').value as Preferences['browseBy'];prefs.assistantHidden=!$<HTMLInputElement>('show-assistant').checked;prefs.assistantSearchHistory=$<HTMLInputElement>('assistant-search-history').checked;if(!await persist(true))throw Error('Your preferences were not confirmed. Retry Save or reload your profile.');if(can('ReadMarketData'))try{await closeConventionDefaults.save(select('default-close-session').value||null);}catch(error){throw Error('Display preferences were saved, but the default close convention was not confirmed. Retry Save preferences. '+errorMessage(error));}assistant.sync();if(navigation){renderFrames(selected);renderContext();renderPrices();renderReference();schedules.refresh();dateEditor.refresh();curveDefinitions.refresh();volSurfaceDefinitions.refresh();pointTraderMark.refresh();power.refresh();}renderTimeZones();touProducts.refresh();customCurves.refresh();riskJobs.refresh();jobs.refresh();endOfDay.refresh();if(page==='lifecycle')await lifecycle.refresh();if(page==='physical-operations')await physicalOperations.refresh();if(page==='vol-surfaces')await volSurfaces.refresh();if(page==='options')await optionChains.refresh();deliveryPrices.refresh();settlementStatements.refresh();recInventory.refresh();facilities.refresh();administration.refresh();aiSettings.refresh();parties.refresh();intervalSeries.refresh();intervalCurves.refresh();ppa.refresh();crude.sync();lng.sync();exchangeIntake.refresh();isoMarkets.refresh();isoAuctions.refresh();fxWorkspace.refresh();marginWorkbench.refresh();futures.refreshDisplay();refreshUserTimes(document,prefs.timeZone);$<HTMLDialogElement>('profile-dialog').close();});})();};
+$('preferences-form').onsubmit=event=>{event.preventDefault();void (async()=>{if(busy)return;if((['lifecycle','physical-operations'].includes(page)||page==='market'&&pointTraderMark.unsaved())&&!await mayLeaveForDialog('The preferences were not changed'))return;await profileAction($('profile-save'),async()=>{const zone=select('zone').value;if(!validTimeZone(zone))throw Error('Choose a valid time zone.');const selected=select('snapshot').value,zoneChanged=zone!==prefs.timeZone;prefs.timeZone=zone;if(zoneChanged){scheduleWorkspace?.calendar.reset();dateEditor.invalidatePreview();workspaceCloses=undefined;closeCheckDue=true;}await prepareAmountDisplay({points:result?.points,historyData},request=>transport<string[]>('amounts/display',request),decimalTick());prefs.browseBy=select('preferred-browse').value as Preferences['browseBy'];prefs.assistantHidden=!$<HTMLInputElement>('show-assistant').checked;prefs.assistantSearchHistory=$<HTMLInputElement>('assistant-search-history').checked;if(!await persist(true))throw Error('Your preferences were not confirmed. Retry Save or reload your profile.');if(can('ReadMarketData'))try{await closeConventionDefaults.save(select('default-close-session').value||null);}catch(error){throw Error('Display preferences were saved, but the default close convention was not confirmed. Retry Save preferences. '+errorMessage(error));}assistant.sync();if(navigation){renderFrames(selected);renderContext();renderPrices();renderReference();schedules.refresh();dateEditor.refresh();curveDefinitions.refresh();volSurfaceDefinitions.refresh();pointTraderMark.refresh();power.refresh();}renderTimeZones();touProducts.refresh();customCurves.refresh();riskJobs.refresh();jobs.refresh();endOfDay.refresh();if(page==='lifecycle')await lifecycle.refresh();if(page==='physical-operations')await physicalOperations.refresh();if(page==='vol-surfaces')await volSurfaces.refresh();if(page==='options')await optionChains.refresh();deliveryPrices.refresh();settlementStatements.refresh();recInventory.refresh();facilities.refresh();administration.refresh();aiSettings.refresh();parties.refresh();intervalSeries.refresh();intervalCurves.refresh();ppa.refresh();crude.sync();lng.sync();exchangeIntake.refresh();isoMarkets.refresh();isoAuctions.refresh();fxWorkspace.refresh();marginWorkbench.refresh();composedDock.refreshDisplay();futures.refreshDisplay();refreshUserTimes(document,prefs.timeZone);$<HTMLDialogElement>('profile-dialog').close();});})();};
 function setHostMode(mode:string){
   if(mode!=='hosted-pilot'&&mode!=='local-synthetic-preview')throw Error('The workspace mode could not be verified. Please refresh.');
   hostedPilot=mode==='hosted-pilot';
@@ -1355,12 +1367,13 @@ const bootstrapPath='bootstrap?includeFrames=false';
 const startupBootstrapPath=bootstrapPath+'&includeAccess=true';
 function renderProfileIdentity(){const name=[...select('profile').options].find(option=>option.value===currentProfile)?.textContent??'Current user';text('profile-label',name);text('profile-avatar',name.slice(0,1));text('profile-title',name);text('profile-access','Current permissions: '+(permissions.length?permissions.map(p=>friendly(p.replace(/([a-z])([A-Z])/g,'$1 $2'))).join(', '):'No workspace access'));$('profile-open').setAttribute('aria-label','Profile · '+name);}
 async function profileChoices(initial?:ProfileChoices){const boot=initial??await api<ProfileChoices>(bootstrapPath);deadlines.read(boot.requestDeadlines);setHostMode(boot.mode);$('preview-access').hidden=hostedPilot;$('sign-out').hidden=!hostedPilot;choose('profile',[...boot.profiles,...boot.customProfiles.filter(p=>!boot.profiles.some(base=>base.id===p.id))].map(p=>({value:p.id,name:p.name})),currentProfile);renderProfileIdentity();}
-$('sign-out').onclick=()=>void (async()=>{if(!await mayLeaveForDialog('You were not signed out'))return;await act(async()=>{futures.ended('signed_out');try{await api('logout',{});}catch(error){await blotterBack();throw error;}location.assign('/auth');});})();
+$('sign-out').onclick=()=>void (async()=>{if(!await mayLeaveForDialog('You were not signed out'))return;await act(async()=>{futures.ended('signed_out');try{await api('logout',{});}catch(error){await blotterBack();throw error;}selectionBus.destroy();location.assign('/auth');});})();
 // A sign-out or account change that failed after it ended the popped-out Blotter shows the Blotter here again, read afresh, rather than an empty page.
 async function blotterBack(){if(page==='futures'&&select('snapshot').value){futures.reset('read');await futures.load();}}
 async function loadIdentity(initialAccess?:unknown,startup?:StartupScreenController){
   viewHistory.length=0;inspectedContexts.clear();
-  schedulingRoadmap.show(null);perspectives.reset();lastListedBlotterViews='';
+  rotateSelectionBus();
+  schedulingRoadmap.show(null);perspectives.reset();composedDock.reset();$('dock-page').hidden=true;lastListedBlotterViews='';
   cancelCurveRead();pageRead?.controller.abort();pageRead=undefined;readClient.reset();
   closeConventionDefaults.invalidate();
   gasLocations.reset();$('gas-locations-page').hidden=true;
@@ -1398,7 +1411,7 @@ async function loadIdentity(initialAccess?:unknown,startup?:StartupScreenControl
   $('schedule-inspector').hidden=true;
   const remembered=restoredPage(()=>sessionStorage,administrationScope+':'+exampleId+':'+currentProfile,permissions);
   const perspectiveLanding=!openedLink&&!remembered?perspectives.landing():null;
-  const landingPage=perspectiveLanding?.kind==='page'&&pageAvailable(perspectiveLanding.target,permissions)?perspectiveLanding.target:perspectiveLanding?.kind==='blotter_view'&&pageAvailable('futures',permissions)?'futures':null;
+  const landingPage=perspectiveLanding?.kind==='page'&&pageAvailable(perspectiveLanding.target,permissions)?perspectiveLanding.target:perspectiveLanding?.kind==='blotter_view'&&pageAvailable('futures',permissions)?'futures':perspectiveLanding?.kind==='dock'?'dock':null;
   const first=openedLink&&pageAvailable(openedLink.page,permissions)?openedLink.page:remembered??landingPage??firstPage(permissions);
   // The newest close is chosen between the directory and the first page, which then reads it. A historical view the session
   // kept is not working data, so it chooses nothing.
@@ -1430,7 +1443,9 @@ async function loadIdentity(initialAccess?:unknown,startup?:StartupScreenControl
     if(riskLink){await showPage('risk').catch(error=>{unopened=error;});}
     else if(address===undefined){
       const landingDesk=perspectiveLanding&&perspectives.active()?.schedulingDesk;
-      if(first==='new-trade'){
+      if(first==='dock'&&perspectiveLanding?.kind==='dock'&&perspectives.active()){
+        await openDockDirect(perspectives.active()!,perspectiveLanding.dockId);
+      }else if(first==='new-trade'){
         await setPage('futures');
         if(futures.poppedOut())futures.front();
         else if(select('snapshot').value)await futures.enterEntry();
@@ -1479,6 +1494,7 @@ select('close-session').onchange=()=>{
 $('open').onclick=()=>void (async()=>{if(!await mayLeaveForDialog('The user was not switched'))return;await profileAction($('open'),async()=>{text('environment-context-note','Current workspace · exact selected inputs');const next=select('profile').value;futures.ended('account_changed');savedPreferences.invalidate();try{await api('profile',{profile:next});}catch(error){await blotterBack();throw error;}currentProfile=next;try{await loadIdentity();}finally{renderProfileIdentity();}await profileChoices();$<HTMLDialogElement>('profile-dialog').close();});})();
 // A newly selected As of close replaces what the previous one showed, and the badge takes its basis afresh.
 function closeChanged(){
+  composedDock.contextChanged();
   recInventory.reset();settlementStatements.reset();settlementDocuments.reset();exchangeIntake.reset();isoMarkets.reset();isoAuctions.reset();fxWorkspace.reset();marginWorkbench.reset();structuredPower.contextChanged();
   cancelCurveRead();pageRead?.controller.abort();pageRead=undefined;
   void renderCurveCloses();
@@ -1501,6 +1517,7 @@ async function loadSelectedClose(){
  if(page==='gas-setup'){await gasSetup.load();return;}
   if(page==='crude-setup'){await crudeSetup.load();return;}
   if(page==='rec-inventory'){await recInventory.load();return;}
+  if(page==='dock'){await composedDock.refresh();return;}
   if(!select('snapshot').value)return;
   if(page==='exchange-intake')await exchangeIntake.load();else if(page==='iso-markets')await isoMarkets.load();else if(page==='iso-auctions')await isoAuctions.load();else if(page==='fx-markets')await fxWorkspace.load();else if(page==='margin')await marginWorkbench.load();else if(page==='physical-power')await structuredPower.load();else if(page==='facilities')await facilities.load();else if(page==='risk')await riskJobs.load();else if(page==='crude')await crude.load();else if(page==='parties')await parties.load();else if(page==='futures')await futures.load();else if(page==='power')await loadPowerPage({refreshProducts:false});else if(page==='custom-curves')await customCurves.load();else if(page==='interval-curves')await intervalCurves.load();else if(page==='market'){if(curve)await build();await loadBoard();}else if(page==='dashboard')await dashboard.load();else if(page==='vol-surfaces')await volSurfaces.refresh();else if(page==='options')await optionChains.refresh();
 }
@@ -1526,7 +1543,7 @@ document.querySelectorAll<HTMLButtonElement>('[data-type]').forEach(b=>b.onclick
 document.querySelectorAll<HTMLButtonElement>('.tab').forEach(b=>b.onclick=()=>{if(busy)return;prefs.tab=b.dataset.view as Preferences['tab'];persist();try{showView(prefs.tab);}catch(error){showFailure(error);}assistant.sync();});
 let scheduleWorkspace:ReturnType<typeof setupScheduleWorkspace>|undefined;
 const schedules=setupShortcutEditor(act,{time:api,load:()=>api('schedules'),preview:draft=>api('schedules/preview',draft),keep:draft=>api('schedules/keep',draft),resolve:body=>api('schedules/resolve',body)},()=>busy,()=>prefs.timeZone);
-function dirtyContext(){recInventory.reset();settlementStatements.reset();settlementDocuments.reset();exchangeIntake.reset();isoMarkets.reset();isoAuctions.reset();fxWorkspace.reset();marginWorkbench.reset();structuredPower.contextChanged();cancelCurveRead();pageRead?.controller.abort();pageRead=undefined;priceSetup.reset();lifecycle.reset();physicalOperations.reset();facilities.reset();curveDefinitions.contextChanged();volSurfaceDefinitions.contextChanged();riskJobs.contextChanged();volSurfaces.reset();optionChains.reset();scheduleWorkspace?.calendar.reset();dateEditor.contextChanged();touProducts.reset();gasSetup.reset();crudeSetup.reset();stopLive();marketGeneration++;jobs.contextChanged();customCurves.contextChanged();deliveryPrices.reset();intervalSeries.reset();intervalCurves.reset();ppa.reset();gas.reset();crude.reset();parties.reset();clearReference();referenceNavigation.clear();futures.reset('inputs');power.reset();contextDirty=true;curveMarks.sync();clearPrices();if(page==='dashboard')dashboard.closeChanged();if(navigation)renderBrowse();renderMarketBoard();text('environment-context-note','Context changed · choose Apply to use it.');renderWorkspaceMode();}
+function dirtyContext(){composedDock.contextChanged();recInventory.reset();settlementStatements.reset();settlementDocuments.reset();exchangeIntake.reset();isoMarkets.reset();isoAuctions.reset();fxWorkspace.reset();marginWorkbench.reset();structuredPower.contextChanged();cancelCurveRead();pageRead?.controller.abort();pageRead=undefined;priceSetup.reset();lifecycle.reset();physicalOperations.reset();facilities.reset();curveDefinitions.contextChanged();volSurfaceDefinitions.contextChanged();riskJobs.contextChanged();volSurfaces.reset();optionChains.reset();scheduleWorkspace?.calendar.reset();dateEditor.contextChanged();touProducts.reset();gasSetup.reset();crudeSetup.reset();stopLive();marketGeneration++;jobs.contextChanged();customCurves.contextChanged();deliveryPrices.reset();intervalSeries.reset();intervalCurves.reset();ppa.reset();gas.reset();crude.reset();parties.reset();clearReference();referenceNavigation.clear();futures.reset('inputs');power.reset();contextDirty=true;curveMarks.sync();clearPrices();if(page==='dashboard')dashboard.closeChanged();if(navigation)renderBrowse();renderMarketBoard();text('environment-context-note','Context changed · choose Apply to use it.');renderWorkspaceMode();}
 const parties=setupPartyEditors({api,act,busy:()=>busy,zone:()=>prefs.timeZone,profile:()=>administrationScope+':'+currentProfile,source:()=>{if(contextDirty)throw Error('Apply the changed context first.');return frame().id;}});
 
 const lifecycle=setupLifecycle($('lifecycle-page'),{api,act,busy:()=>busy,zone:()=>prefs.timeZone,
@@ -1629,10 +1646,10 @@ async function applyContext(){
 async function viewContext(snapshot:{context:Context;restoreKey?:string;snapshotId?:string|null;frameSelectionPolicy?:string|null}){
   if(snapshot.context.contextId)inspectedContexts.set(snapshot.context.contextId,{context:snapshot.context,restoreKey:snapshot.restoreKey});
   if(snapshot.snapshotId&&snapshot.frameSelectionPolicy!=='preserve_origin_or_unique_asof_frame_v1')throw Error('The context returned an unsupported frame-selection policy.');
-  recInventory.reset();settlementStatements.reset();settlementDocuments.reset();exchangeIntake.reset();isoMarkets.reset();isoAuctions.reset();fxWorkspace.reset();marginWorkbench.reset();structuredPower.contextChanged();volSurfaceDefinitions.contextChanged();lifecycle.reset();physicalOperations.reset();facilities.reset();futures.reset('inputs');dateEditor.setContext(snapshot.context);contextDirty=false;knowledgeEdited=false;clearPrices();await reload(snapshot.snapshotId??'');$<HTMLDetailsElement>('as-of-context').open=false;
+  composedDock.contextChanged();recInventory.reset();settlementStatements.reset();settlementDocuments.reset();exchangeIntake.reset();isoMarkets.reset();isoAuctions.reset();fxWorkspace.reset();marginWorkbench.reset();structuredPower.contextChanged();volSurfaceDefinitions.contextChanged();lifecycle.reset();physicalOperations.reset();facilities.reset();futures.reset('inputs');dateEditor.setContext(snapshot.context);contextDirty=false;knowledgeEdited=false;clearPrices();await reload(snapshot.snapshotId??'');$<HTMLDetailsElement>('as-of-context').open=false;
   text('environment-context-note','Historical view · working snapshots use the latest known corrections; stored closes retain their original inputs. Changes are disabled.');
 }
-async function loadContextPage(){if(page==='rec-inventory')await recInventory.load();else if(page==='exchange-intake')await exchangeIntake.load();else if(page==='iso-markets')await isoMarkets.load();else if(page==='iso-auctions')await isoAuctions.load();else if(page==='fx-markets')await fxWorkspace.load();else if(page==='margin')await marginWorkbench.load();else if(page==='facilities')await facilities.load();else if(page==='dashboard')await dashboard.load();else if(page==='reference')await loadReference();else if(page==='power')await loadPowerPage({refreshProducts:false});else if(page==='custom-curves')await customCurves.load();else if(page==='vol-surface-definitions')await volSurfaceDefinitions.load();else if(page==='interval-series')await intervalSeries.load();else if(page==='interval-curves')await intervalCurves.load();else if(page==='vol-surfaces')await volSurfaces.refresh();else if(page==='curve-marks')curveMarks.load();else if(page==='options')await optionChains.refresh();else await loadSelectedClose();}
+async function loadContextPage(){if(page==='rec-inventory')await recInventory.load();else if(page==='exchange-intake')await exchangeIntake.load();else if(page==='iso-markets')await isoMarkets.load();else if(page==='iso-auctions')await isoAuctions.load();else if(page==='fx-markets')await fxWorkspace.load();else if(page==='margin')await marginWorkbench.load();else if(page==='facilities')await facilities.load();else if(page==='dashboard')await dashboard.load();else if(page==='dock')await composedDock.refresh();else if(page==='reference')await loadReference();else if(page==='power')await loadPowerPage({refreshProducts:false});else if(page==='custom-curves')await customCurves.load();else if(page==='vol-surface-definitions')await volSurfaceDefinitions.load();else if(page==='interval-series')await intervalSeries.load();else if(page==='interval-curves')await intervalCurves.load();else if(page==='vol-surfaces')await volSurfaces.refresh();else if(page==='curve-marks')curveMarks.load();else if(page==='options')await optionChains.refresh();else await loadSelectedClose();}
 $('apply-view-context').onclick=()=>leaving(async()=>{if(keepCurrentBusinessDate()){await useBusinessDateCurrent();return;}await applyContext();await loadContextPage();});
 $('back-view-context').onclick=()=>leaving(async()=>{
  const previous=viewHistory.at(-1);if(!previous)return;
@@ -1650,7 +1667,7 @@ async function restoreCutoff(context:Context,restoreKey?:string){
  if(snapshot.context.contextId!==context.contextId)throw Error('The saved selection could not be restored exactly.');
  await viewContext(snapshot);
 }
-async function currentInputs(){recInventory.reset();settlementStatements.reset();settlementDocuments.reset();exchangeIntake.reset();isoMarkets.reset();isoAuctions.reset();fxWorkspace.reset();marginWorkbench.reset();structuredPower.contextChanged();priceSetup.reset();lifecycle.reset();physicalOperations.reset();facilities.reset();curveDefinitions.contextChanged();volSurfaceDefinitions.contextChanged();scheduleWorkspace?.calendar.reset();dateEditor.invalidatePreview();jobs.contextChanged();customCurves.contextChanged();intervalSeries.reset();intervalCurves.reset();ppa.reset();gas.reset();crude.reset();parties.reset();unitConverter.reset();futures.reset('inputs');power.reset();await api('market/current',{});contextDirty=false;knowledgeEdited=false;dateEditor.clearContext();clearPrices();await reload('');$<HTMLDetailsElement>('as-of-context').open=false;text('environment-context-note','Working data uses current knowledge. These controls select a historical context when applied.');}
+async function currentInputs(){composedDock.contextChanged();recInventory.reset();settlementStatements.reset();settlementDocuments.reset();exchangeIntake.reset();isoMarkets.reset();isoAuctions.reset();fxWorkspace.reset();marginWorkbench.reset();structuredPower.contextChanged();priceSetup.reset();lifecycle.reset();physicalOperations.reset();facilities.reset();curveDefinitions.contextChanged();volSurfaceDefinitions.contextChanged();scheduleWorkspace?.calendar.reset();dateEditor.invalidatePreview();jobs.contextChanged();customCurves.contextChanged();intervalSeries.reset();intervalCurves.reset();ppa.reset();gas.reset();crude.reset();parties.reset();unitConverter.reset();futures.reset('inputs');power.reset();await api('market/current',{});contextDirty=false;knowledgeEdited=false;dateEditor.clearContext();clearPrices();await reload('');$<HTMLDetailsElement>('as-of-context').open=false;text('environment-context-note','Working data uses current knowledge. These controls select a historical context when applied.');}
 async function useBusinessDateCurrent(){
   if(page!=='facilities')throw Error('Use an operating business date in Facilities.');
   const effectiveOn=$<HTMLInputElement>('date-context-on').value;
@@ -1938,6 +1955,17 @@ async function showPage(next:string){
     case 'gas':await setPage('futures');await futures.enterEntry();await futures.openProduct('gas');return;
     case 'ppa':await setPage('futures');await futures.enterEntry();await futures.openProduct('ppa');return;
     case 'dashboard':await setPage('dashboard');await dashboard.load();return;
+    case 'dock':{
+      const active=perspectives.active(),dockId=composedDock.activeDockId();
+      if(active&&dockId&&active.docks.some(d=>d.id===dockId)){
+        if(composedDock.isMounted()&&composedDock.activePerspective()===active){await setPage('dock');await composedDock.refresh();}
+        else await openDockDirect(active,dockId);
+        return;
+      }
+      const fallback=firstPage(permissions);
+      if(fallback){await showPage(fallback);return;}
+      composedDock.reset();$('dock-page').hidden=true;return;
+    }
     case 'lifecycle':await setPage('lifecycle');await lifecycle.load();return;
     case 'physical-operations':await setPage('physical-operations');await physicalOperations.load();return;
     case 'rec-inventory':await setPage('rec-inventory');await recInventory.load();return;
@@ -1982,7 +2010,7 @@ $('nav-new-trade').onclick=()=>{
     if(select('snapshot').value)await futures.enterEntry();else futures.showEntry();
   },contextDirty?'discards':'page');
 };
-const readsContext=['rec-inventory','settlement-statements','settlement-documents','exchange-intake','iso-markets','iso-auctions','fx-markets','margin','physical-power','lifecycle','physical-operations','crude-setup','gas-setup','gas','crude','dashboard','market','curve-definitions','vol-surface-definitions','custom-curves','vol-surfaces','curve-marks','options','delivery','interval-curves','power','reference','configuration','schedules','parties','futures'];
+const readsContext=['dock','rec-inventory','settlement-statements','settlement-documents','exchange-intake','iso-markets','iso-auctions','fx-markets','margin','physical-power','lifecycle','physical-operations','crude-setup','gas-setup','gas','crude','dashboard','market','curve-definitions','vol-surface-definitions','custom-curves','vol-surfaces','curve-marks','options','delivery','interval-curves','power','reference','configuration','schedules','parties','futures'];
 // `arrive` runs as the move begins, after its leave question is answered: a view or desk chosen with the move is set there.
 const navigate=(next:string,arrive?:()=>void)=>()=>leaving(async()=>{if(contextDirty&&readsContext.includes(next))await applyContext();arrive?.();await showPage(next);},contextDirty&&readsContext.includes(next)?'discards':'page');
 const riskViewsNav=setupRiskViews({show:view=>{riskJobs.showView(view);text('page-title',riskViewNames[view]);$('page-title').title=riskViewNames[view];syncControls();},open:()=>navigate('risk')(),onPage:()=>page==='risk',busy:()=>busy,available:()=>pageAvailable('risk',permissions)});
@@ -2031,6 +2059,51 @@ function renderBlotterViews(){
     return entry;
   }));
 }
+let selectionBus:SelectionBus=createSelectionBus(null);
+function rotateSelectionBus(){selectionBus.destroy();selectionBus=createSelectionBus(null);}
+const composedDock=setupComposedDock({
+  host:$('dock-page'),
+  api,
+  busy:()=>busy,
+  contextDirty:()=>contextDirty,
+  narrow:()=>main.clientWidth<dockedGroupsFrom,
+  zone:()=>prefs.timeZone,
+  context:()=>({
+    snapshotId:select('snapshot').value||null,
+    convention:navigation?.futuresConvention??'futures_v1',
+    historical:historicalContext()??null,
+    navigation:navigation??null,
+    contractDisplay:prefs.contractDisplay,
+  }),
+  bus:()=>selectionBus,
+  openFullPage:(pageId,opts)=>{
+    if(!pageAvailable(pageId,permissions))return;
+    if(opts?.curve){
+      void leaving(async()=>{
+        if(contextDirty)await applyContext();
+        await setPage('market');
+        await selectCurve(opts.curve!);
+      },contextDirty?'discards':'page');
+      return;
+    }
+    if(opts?.blotterView){void openBlotterView(opts.blotterView);return;}
+    if(isRiskView(pageId)){riskViewsNav.open(pageId);return;}
+    void navigate(pageId)();
+  },
+  openPerspectiveEditor:()=>perspectives.openEditor(),
+  saveDockArrangement:(perspectiveId,dockId,arrangement,requestId)=>perspectives.saveDockArrangement(perspectiveId,dockId,arrangement,requestId),
+  onReportChanged:()=>assistant.sync(),
+  onUnsavedChanged:()=>syncUnloadQuestion(),
+});
+const openDockDirect=async(perspective:ActivePerspective,dockId:string)=>{
+  if(contextDirty)await applyContext();
+  await setPage('dock');
+  await composedDock.open(perspective,dockId);
+  text('page-title',composedDock.activeDockName()??'Composed desk');
+  $('page-title').title=$('page-title').textContent??'';
+  syncControls();
+};
+const openDock=(perspective:ActivePerspective,dockId:string,confirmed=false)=>confirmed?openDockDirect(perspective,dockId):leaving(()=>openDockDirect(perspective,dockId),contextDirty?'discards':'page');
 const perspectives=setupPerspectives({
   onPendingChanged:syncUnloadQuestion,
   api,act,busy:()=>busy,mayLeave:()=>mayLeaveForDialog('The perspective was not changed',contextDirty?'discards':'page',$<HTMLDialogElement>('perspective-dialog')),
@@ -2071,10 +2144,17 @@ const perspectives=setupPerspectives({
     await navigate(id)();
   },
   openBlotterView,
+  openDock,
+  onDockRemoved:async()=>{
+    const fallback=firstPage(permissions);
+    if(fallback)await showPage(fallback);
+    else{composedDock.reset();$('dock-page').hidden=true;}
+  },
   currentState:()=>({
     page,
     entering:page==='futures'&&newTradeTitle!==null,
     blotterView:page==='futures'&&newTradeTitle===null&&blotterViews.listed.includes(blotterViews.shown??'')?blotterViews.shown:null,
+    dockId:page==='dock'?composedDock.activeDockId():null,
     riskView:riskViewsNav.current(),
     facilityView:facilities.view(),
     inReference:pageGroup(page)==='Reference Data',
@@ -2119,10 +2199,11 @@ function pageContext():PageContext{
   return view?{mode:'retained',contextId:view.contextId!,effectiveOn:view.effectiveOn,knownAtLabel:instant(view.knownAt!),frameId:shown?.id??null,frameLabel}
     :{mode:'current',frameId:shown?.id??null,frameLabel};
 }
-const place=():Place=>({page,report:pageReport(pageState()),context:pageContext()});
+const place=():Place=>({page,report:page==='dock'?composedDock.report():pageReport(pageState()),context:pageContext(),dockId:page==='dock'?composedDock.activeDockId():null});
 // Edits not yet saved, and requests whose outcome is unconfirmed, on the page a move would leave.
 function unsaved(){
   switch(page){
+    case 'dock':return composedDock.unsaved();
     case 'market':return pointTraderMark.unsaved()||pointTraderMark.pending();
     case 'curve-marks':return curveMarks.unsaved()||curveMarks.pending();
     case 'lifecycle':return lifecycle.edited();
@@ -2155,8 +2236,9 @@ function unsaved(){
 // view the page shows by itself, Curve builder's report among them, open as navigation opens them.
 // The entry pages a target opens: New trade's chooser and the tickets the assistant goes to.
 const entryReports:readonly string[]=['blotter_new_trade','blotter_new_future','blotter_new_swap','blotter_new_option'];
-async function showTarget(report:string,selection:Record<string,unknown>|null,kind?:Target['kind'],signal?:AbortSignal){
+async function showTarget(report:string,selection:Record<string,unknown>|null,kind?:Target['kind'],signal?:AbortSignal,bypassDock=false){
   signal?.throwIfAborted();
+  if(!bypassDock&&page==='dock'&&kind!=='proposal'&&kind!=='draft'&&await composedDock.tryFocusTarget(report,selection))return;
   const next=webPage(report);
   // Each date destination opens the exact view its reader describes.
   if(report==='contract_definitions'){scheduleWorkspace?.show('contracts');await showPage('schedules');return;}
@@ -2231,7 +2313,7 @@ async function showTarget(report:string,selection:Record<string,unknown>|null,ki
 async function openCurve(code:string,contractId:string|null,definitionRevisionId?:string){
   if(definitionRevisionId&&directory().curves.find(c=>c.code===code)?.source.definitionRevisionId!==definitionRevisionId)
     throw Error('The selected contract’s market definition is unavailable in Curves & prices at this close.');
-  await showTarget('curves',{view:'prices',curve:code});
+  await showTarget('curves',{view:'prices',curve:code},undefined,undefined,true);
   if(contractId===null)return;
   if(definitionRevisionId&&result&&result.inputSelection?.source.definitionRevisionId!==definitionRevisionId)
     throw Error('The curve price belongs to another definition. Select the contract in its original market definition.');
@@ -2256,7 +2338,7 @@ async function selectContext(knowledge:TargetContext&{businessDate?:string},sour
 // Restore captured coordinates, or reconstruct the named question's inputs.
 async function selectRetained(contextId:string,sourceTurnId?:string){
   const inspected=inspectedContexts.get(contextId);if(inspected){await restoreCutoff(inspected.context,inspected.restoreKey);return;}
-  jobs.contextChanged();customCurves.contextChanged();intervalSeries.reset();intervalCurves.reset();parties.reset();unitConverter.reset();futures.reset('inputs');power.reset();
+  composedDock.contextChanged();jobs.contextChanged();customCurves.contextChanged();intervalSeries.reset();intervalCurves.reset();parties.reset();unitConverter.reset();futures.reset('inputs');power.reset();
   if(!sourceTurnId)throw Error('The original input coordinates are unavailable. Reopen their recorded source.');
   const snapshot=await api<{context:Context;restoreKey:string}>(`assistant/turns/${sourceTurnId}/view`,{selection:'latest_correction'});
   if(snapshot.context.contextId!==contextId)throw Error('The historical view could not be selected exactly. Reload the page.');
@@ -2264,6 +2346,21 @@ async function selectRetained(contextId:string,sourceTurnId?:string){
 }
 // Back restores the place a move left: its knowledge and frame, then its page and what that showed.
 async function restorePlace(origin:Place){
+  const c=origin.context;
+  if(origin.page==='dock'){
+    if(c.mode!=='unapplied')await selectContext(c.mode==='current'?{mode:'current',contextId:null,frameId:c.frameId,businessDate:c.businessDate}:{mode:'retained',contextId:c.contextId,frameId:c.frameId});
+    const active=perspectives.active();
+    const dockId=origin.dockId??composedDock.activeDockId();
+    if(active&&dockId&&active.docks.some(d=>d.id===dockId)){
+      await openDockDirect(active,dockId);
+      return;
+    }
+    if(!origin.report.panels.length){
+      const fallback=firstPage(permissions);
+      if(fallback)await showPage(fallback);
+      return;
+    }
+  }
   const originPanel=focusedPanel(origin.report);
   let desk:PhysicalDesk|undefined;
   if(originPanel.kind==='physical_operations'&&originPanel.selection.desk!==undefined){
@@ -2272,8 +2369,7 @@ async function restorePlace(origin:Place){
     if(deliveriesHeld(selected))throw Error('Check or retry the retained physical request before opening another desk’s deliveries.');
     desk=selected;
   }
-  const c=origin.context;
-  if(c.mode!=='unapplied')await selectContext(c.mode==='current'?{mode:'current',contextId:null,frameId:c.frameId,businessDate:c.businessDate}:{mode:'retained',contextId:c.contextId,frameId:c.frameId});
+  if(origin.page!=='dock'&&c.mode!=='unapplied')await selectContext(c.mode==='current'?{mode:'current',contextId:null,frameId:c.frameId,businessDate:c.businessDate}:{mode:'retained',contextId:c.contextId,frameId:c.frameId});
   if(desk!==undefined)desks.want(desk);
   if(origin.page==='facilities'){
     await setPage('facilities');
@@ -2286,7 +2382,9 @@ async function restorePlace(origin:Place){
     }
     return;
   }
-  if(readPages.includes(originPanel.kind))await showTarget(originPanel.kind,originPanel.selection);else await showPage(origin.page);
+  if(readPages.includes(originPanel.kind))await showTarget(originPanel.kind,originPanel.selection);
+  else if(origin.page==='dock'){const fallback=firstPage(permissions);if(fallback)await showPage(fallback);}
+  else await showPage(origin.page);
 }
 function tableName(code:string){
   const section=workspace?dataSections(Object.keys(workspace.references)).flatMap(g=>g.sections).find(s=>s.value===code):undefined;
@@ -2296,7 +2394,21 @@ function tableName(code:string){
 $('assistant-hide').onclick=()=>{prefs.assistantMinimized=true;persist();assistant.sync();};
 const assistant=setupAssistant({launcherHidden:()=>prefs.assistantHidden,launcherMinimized:()=>prefs.assistantMinimized,restoreLauncher:()=>{prefs.assistantMinimized=false;persist();},api,root:apiRoot,identity:()=>administrationScope+':'+currentProfile,zone:()=>prefs.timeZone,
   // What the assistant changed is read again where the person is: New trade's page reads nothing of it and stays.
-  changed:async()=>{const canMove=!unsaved()&&!perspectives.unconfirmed()&&!(page==='futures'&&futures.entry());const navigated=await perspectives.refresh(canMove);if(canMove&&!navigated)await showPage(page);},
+  changed:async()=>{
+    const canMove=!unsaved()&&!perspectives.unconfirmed()&&!(page==='futures'&&futures.entry());
+    const navigated=await perspectives.refresh(canMove);
+    if(canMove&&!navigated){
+      if(page==='dock'){
+        const active=perspectives.active();
+        const dockId=composedDock.activeDockId();
+        if(active&&dockId&&active.docks.some(d=>d.id===dockId))await openDockDirect(active,dockId);
+        else{
+          const fallback=firstPage(permissions);
+          if(fallback)await showPage(fallback);
+        }
+      }else await showPage(page);
+    }
+  },
   presentationRevision:()=>futures.presentationRevision(),
   presentationLocate:step=>{
     if(step.kind==='go'){
@@ -2315,15 +2427,15 @@ const assistant=setupAssistant({launcherHidden:()=>prefs.assistantHidden,launche
       if(navigation?.live)throw Error('Pause live data yourself before a walkthrough moves pages.');
       if(unsaved()||futures.windowEdits()||perspectives.unconfirmed())throw Error('Finish unsaved changes before moving.');
       if(busy)throw Error('The page is busy.');
-      await acting(act,async()=>{try{await showTarget(step.target.page,step.target.selection,step.target.kind,signal);if(step.target.page.startsWith('blotter')&&!entryReports.includes(step.target.page))await futures.valued();signal.throwIfAborted();}catch(error){if(!signal.aborted)throw error;}});signal.throwIfAborted();return step.target.page.startsWith('blotter')?futures.presentationTarget():pagePresentationTarget(main);
+      await acting(act,async()=>{try{await showTarget(step.target.page,step.target.selection,step.target.kind,signal);if(page==='futures'&&step.target.page.startsWith('blotter')&&!entryReports.includes(step.target.page))await futures.valued();signal.throwIfAborted();}catch(error){if(!signal.aborted)throw error;}});signal.throwIfAborted();return page==='futures'&&step.target.page.startsWith('blotter')?futures.presentationTarget():pagePresentationTarget(main);
     }
-    const shown=focusedPanel(pageReport(pageState())).kind;
+    const shown=focusedPanel(place().report).kind;
     if((shown.startsWith('blotter')?'blotter':shown)!==(step.page.startsWith('blotter')?'blotter':step.page))throw Error('The page changed.');
-    if(shown.startsWith('blotter'))return futures.present(step,signal);
+    if(page==='futures'&&shown.startsWith('blotter'))return futures.present(step,signal);
     if(step.kind==='scroll_to'&&step.widget==='page'){const target=pagePresentationTarget(main);target.scrollIntoView({block:'nearest'});return target;}
     throw Error('This page cannot perform that presentation step.');
   },
-  available:()=>can('UseAgents'),pageAvailable:()=>page!=='configuration'&&page!=='curve-marks'&&page!=='exchange-intake'&&page!=='iso-markets'&&page!=='iso-auctions'&&page!=='fx-markets'&&page!=='margin',pageBusy:()=>busy,act,place,names:()=>({curve:curveName,table:tableName}),
+  available:()=>can('UseAgents'),pageAvailable:()=>page!=='configuration'&&page!=='curve-marks'&&page!=='exchange-intake'&&page!=='iso-markets'&&page!=='iso-auctions'&&page!=='fx-markets'&&page!=='margin'&&(page!=='dock'||composedDock.hasAvailablePanels()),pageBusy:()=>busy,act,place,names:()=>({curve:curveName,table:tableName}),
   // The Blotter popped out of this window may hold edits a move gives up, whichever page this window shows.
   trade:()=>futures.report().trade?.reference,unsaved:()=>unsaved()||futures.windowEdits()||perspectives.unconfirmed(),open:target=>showTarget(target.page,target.selection,target.kind),
   // A proposed curve or a saved draft opens under the header the page shows (D260).
@@ -2335,10 +2447,12 @@ const assistant=setupAssistant({launcherHidden:()=>prefs.assistantHidden,launche
   },restore:restorePlace});
 // Coming back to the window asks whether a newer close arrived while it was away.
 window.addEventListener('focus',()=>void recheckNewestClose());
+window.addEventListener('resize',()=>composedDock.relayout());
 // A main window that closes or goes elsewhere tells the Blotter it popped out, which then shows why it stops.
 window.addEventListener('hashchange',rememberWorkspaceView);
 onWorkspaceLeave(()=>{
  releaseView(apiRoot,csrf,workspaceView());
+ selectionBus.destroy();
  closeCheckDue=false;cancelCurveRead();pageRead?.controller.abort();readClient.close();futures.ended('main_closed');});
 // A reload, closing the tab and going back leave the page without the panel's own question, so the browser asks while the panel holds an
 // amendment with edits, or a custom curve holds unsaved ones: the listener is on while it does, and off once the edits are saved or given up. A session that has ended cannot
@@ -2346,7 +2460,7 @@ onWorkspaceLeave(()=>{
 const askBeforeUnload=(event:BeforeUnloadEvent)=>{if(sessionEnded)return;event.preventDefault();event.returnValue='';};
 let askingBeforeUnload=false;
 function syncUnloadQuestion(){
-  const holds=perspectives.unconfirmed()||recInventory.unsaved()||structuredPower.unsaved()||futures.editing()||customCurves.editing()||page==='schedules'&&dateEditor.contractsUnsaved()||page==='configuration'&&priceSetup.unsaved()||futures.windowEdits()||riskJobs.edited()||riskJobs.unconfirmed()||facilities.edited()||pointTraderMark.unsaved()||pointTraderMark.pending()||curveMarks.unsaved()||curveMarks.pending();
+  const holds=composedDock.unsaved()||perspectives.unconfirmed()||recInventory.unsaved()||structuredPower.unsaved()||futures.editing()||customCurves.editing()||page==='schedules'&&dateEditor.contractsUnsaved()||page==='configuration'&&priceSetup.unsaved()||futures.windowEdits()||riskJobs.edited()||riskJobs.unconfirmed()||facilities.edited()||pointTraderMark.unsaved()||pointTraderMark.pending()||curveMarks.unsaved()||curveMarks.pending();
   if(holds===askingBeforeUnload)return;
   askingBeforeUnload=holds;
   if(holds)window.addEventListener('beforeunload',askBeforeUnload);else window.removeEventListener('beforeunload',askBeforeUnload);

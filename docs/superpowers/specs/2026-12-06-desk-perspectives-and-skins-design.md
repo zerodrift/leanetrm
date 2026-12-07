@@ -2,7 +2,7 @@
 
 Date: 2026-12-06
 
-Status: **Phase 1 (D545) implemented and verified in this revision (deployment qualification remains separate); Phases 2–3 remain proposed.** The UI uses **Perspectives** (distinct from `security.workspaces`). Exact local checks performed are recorded in [verification.md](../../verification.md#desk-perspectives--phase-1-d545-pr-branch-featdesk-perspectives-phase1); Phases 2–3 remain unqualified proposals.
+Status: **Phase 1 (D545) merged (PR #532); Phase 2A (D562) merged (PR #544); Phase 2B (D579) implemented on local branch (deployment qualification remains separate); Phase 3 remains proposed.** The UI uses **Perspectives** (distinct from `security.workspaces`). Exact local checks performed are recorded in [verification.md](../../verification.md); Phase 3 remains an unqualified proposal.
 
 ## 1. Intent and Problem Statement
 
@@ -100,7 +100,7 @@ A built-in preset whose permitted entry list is empty for the current account is
 
 ## 5. Declarative Perspective Schema (`version: 1`)
 
-A saved perspective is a closed JSON object validated strictly in the managed backend (`[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]`, maximum serialized size 24,000 bytes, matching `DashboardLayouts.cs` and `TableViews.cs`). In Phase 1, only fields with an active Phase 1 consumer are accepted; Phase 2 fields (`defaultFilters`, `docks`) are rejected until Phase 2 lands:
+A saved perspective is a closed JSON object validated strictly in the managed backend (`[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]`, maximum serialized size 24,000 bytes, matching `DashboardLayouts.cs` and `TableViews.cs`). Phase 2B (D579) adds closed-schema `docks` (1–8 docks, 1–6 panels per dock, closed 6-kind panel registry, `arrangement`, and `dock` sidebar/landing entries); unimplemented fields such as `defaultFilters` remain explicitly rejected:
 
 ```json
 {
@@ -257,12 +257,12 @@ To support composed screens cleanly without dual legacy paths (D541), Phase 2 ex
    - Top-of-sidebar Perspective switcher preserving `#scheduling-desks` inside `All` (while curated presets and personal perspectives apply their declared `schedulingDesk` automatically; `Power & ISO` includes `iso-auctions` and `Risk & Settlements` includes `fx-markets`) and preserving every existing page ID, permission gate, leave guard, and pending-command recovery path.
    - Personal perspective editor (clone preset, pick/reorder entries and pinned Blotter views, pick landing page, switch/delete).
    - `AssistantOperations` registration (`perspectives.catalog_v1`, `perspectives.save_v1`, `perspectives.select_v1`, all `CurrentOnly = true`, deletion excluded) with structured plain-language proposal summary and target rename/stale warnings.
-2. **Phase 2A — Panel-Scoped Assistant Prompt Governance and Canonical Composite `page_report` Cutover (D562, implemented on PR branch; deployment qualification remains separate):**
+2. **Phase 2A — Panel-Scoped Assistant Prompt Governance and Canonical Composite `page_report` Cutover (D562, merged PR #544; deployment qualification remains separate):**
    - Migration `0528_assistant_panel_scopes.sql` (`turns_v24`) retiring `assistant.is_prompt_page(text)`, single-row `assistant.turn_prompt_pins`, and superseded `start_turn` wrappers in favor of relational `assistant.prompt_panel_scopes(panel_kind, module_code)`, `pg_dump`-safe `SECURITY DEFINER` `scope_check` triggers, unified multi-scope `assistant.turn_instruction_pins`, an explicit 18,000-character combined open-panel prompt budget (`panel_prompt_budget_exceeded`, HTTP 409), and canonical composite `page_report` (`panels[]` + `focusedPanelId`, 1–6 panels, ≤ 12,288 bytes).
    - Composite `PageReports.cs`, focused-first deduplicated `TurnWorker.Instructions`, per-panel `panelId` / `"mounted"` tool dispatch on `read_current_page`, `read_page_digest`, and `discover_page_operations`, full per-panel D549 `PageSettings` isolation, and updated TypeScript assistant panel/prompt/walkthrough modules (`web/src/assistant-*.ts`, `web/src/page-prompts.ts`).
-3. **Phase 2B — Composed Multi-Pane Docks and Linked Selection Channels (proposed):**
-   - Panel registry for composable views (Blotter slice, Curve/LMP viewer, FTR Auction Clearing grid, Virtuals operating-day grid, Risk summary) hosted in `web/src/dock.ts` (≤ 6 panels per dock).
-   - Strict typed selection-only channel bus extending `web/src/blotter-channel.ts` across panes and pop-out windows.
+3. **Phase 2B — Composed Multi-Pane Docks and Linked Selection Channels (D579, implemented on local branch; deployment qualification remains separate):**
+   - Closed 6-kind backend-validated composable panel registry (`blotter`, `curves`, `iso_auctions`, `risk_jobs`, `jobs`, `parties`) inside `presentation.perspectives` `version: 1` (zero new migration; ≤ 8 docks, ≤ 6 panels per dock, panel title ≤ 40 chars, split depth ≤ 3, `minOpenGroups: 1` parity, canonical lowercase UUID scope bounds ≤ 64 per panel / ≤ 128 per dock) hosted in `web/src/dock.ts` (`web/src/composed-dock-view.ts`, `web/src/composed-panels.ts`), plus built-in `Power & ISO Desk` dock on the `Power & ISO` preset.
+   - Strict identifier-only selection channel bus (`web/src/selection-channel.ts`, channels `a`–`d`, bounded FIFO queue, zero financial figures), independent per-panel authorized backend reads under the shared header close/cutoff, explicit refusal cards for unavailable panels, and D558 shared acceptance/recording flow (`tests/browser/composed-dock-flow.mjs`, `tests/browser/record-composed-dock.mjs`).
 4. **Phase 3 — Workspace-Shared Templates (proposed, opt-in):**
    - Separate explicitly authorized table (`presentation.perspective_templates`) allowing designated workspace leads to publish read-only team templates that members may clone or adopt explicitly.
 
@@ -271,7 +271,7 @@ To support composed screens cleanly without dual legacy paths (D541), Phase 2 ex
 ## 9. Verification and Review Gates
 
 - **TDD first:** Failing backend validator, RLS, idempotency, prompt-pinning, and frontend navigation tests written before implementation.
-- **Schema and injection checks:** Reject extra JSON properties, duplicate JSON keys, lone UTF-16 surrogates, >24,000-byte PostgreSQL `jsonb` payloads, duplicate names, reserved preset names, unknown/inactive page or panel IDs, financial context keys (`snapshotId`, `knownAt`, `asOf`), and unimplemented Phase 2 fields (`defaultFilters`, `docks`).
+- **Schema and injection checks:** Reject extra JSON properties, duplicate JSON keys, lone UTF-16 surrogates, >24,000-byte PostgreSQL `jsonb` payloads, duplicate names, reserved preset names, unknown/inactive page or panel IDs, non-canonical/oversized scope UUID lists, invalid curve codes, `linkChannel` on panels where `SupportsChannels = false`, financial context keys (`snapshotId`, `knownAt`, `asOf`), and unimplemented fields (`defaultFilters`).
 - **Authorization and RLS isolation:**
   - User A cannot read, update, select, or delete User B's perspectives.
   - Revoking a role permission immediately flags that entry in `unavailableEntries` and hides it inside an active perspective on next refresh; direct navigation and panel reads still refuse server-side.

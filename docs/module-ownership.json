@@ -420,6 +420,7 @@
         "web/src/heat-rate-call-ticket-model.ts",
         "web/src/heat-rate-call-ticket.ts",
         "web/src/heat-rate-call-view.ts",
+        "web/src/iso-auctions-composed-panel.ts",
         "web/src/iso-ftr-ops-view.ts",
         "web/src/iso-markets-model.ts",
         "web/src/iso-markets-view.ts",

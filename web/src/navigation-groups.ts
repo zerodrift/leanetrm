@@ -31,6 +31,7 @@ export const navigationGroups:readonly NavigationGroup[]=[
 
 const unknownPage=()=>Error('This page could not load. Please refresh.');
 export function pageGroup(page:string):string{
+ if(page==='dock')return 'Composed desk';
  const group=navigationGroups.find(g=>g.pages.includes(page)||g.opened?.includes(page));
  if(!group)throw unknownPage();
  return group.label;

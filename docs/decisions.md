@@ -15471,3 +15471,78 @@ Rejected:
 - Hardcoding 24-hour operating days in TypeScript or omitting fixed-EST MISO
   handling; all operating-day slot compilation comes from the managed backend
   `IsoMarketContract.CompileDayAheadIntervals`.
+
+## D579 — Composed multi-pane docks and strict typed selection channels (Desk Perspectives Phase 2B)
+
+Status: implemented on PR branch (2026-12-08, rebased 2026-12-09), implementing Phase 2B of
+[desk perspectives and skins](superpowers/specs/2026-12-06-desk-perspectives-and-skins-design.md#8-delivery-order)
+on top of D545 (`0523_presentation_perspectives.sql`) and D562 (`0528_assistant_panel_scopes.sql`,
+`turns_v24`).
+
+### Why
+
+Desk Perspectives Phase 1 (D545) curated standalone pages and saved Blotter views,
+and Phase 2A (D562) introduced panel-scoped assistant prompt governance and
+canonical composite `page_report` (`panels[]` + `focusedPanelId`, 1–6 mounted
+panels). Practitioners still had to switch between separate pages when working
+across positions, forward curves, ISO clearing/LMPs, risk runs, jobs, and parties
+simultaneously. Phase 2B delivers multi-pane composed docks inside the existing
+perspective schema and browser-native dock without adding a new database migration,
+a proprietary desktop runtime, or any client-side financial calculation.
+
+### The decision
+
+- **Zero new migration; closed composable panel registry inside `version: 1`.**
+  Perspectives (`presentation.perspectives`, `0523`) extend `definition` with
+  optional `docks` (1–8 docks per perspective, 1–6 panels per dock, panel title
+  ≤ 40 chars, arrangement split depth ≤ 3, `ratio ∈ [0.05, 0.95]`, at least one
+  expanded group) and `dock` sidebar/landing entries, all bounded by the existing
+  24,000-byte PostgreSQL `jsonb` limit and D79 layout purity (zero financial
+  dates, cutoffs, prices, or authority stored). The managed backend
+  (`src/OpenEtrm.Api/Perspectives.cs`) validates every panel against a closed
+  6-kind registry matching `assistant.prompt_panel_scopes` (`blotter`, `curves`,
+  `iso_auctions`, `risk_jobs`, `jobs`, `parties`), enforces live caller
+  permissions (`parties` requires both `ReadMarketData` and `ReadTradeParties`),
+  validates canonical lowercase UUID scope lists (≤ 64 per panel, ≤ 128 per dock)
+  and curve codes (`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\z`), restricts `blotter.config.mode`
+  to `"trades"`, and refuses `linkChannel` on panels whose registration declares
+  `SupportsChannels = false` (`jobs`). The built-in `Power & ISO` preset ships a
+  permission-filtered `Power & ISO Desk` dock (`positions`, `curves` linked on
+  Channel A; `iso` on Channel B).
+- **Frontend/backend arrangement parity (`minOpenGroups: 1`).**
+  `web/src/dock-model.ts` adds `minOpenGroups?: number` to `DockRules` and
+  `web/src/dock.ts` hides the collapse control on the last expanded group.
+  Composed docks (`web/src/composed-dock-view.ts`) run with `fixed: []` and
+  `minOpenGroups: 1`, matching `Perspectives.cs` exactly so any panel group
+  (including the first) can collapse while at least one expanded group remains.
+- **Strict identifier-only selection channels (`web/src/selection-channel.ts`).**
+  Four explicit channels (`a`, `b`, `c`, `d`) carry only closed-shape opaque
+  identifiers (`trade`, `book`, `curve`, `iso_node`, `iso_auction`, `party`,
+  `clear`) with canonical lowercase UUID normalization and strict prototype/key
+  validation. Financial figures, prices, PVs, and arbitrary keys are refused.
+  Re-entrant publishes drain in bounded FIFO causal order (max queue length 16);
+  remote `BroadcastChannel` delivery scopes self-echo suppression to local
+  sends only; the single-window app instantiates `createSelectionBus(null)`,
+  clears channel state on dock leave, and destroys/rotates the bus on identity
+  change or sign-out.
+- **Independent authorized reads and explicit refusal/context honesty.**
+  Every mounted panel (`web/src/composed-panels.ts`) executes its own authorized
+  backend read under the shared header `Market close` and `As known on` cutoff
+  (never sharing computed numbers over the selection bus). Panels denied on load
+  render explicit plain-language refusal cards without firing backend reads; an
+  explicitly configured curve missing at the selected close reports an explicit
+  notice rather than silently substituting another curve; `contextDirty` clears
+  mounted panels without tearing down layout; `jobs` and `risk_jobs` state
+  plainly when operational status remains current under historical context.
+  Unsaved layout edits on a personal dock integrate with `mayLeave`,
+  `holdsEdits`, `mayLeaveForDialog`, and `beforeunload`.
+- **Composite assistant integration and D558 feature evidence.**
+  `composedDock.report()` emits every available panel's exact `PanelReport` with
+  live `focusedPanelId` (and disables assistant availability when a dock has zero
+  available panels rather than fabricating a fallback page). `tryFocusTarget`
+  handles in-dock focus only when a mounted panel explicitly accepts the target
+  selection, letting detail views (e.g. trade tickets, pivot mode, job history,
+  unlisted curves) navigate to their full page cleanly while keeping `futures`
+  walkthrough/presentation adapters strictly gated on `page === 'futures'`.
+  `tests/browser/composed-dock-flow.mjs` and `tests/browser/record-composed-dock.mjs`
+  provide the shared D558 acceptance and Feature video flow.

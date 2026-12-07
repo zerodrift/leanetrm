@@ -1270,6 +1270,29 @@ valuation, risk, options/ARRs, virtuals, ISO charge-code statements, capacity/
 ancillary products, DA/RT physical schedules/IBTs) and AI assistant tools for
 the two ISO pages remain future work.
 
+## Desk perspectives — Phase 2B (D579, branch `feat/perspectives-phase2b-composed-docks`)
+
+Verified locally on 8 December 2026 on Linux x86-64 with `.NET 10.0.402`,
+PostgreSQL 19 (disposable isolated instances), Node.js 22 and headless Chrome
+(`/usr/bin/google-chrome`), rebased cleanly onto `master` (`fa0f306`), after
+resolving all 18 findings (1 Critical, 8 High, 9 Medium) plus Low observations
+from an independent adversarial security, authorization, temporal, dock-parity,
+and selection-bus review. Zero new migrations added. Pending PR CI, Feature
+video MP4 encoding, review, merge and hosted deployment.
+
+| Check | Result |
+| --- | --- |
+| Managed builds (`src/OpenEtrm.Api`, `src/OpenEtrm.Worker`, `tests/OpenEtrm.Api.Checks`) | Passed post-rebase, 0 warnings, 0 errors |
+| Web build & strict unused checks (`npm run build --prefix web` + `tsc --noEmit --noUnusedLocals --noUnusedParameters` on Phase 2B files) | Passed post-rebase (0 errors, 0 unused locals/parameters) |
+| `OpenEtrm.Api.Checks` (`--perspectives`, `--assistant-panels`, `--assistant-workspace`, `--assistant-prompts`) | All 4 suites passed post-rebase (exit 0), covering closed 6-kind composable panel registry, `parties` dual permission (`ReadMarketData` + `ReadTradeParties`), canonical lowercase UUID scope bounds (≤ 64/panel, ≤ 128/dock), curve code validation, `blotter.config.mode = "trades"`, `SupportsChannels = false` (`jobs`) channel refusal, built-in `Power & ISO Desk` / `Risk & Settlements` docks, unavailable `dock_panel` detection, and plain-language assistant review preview |
+| Live PostgreSQL 19 + OpenETRM API (`tools/check_perspectives.py`) | **23/23** checks passed post-rebase (composed dock persistence, D238 replay, invalid channel / financial config / bad split ratio / unauthorized panel 422 refusals, pinned Blotter view deletion flagging `dock_panel` `blotter_view_missing`, cross-user RLS, forced RLS, immutability trigger, role downgrade, and cleanup) |
+| Live PostgreSQL 19 + OpenETRM API + Chrome D558 feature-evidence flow (`tests/browser/record-composed-dock.mjs` + `record_feature_video.timeline_inputs`) | Passed post-rebase (**40.67s**, 129 frames, 7 captions, 0 browser errors): switches to `Power & ISO`, opens `Power & ISO Desk`, verifies Positions / Curves / ISO panels under shared close, publishes Channel A curve selection with independent reload, clones preset & adds `parties` panel, verifies zero stale channel pill leakage on dock leave, and clears Channel A on the customized personal dock (`ffmpeg` is absent in this local VM, so H.264 MP4 encoding runs in the GitHub Actions Feature video workflow) |
+| Targeted real-Chrome & unit web suites (`CHROME_BIN=/usr/bin/google-chrome`: `selection-channel`, `dock-model`, `dock-maximize-browser`, `perspectives`, `perspectives-browser`, `assistant-pages`, `blotter-channel`, `theme`, `theme-browser`, `assistant-walkthrough`, `assistant-walkthrough-panel`, `assistant-authorization-browser`, `assistant-selection-browser`, `assistant-digest`, `assistant-browser-catalog`, `assistant-layout-browser`, `navigation-groups`, `scheduling-desks-browser`, `scheduling-layout-browser`, `trading-layout-browser`, `workspace-layout-browser`, `page-header-browser`, `readable-labels-browser`, `practitioner-uis-browser`, `profile-timezone-browser`, `party-view-browser`, `risk-views-browser`, dashboard suites, plus 7 `app.ts` VM suites `rec-page-context`, `async-read-refusal`, `facility-operating-context`, `native-delivery-link`, `booking-agreements`, `structured-power-leave`, `account-read-refresh`) | **336/336** passed post-rebase, 0 failed, 0 skipped; full non-browser `web/tests/*.test.mjs` suite also passed **1,971** tests with 0 failures (44 Chrome-only subtests skipped when run without `-browser` files) |
+| Standalone boundary, roadmap & Python unit tests (`tools/check_standalone.py`, `tools/render_roadmap.py --check`, `tests/test_decision_numbers.py`, `tests/test_migration_identity.py`, `tests/test_check_all.py`, `tests/test_ci_impact.py`, `tests/test_feature_evidence.py`, `tests/test_feature_video.py`, `tests/test_roadmap.py`, `tests/test_frozen_migrations.py`) | Passed post-rebase (`check_standalone.py` exit 0; roadmap SVG & Markdown in sync; **198/198** tests passed; `feature_video_flows.available_flows()` discovers `composed-dock`) |
+| Python lint, formatting & type checks (`uv run --locked ruff format --check`, `ruff check`, `ty check --output-format concise` on `tools/check_perspectives.py`) | Passed post-rebase (0 findings) |
+
+Remaining limits: full repository CI (`tools/check_all.py`), GitHub Actions Feature video H.264 MP4 encoding (requires `ffmpeg`/`ffprobe`), and hosted deployment qualification have not run locally; Phase 3 (optional workspace-shared read-only perspective templates) remains proposed.
+
 ## Desk perspectives — Phase 2A (D562, PR branch `feat/perspectives-phase2a-panel-prompts`)
 
 Verified locally on 7 December 2026 on Linux x86-64 with `.NET 10.0`,

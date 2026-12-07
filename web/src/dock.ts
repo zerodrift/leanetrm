@@ -86,7 +86,8 @@ export function setupDock(host:HTMLElement,o:{tabs:readonly Tab[];narrow:()=>boo
       const maximize=document.createElement('button');maximize.type='button';maximize.className='dock-maximize';
       head.append(maximize);
     }
-    if(!rules.fixed.includes(g.active)&&!o.ownCollapse?.includes(g.active))head.append(collapseButton(g.active,false));
+    const lastOpen=(rules.minOpenGroups??0)>0&&openTabs(shown).length<=rules.minOpenGroups!;
+    if(!lastOpen&&!rules.fixed.includes(g.active)&&!o.ownCollapse?.includes(g.active))head.append(collapseButton(g.active,false));
     for(const edge of depth>=rules.maxDepth?['centre' as const]:edges){const zone=div('dock-zone');zone.dataset.edge=edge;dropTarget(zone,index,edge);zones.append(zone);}
     dropTarget(strip,index,'centre');
     group.append(head,panels,zones);mark(g);return group;

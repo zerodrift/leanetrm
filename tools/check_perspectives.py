@@ -276,7 +276,28 @@ def run_checks(url: str, query: _QueryFn, browsers: Sequence[_PreviewSession]) -
 
     # 4. Schema, financial-context injection, reserved names, and permission refusals.
     bad_as_of: dict[str, object] = {**first_def, "asOf": "2026-10-30"}
-    bad_docks: dict[str, object] = {**first_def, "docks": []}
+    bad_orphan_dock: dict[str, object] = {
+        **first_def,
+        "docks": [
+            {
+                "id": "orphan-desk",
+                "name": "Orphan Desk",
+                "panels": [
+                    {
+                        "panelId": "curves",
+                        "kind": "curves",
+                        "title": None,
+                        "linkChannel": None,
+                        "config": {"curve": None, "tab": "prices"},
+                    }
+                ],
+                "arrangement": {
+                    "layout": {"kind": "group", "tabs": ["curves"], "active": "curves"},
+                    "collapsed": [],
+                },
+            }
+        ],
+    }
     bad_reserved = _definition("Power & ISO")
     bad_unauth = _definition(
         "Admin Escalation",
@@ -294,12 +315,12 @@ def run_checks(url: str, query: _QueryFn, browsers: Sequence[_PreviewSession]) -
         ],
     )
     check(
-        "extra financial keys, reserved names, unauthorized pages, and missing Blotter views are refused",
+        "extra financial keys, orphan docks, reserved names, unauthorized pages, and missing Blotter views are refused",
         all(
             save(trader, body, status=422)["code"] == "perspective_invalid"
             for body in (
                 bad_as_of,
-                bad_docks,
+                bad_orphan_dock,
                 bad_reserved,
                 bad_unauth,
                 bad_missing_view,
@@ -534,7 +555,198 @@ def run_checks(url: str, query: _QueryFn, browsers: Sequence[_PreviewSession]) -
     for item_id, version in created_ids:
         delete(trader, item_id, version)
 
-    # Reset both browsers to trader on preset all.
+    # 9b. Composed multi-pane docks (Phase 2B / D579): catalog, save/replay/update,
+    # invalid payload rejection, blotter view deletion, and role downgrade detection.
+    limits = _as_dict(initial["limits"])
+    composable_kinds = [
+        _as_str(_as_dict(p)["kind"]) for p in _as_list(initial["composablePanels"])
+    ]
+    power_preset = next(
+        _as_dict(p)
+        for p in _as_list(initial["presets"])
+        if _as_dict(p)["code"] == "power"
+    )
+    power_docks = [_as_dict(d) for d in _as_list(power_preset["docks"])]
+    check(
+        "catalog exposes composable panels, dock limits, and built-in composed preset docks",
+        limits["maxDocks"] == 8
+        and limits["maxPanelsPerDock"] == 6
+        and limits["maxDockDepth"] == 3
+        and "blotter" in composable_kinds
+        and "curves" in composable_kinds
+        and any(d["id"] == "power-desk" for d in power_docks),
+    )
+
+    dock_view_name = "Composed Dock Synthetic View"
+    saved_dock_view = trader.call(
+        "table-views/blotter",
+        {"layout": _blotter_layout(dock_view_name), "expectedVersion": None},
+    )
+    dock_def: dict[str, object] = {
+        **_definition(
+            "Composed Power Desk",
+            landing={"kind": "dock", "dockId": "power-desk"},
+            groups=[
+                {
+                    "label": "Composed desk",
+                    "entries": [{"kind": "dock", "dockId": "power-desk"}],
+                },
+                {"label": "Markets", "entries": [{"kind": "page", "id": "market"}]},
+            ],
+        ),
+        "docks": [
+            {
+                "id": "power-desk",
+                "name": "Power Trading Desk",
+                "panels": [
+                    {
+                        "panelId": "blotter",
+                        "kind": "blotter",
+                        "title": "Desk Blotter",
+                        "linkChannel": "a",
+                        "config": {
+                            "blotterView": dock_view_name,
+                            "mode": "trades",
+                            "bookIds": [],
+                            "portfolioIds": [],
+                        },
+                    },
+                    {
+                        "panelId": "curves",
+                        "kind": "curves",
+                        "title": "Desk Curves",
+                        "linkChannel": "a",
+                        "config": {"curve": None, "tab": "prices"},
+                    },
+                ],
+                "arrangement": {
+                    "layout": {
+                        "kind": "split",
+                        "direction": "row",
+                        "ratio": 0.6,
+                        "children": [
+                            {"kind": "group", "tabs": ["blotter"], "active": "blotter"},
+                            {"kind": "group", "tabs": ["curves"], "active": "curves"},
+                        ],
+                    },
+                    "collapsed": [],
+                },
+            }
+        ],
+    }
+    dock_req = str(uuid4())
+    saved_dock = save(trader, dock_def, request_id=dock_req, activate=True)
+    replayed_dock = save(trader, dock_def, request_id=dock_req, activate=True)
+    saved_dock_id = _as_str(saved_dock["id"])
+    saved_dock_version = _as_str(saved_dock["version"])
+    check(
+        "saving a composed dock perspective persists docks and replays identically by request id",
+        saved_dock == replayed_dock
+        and saved_dock["definition"] == dock_def
+        and _as_dict(saved_dock["selection"])["perspectiveId"] == saved_dock_id,
+    )
+
+    # Reject bad channel, financial config injection, bad ratio, and unauthorized panel (viewer saving blotter).
+    bad_dock_channel = {
+        **dock_def,
+        "docks": [
+            {
+                **_as_dict(_as_list(dock_def["docks"])[0]),
+                "panels": [
+                    {
+                        "panelId": "curves",
+                        "kind": "curves",
+                        "title": None,
+                        "linkChannel": "z",
+                        "config": {"curve": None, "tab": "prices"},
+                    }
+                ],
+                "arrangement": {
+                    "layout": {"kind": "group", "tabs": ["curves"], "active": "curves"},
+                    "collapsed": [],
+                },
+            }
+        ],
+    }
+    bad_dock_financial = {
+        **dock_def,
+        "docks": [
+            {
+                **_as_dict(_as_list(dock_def["docks"])[0]),
+                "panels": [
+                    {
+                        "panelId": "curves",
+                        "kind": "curves",
+                        "title": None,
+                        "linkChannel": None,
+                        "config": {
+                            "curve": None,
+                            "tab": "prices",
+                            "asOf": "2026-10-30",
+                        },
+                    }
+                ],
+                "arrangement": {
+                    "layout": {"kind": "group", "tabs": ["curves"], "active": "curves"},
+                    "collapsed": [],
+                },
+            }
+        ],
+    }
+    bad_dock_ratio = {
+        **dock_def,
+        "docks": [
+            {
+                **_as_dict(_as_list(dock_def["docks"])[0]),
+                "arrangement": {
+                    "layout": {
+                        "kind": "split",
+                        "direction": "row",
+                        "ratio": 0.99,
+                        "children": [
+                            {"kind": "group", "tabs": ["blotter"], "active": "blotter"},
+                            {"kind": "group", "tabs": ["curves"], "active": "curves"},
+                        ],
+                    },
+                    "collapsed": [],
+                },
+            }
+        ],
+    }
+    other.call("profile", {"profile": "viewer"})
+    viewer_unauth_dock = save(other, dock_def, status=422)
+    check(
+        "invalid link channel, financial panel config, out-of-range split ratio, and unauthorized dock panel are refused",
+        save(trader, bad_dock_channel, status=422)["code"] == "perspective_invalid"
+        and save(trader, bad_dock_financial, status=422)["code"]
+        == "perspective_invalid"
+        and save(trader, bad_dock_ratio, status=422)["code"] == "perspective_invalid"
+        and viewer_unauth_dock["code"] == "perspective_invalid",
+    )
+
+    # Deleting the Blotter view pinned inside a composed dock flags kind=dock_panel blotter_view_missing.
+    trader.call(
+        "table-views/blotter/delete",
+        {"name": dock_view_name, "expectedVersion": saved_dock_view["version"]},
+    )
+    dock_catalog = trader.call("perspectives/catalog")
+    dock_item = next(
+        _as_dict(p)
+        for p in _as_list(dock_catalog["perspectives"])
+        if _as_dict(p)["id"] == saved_dock_id
+    )
+    check(
+        "deleting a Blotter view pinned inside a composed dock panel flags dock_panel blotter_view_missing",
+        any(
+            _as_dict(u)["kind"] == "dock_panel"
+            and _as_dict(u)["id"] == "power-desk/blotter"
+            and _as_dict(u)["reason"] == "blotter_view_missing"
+            for u in _as_list(dock_item["unavailableEntries"])
+        ),
+    )
+
+    # Clean up composed dock perspective and reset both browsers to trader on preset all.
+    delete(trader, saved_dock_id, saved_dock_version)
     select(trader, "preset", preset_code="all")
     other.call("profile", {"profile": "trader"})
     check(

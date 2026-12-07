@@ -240,3 +240,19 @@ test('a tab is open when it is its group\'s shown tab and not put away, in the a
  assert.deepEqual(openTabs({layout:select(collapse(layout),'details'),collapsed:[]}),['details']);
  assert.deepEqual(openTabs({layout:select(collapse(layout),'details'),collapsed:['details']}),[]);
 });
+
+test('minOpenGroups allows collapsing any group including the first while refusing to collapse the last expanded group',()=>{
+ const dockRules={maxDepth:3,fixed:[],ratioRange:[0.05,0.95],minOpenGroups:1};
+ const layout=split('row',group(['blotter']),group(['curves']));
+ const base={layout,collapsed:[]};
+ // Collapsing the first panel is allowed while another group stays open.
+ const firstCollapsed=toggleCollapsed(base,'blotter',dockRules);
+ assert.deepEqual(firstCollapsed.collapsed,['blotter']);
+ // Collapsing the last remaining open group is refused.
+ assert.throws(()=>toggleCollapsed(firstCollapsed,'curves',dockRules),/At least one panel group must remain expanded/);
+ // Expanding the collapsed group restores both open groups.
+ assert.deepEqual(toggleCollapsed(firstCollapsed,'blotter',dockRules).collapsed,[]);
+ // restoreArrangement keeps a valid partial collapse and falls back when all groups are collapsed.
+ assert.deepEqual(restoreArrangement(firstCollapsed,['blotter','curves'],dockRules,base),firstCollapsed);
+ assert.deepEqual(restoreArrangement({layout,collapsed:['blotter','curves']},['blotter','curves'],dockRules,base),base);
+});

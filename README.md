@@ -803,12 +803,14 @@ statement reconciliation and financial-accounting work for each.
   levels/history and saved risk ladders. Drag, resize, dock and group widgets;
   the assistant can propose new widgets from the catalog. External headlines
   need a connected source. See [implemented widgets and limits](docs/market-dashboard.md).
-- **Perspectives (D545 Phase 1; D562 Phase 2A):** account-owned
-  sidebar curation strictly within one workspace (built-in permission-filtered
-  desk presets `All`, `Power & ISO` including ISO LMPs & auctions, `Gas`,
+- **Perspectives (D545 Phase 1 & D562 Phase 2A merged; D579 Phase 2B on PR branch):**
+  account-owned sidebar curation and composed multi-pane docks strictly within
+  one workspace (built-in permission-filtered desk presets `All`, `Power & ISO`
+  including ISO LMPs & auctions and the `Power & ISO Desk` composed dock, `Gas`,
   `Crude`, `LNG`, and `Risk & Settlements` including FX markets, plus personal
-  sidebar groupings, pinned Blotter views, landing views and review-and-confirm
-  AI assistant proposals), backed by panel-scoped assistant prompt governance
+  sidebar groupings, pinned Blotter views, composed multi-pane docks with
+  identifier-only selection channels, landing views and review-and-confirm AI
+  assistant proposals), backed by panel-scoped assistant prompt governance
   (`assistant.prompt_panel_scopes`, 18,000-character combined open-panel prompt
   budget) and canonical composite `page_report` (`turns_v24`, `panelId` tool
   targeting); see

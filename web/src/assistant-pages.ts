@@ -243,7 +243,7 @@ const webPages:Record<string,string>={dashboard:'dashboard',lifecycle:'lifecycle
 export function webPage(page:string){if(!Object.hasOwn(webPages,page))throw inconsistent();return webPages[page];}
 
 // A place a move left: the web page, what it showed in report form and the context it showed it in.
-export type Place={page:string;report:PageReport;context:PageContext};
+export type Place={page:string;report:PageReport;context:PageContext;dockId?:string|null};
 // The places this tab's moves left, for their notices' Back, kept in memory only: a reload forgets them.
 export class NavigationHistory{
   #places=new Map<string,Place>();

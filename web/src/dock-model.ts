@@ -15,8 +15,8 @@ export type DropEdge='centre'|'left'|'right'|'top'|'bottom';
 
 /** The layout and the tabs put away to a one-line bar: what a viewer arranges and a caller stores. */
 export type Arrangement={layout:DockLayout;collapsed:string[]};
-/** `fixed` tabs can never be collapsed; splits nest at most `maxDepth` levels; a divider keeps a split's ratio within `ratioRange`. */
-export type DockRules={maxDepth:number;fixed:readonly string[];ratioRange:readonly [number,number]};
+/** `fixed` tabs can never be collapsed; splits nest at most `maxDepth` levels; a divider keeps a split's ratio within `ratioRange`; `minOpenGroups` keeps at least that many active groups expanded. */
+export type DockRules={maxDepth:number;fixed:readonly string[];ratioRange:readonly [number,number];minOpenGroups?:number};
 
 export const defaultLayout=(tabs:readonly string[],active:string):DockLayout=>({kind:'group',tabs:[...tabs],active});
 
@@ -116,7 +116,10 @@ function parse(saved:unknown,depth:number,rules:DockRules,ratioOf:RatioPolicy):D
 export function toggleCollapsed(a:Arrangement,tab:string,rules:DockRules):Arrangement{
   if(!groupsOf(a.layout).some(g=>g.tabs.includes(tab)))throw new Error(`Unknown tab ${tab}.`);
   if(rules.fixed.includes(tab))throw new Error(`The ${tab} tab cannot be collapsed.`);
-  return {layout:a.layout,collapsed:a.collapsed.includes(tab)?a.collapsed.filter(t=>t!==tab):[...a.collapsed,tab]};
+  const next:Arrangement={layout:a.layout,collapsed:a.collapsed.includes(tab)?a.collapsed.filter(t=>t!==tab):[...a.collapsed,tab]};
+  if((rules.minOpenGroups??0)>0&&!a.collapsed.includes(tab)&&openTabs(next).length<rules.minOpenGroups!)
+    throw new Error('At least one panel group must remain expanded.');
+  return next;
 }
 
 /** Collapse belongs to what a group shows: `dropped` tabs (those a group stops showing, and a tab being shown) stay collapsed no longer. */
@@ -146,7 +149,10 @@ function arrangementOf(saved:unknown,tabs:readonly string[],rules:DockRules,rati
   const held=groupsOf(layout).flatMap(g=>g.tabs);
   const same=held.length===tabs.length&&new Set(held).size===held.length&&held.every(t=>tabs.includes(t));
   const shelved=collapsed.every(t=>typeof t==='string'&&tabs.includes(t)&&!rules.fixed.includes(t))&&new Set(collapsed).size===collapsed.length;
-  return same&&shelved?{layout,collapsed:collapsed as string[]}:null;
+  if(!same||!shelved)return null;
+  const result:Arrangement={layout,collapsed:collapsed as string[]};
+  if((rules.minOpenGroups??0)>0&&openTabs(result).length<rules.minOpenGroups!)return null;
+  return result;
 }
 
 /** An arrangement saved by an earlier visit (untrusted storage) if it is well formed, else `fallback`. A ratio out of range is clamped. */

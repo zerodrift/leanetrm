@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using Npgsql;
 using NpgsqlTypes;
 using OpenEtrm.MarketData;
@@ -30,21 +31,35 @@ public sealed record SelectPerspectiveRequest(
     Guid? PerspectiveId);
 
 public sealed record PerspectivePageSpec(string Id, string Label, string Group);
-public sealed record PerspectiveEntry(string Kind, string? Id, string? Name);
+public sealed record ComposablePanelSpec(string Kind, string Label, string Group, bool SupportsChannels);
+public sealed record PerspectiveEntry(string Kind, string? Id, string? Name, string? DockId = null);
 public sealed record PerspectiveGroup(string Label, PerspectiveEntry[] Entries);
-public sealed record PerspectiveLanding(string Kind, string? Target, string? Name);
+public sealed record PerspectiveLanding(string Kind, string? Target, string? Name, string? DockId = null);
+public sealed record PerspectiveDockPanel(
+    string PanelId,
+    string Kind,
+    string? Title,
+    JsonElement Config,
+    string? LinkChannel);
+public sealed record PerspectiveDock(
+    string Id,
+    string Name,
+    PerspectiveDockPanel[] Panels,
+    JsonElement Arrangement);
 public sealed record ParsedPerspectiveDefinition(
     string Name,
     string? BasePreset,
     string? SchedulingDesk,
     PerspectiveLanding Landing,
-    PerspectiveGroup[] Groups);
+    PerspectiveGroup[] Groups,
+    PerspectiveDock[] Docks);
 public sealed record PerspectivePreset(
     string Code,
     string Name,
     string? SchedulingDesk,
     PerspectiveLanding? Landing,
-    PerspectiveGroup[] Groups);
+    PerspectiveGroup[] Groups,
+    PerspectiveDock[] Docks);
 public sealed record UnavailablePerspectiveEntry(
     string Kind,
     string? Id,
@@ -52,10 +67,14 @@ public sealed record UnavailablePerspectiveEntry(
     string Label,
     string Reason);
 
-// Account-owned sidebar perspectives inside a single security.workspace (D79, D238).
-// Structural navigation curation only: never stores dates, closes, cutoffs, figures, or authority.
-public static class Perspectives
+// Account-owned sidebar perspectives and composed docks inside a single security.workspace (D79, D238, D545, D579).
+// Structural navigation and panel composition only: never stores dates, closes, cutoffs, figures, or authority.
+public static partial class Perspectives
 {
+    [GeneratedRegex(@"^[a-z0-9][a-z0-9-]{0,39}\z")]
+    private static partial Regex DockIdPattern();
+    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\z")]
+    private static partial Regex CurveCodePattern();
     public const string Page = "perspectives";
     public const int Version = 1;
     public const int MaxPerspectives = 20;
@@ -63,10 +82,19 @@ public static class Perspectives
     public const int MaxEntriesPerGroup = 16;
     public const int MaxNameLength = 60;
     public const int MaxGroupLabelLength = 40;
+    public const int MaxDocks = 8;
+    public const int MaxPanelsPerDock = 6;
+    public const int MaxDockIdLength = 40;
+    public const int MaxPanelTitleLength = 40;
+    public const int MaxDockDepth = 3;
+    public const double MinSplitRatio = 0.05;
+    public const double MaxSplitRatio = 0.95;
+    public const int MaxScopeIdsPerPanel = 64;
+    public const int MaxScopeIdsPerDock = 128;
     public const int MaxBytes = 24000;
 
     private const string ReviewNote =
-        "Perspectives only organize sidebar navigation and landing views. Permissions, market close, knowledge cutoff, and pricing policies are not changed.";
+        "Perspectives only organize sidebar navigation, landing views, composed multi-pane docks, and selection channels. Permissions, market close, knowledge cutoff, and pricing policies are not changed.";
 
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web)
@@ -75,13 +103,30 @@ public static class Perspectives
     };
 
     private sealed record PageRegistration(string Id, string Label, string Group, Func<HashSet<string>, bool> Allowed);
+    private sealed record ComposablePanelRegistration(
+        string Kind,
+        string Label,
+        string Group,
+        bool SupportsChannels,
+        Func<HashSet<string>, bool> Allowed);
+    private sealed record PresetDockPanelSpec(
+        string PanelId,
+        string Kind,
+        string? Title,
+        object Config,
+        string? LinkChannel);
+    private sealed record PresetDockSpec(
+        string Id,
+        string Name,
+        PresetDockPanelSpec[] Panels);
     private sealed record PresetSpec(
         string Code,
         string Name,
         string? SchedulingDesk,
         Func<HashSet<string>, bool> Offered,
         string[] LandingPriority,
-        (string Label, string[] Pages)[] Groups);
+        (string Label, string[] Pages)[] Groups,
+        PresetDockSpec? Dock = null);
 
     private static readonly string[] AiPermissions =
         ["ReadModelUsage", "ManageModelProviders", "ManageAgents", "ManageAssistantPrompts"];
@@ -94,7 +139,30 @@ public static class Perspectives
         ["lng"] = "LNG",
     };
 
+    private static readonly Dictionary<string, string> LinkChannelLabels = new(StringComparer.Ordinal)
+    {
+        ["a"] = "Channel A",
+        ["b"] = "Channel B",
+        ["c"] = "Channel C",
+        ["d"] = "Channel D",
+    };
+
     private static bool All(HashSet<string> held, params string[] needed) => needed.All(held.Contains);
+
+    // Every registered composable panel kind matches an exact assistant.prompt_panel_scopes row (0528, D562)
+    // and PageReports.Pages entry so multi-panel prompt pinning and per-panel tool dispatch work without dual maps.
+    private static readonly ComposablePanelRegistration[] RegisteredComposablePanels =
+    [
+        new("blotter", "Positions & trades", "Trading", true, h => All(h, "ReadMarketData", "ReadTrades")),
+        new("curves", "Forward curves & prices", "Markets", true, h => All(h, "ReadMarketData")),
+        new("iso_auctions", "ISO LMPs & auctions", "Markets", true, h => All(h, "ReadMarketData")),
+        new("risk_jobs", "Risk reports & runs", "Risk", true, h => All(h, "ReadMarketData", "ReadTrades", "RunScenario")),
+        new("jobs", "Jobs & activity", "Operations", false, h => h.Count > 0),
+        new("parties", "Entities & counterparties", "Reference", true, h => All(h, "ReadMarketData", "ReadTradeParties")),
+    ];
+
+    private static readonly Dictionary<string, ComposablePanelRegistration> ComposablePanelsByKind =
+        RegisteredComposablePanels.ToDictionary(p => p.Kind, StringComparer.Ordinal);
 
     // Matches web/src/navigation-groups.ts, web/src/facilities-views.ts, and web/src/agent-settings.ts exactly.
     private static readonly PageRegistration[] RegisteredPages =
@@ -137,6 +205,18 @@ public static class Perspectives
     private static readonly Dictionary<string, PageRegistration> PagesById =
         RegisteredPages.ToDictionary(p => p.Id, StringComparer.Ordinal);
 
+    private static object DefaultBlotterConfig() =>
+        new { blotterView = (string?)null, mode = "trades", bookIds = Array.Empty<Guid>(), portfolioIds = Array.Empty<Guid>() };
+
+    private static object DefaultCurvesConfig() =>
+        new { curve = (string?)null, tab = "prices" };
+
+    private static object DefaultIsoAuctionsConfig() =>
+        new { isoMarket = (string?)null, view = "lmp" };
+
+    private static object DefaultRiskJobsConfig() =>
+        new { view = "run_history" };
+
     private static readonly PresetSpec[] CuratedPresets =
     [
         new(
@@ -152,7 +232,12 @@ public static class Perspectives
                 ("Risk", ["risk", "risk-scenarios", "margin"]),
                 ("Settlements", ["settlement-statements", "settlement-documents"]),
                 ("Reference", ["reference"]),
-            ]),
+            ],
+            new("power-desk", "Power & ISO Desk", [
+                new("positions", "blotter", "Positions", DefaultBlotterConfig(), "a"),
+                new("curves", "curves", "Forward curves", DefaultCurvesConfig(), "a"),
+                new("iso", "iso_auctions", "ISO LMPs & auctions", DefaultIsoAuctionsConfig(), "b"),
+            ])),
         new(
             "gas",
             "Gas",
@@ -166,7 +251,12 @@ public static class Perspectives
                 ("Risk", ["risk", "risk-pnl", "risk-scenarios", "margin"]),
                 ("Settlements", ["settlement-statements", "settlement-documents"]),
                 ("Reference", ["reference"]),
-            ]),
+            ],
+            new("gas-desk", "Gas Desk", [
+                new("positions", "blotter", "Positions", DefaultBlotterConfig(), "a"),
+                new("curves", "curves", "Forward curves", DefaultCurvesConfig(), "a"),
+                new("risk", "risk_jobs", "Risk runs", DefaultRiskJobsConfig(), "a"),
+            ])),
         new(
             "crude",
             "Crude",
@@ -180,7 +270,12 @@ public static class Perspectives
                 ("Risk", ["risk", "risk-pnl", "risk-scenarios", "margin"]),
                 ("Settlements", ["settlement-statements", "settlement-documents"]),
                 ("Reference", ["reference"]),
-            ]),
+            ],
+            new("crude-desk", "Crude Desk", [
+                new("positions", "blotter", "Positions", DefaultBlotterConfig(), "a"),
+                new("curves", "curves", "Forward curves", DefaultCurvesConfig(), "a"),
+                new("risk", "risk_jobs", "Risk runs", DefaultRiskJobsConfig(), "a"),
+            ])),
         new(
             "lng",
             "LNG",
@@ -194,7 +289,12 @@ public static class Perspectives
                 ("Risk", ["risk", "risk-pnl", "margin"]),
                 ("Settlements", ["settlement-statements", "settlement-documents"]),
                 ("Reference", ["reference"]),
-            ]),
+            ],
+            new("lng-desk", "LNG Desk", [
+                new("positions", "blotter", "Positions", DefaultBlotterConfig(), "a"),
+                new("curves", "curves", "Forward curves", DefaultCurvesConfig(), "a"),
+                new("risk", "risk_jobs", "Risk runs", DefaultRiskJobsConfig(), "a"),
+            ])),
         new(
             "risk_settlements",
             "Risk & Settlements",
@@ -208,7 +308,12 @@ public static class Perspectives
                 ("Risk", ["risk", "risk-pnl", "risk-scenarios", "risk-var", "margin", "risk-runs"]),
                 ("Settlements", ["settlement-statements", "settlement-documents"]),
                 ("Operations", ["end-of-day", "jobs"]),
-            ]),
+            ],
+            new("risk-desk", "Risk & Operations Desk", [
+                new("risk", "risk_jobs", "Risk runs", DefaultRiskJobsConfig(), "a"),
+                new("positions", "blotter", "Positions", DefaultBlotterConfig(), "a"),
+                new("jobs", "jobs", "Jobs", new { }, null),
+            ])),
     ];
 
     private static readonly Dictionary<string, string> PresetNames = new(StringComparer.Ordinal)
@@ -291,6 +396,68 @@ public static class Perspectives
             .ToArray();
     }
 
+    public static ComposablePanelSpec[] AvailableComposablePanels(IEnumerable<string> permissions)
+    {
+        var held = permissions.ToHashSet(StringComparer.Ordinal);
+        return RegisteredComposablePanels
+            .Where(p => p.Allowed(held))
+            .Select(p => new ComposablePanelSpec(p.Kind, p.Label, p.Group, p.SupportsChannels))
+            .ToArray();
+    }
+
+    private static JsonElement BuildDefaultArrangement(string[] panelIds)
+    {
+        object layout = panelIds.Length switch
+        {
+            1 => new { kind = "group", tabs = panelIds, active = panelIds[0] },
+            2 => new
+            {
+                kind = "split",
+                direction = "row",
+                ratio = 0.5,
+                children = new object[]
+                {
+                    new { kind = "group", tabs = new[] { panelIds[0] }, active = panelIds[0] },
+                    new { kind = "group", tabs = new[] { panelIds[1] }, active = panelIds[1] },
+                }
+            },
+            _ => new
+            {
+                kind = "split",
+                direction = "row",
+                ratio = 0.55,
+                children = new object[]
+                {
+                    new { kind = "group", tabs = new[] { panelIds[0] }, active = panelIds[0] },
+                    new
+                    {
+                        kind = "split",
+                        direction = "column",
+                        ratio = 0.5,
+                        children = new object[]
+                        {
+                            new { kind = "group", tabs = new[] { panelIds[1] }, active = panelIds[1] },
+                            new { kind = "group", tabs = panelIds[2..], active = panelIds[2] },
+                        }
+                    }
+                }
+            }
+        };
+        return Serialize(new { layout, collapsed = Array.Empty<string>() });
+    }
+
+    private static PerspectiveDock? BuildPresetDock(PresetDockSpec? dockSpec, HashSet<string> held)
+    {
+        if (dockSpec is null) return null;
+        var panels = dockSpec.Panels
+            .Where(p => ComposablePanelsByKind.TryGetValue(p.Kind, out var reg) && reg.Allowed(held))
+            .Select(p => new PerspectiveDockPanel(p.PanelId, p.Kind, p.Title, Serialize(p.Config), p.LinkChannel))
+            .ToArray();
+        if (panels.Length < 2) return null;
+        var arrangement = BuildDefaultArrangement(panels.Select(p => p.PanelId).ToArray());
+        return new PerspectiveDock(dockSpec.Id, dockSpec.Name, panels, arrangement);
+    }
+
     public static PerspectivePreset[] BuiltInPresets(IEnumerable<string> permissions)
     {
         var held = permissions.ToHashSet(StringComparer.Ordinal);
@@ -303,7 +470,7 @@ public static class Perspectives
             .ToArray();
         var presets = new List<PerspectivePreset>
         {
-            new("all", "All", null, null, allGroups)
+            new("all", "All", null, null, allGroups, [])
         };
 
         var availableIds = available.Select(p => p.Id).ToHashSet(StringComparer.Ordinal);
@@ -315,13 +482,261 @@ public static class Perspectives
                     g.Label,
                     g.Pages.Where(availableIds.Contains).Select(id => new PerspectiveEntry("page", id, null)).ToArray()))
                 .Where(g => g.Entries.Length > 0)
-                .ToArray();
-            if (groups.Length == 0) continue;
+                .ToList();
+            if (groups.Count == 0) continue;
             var listed = groups.SelectMany(g => g.Entries).Select(e => e.Id!).ToHashSet(StringComparer.Ordinal);
             var landingTarget = spec.LandingPriority.FirstOrDefault(listed.Contains) ?? groups[0].Entries[0].Id!;
-            presets.Add(new(spec.Code, spec.Name, spec.SchedulingDesk, new("page", landingTarget, null), groups));
+            var dock = BuildPresetDock(spec.Dock, held);
+            PerspectiveDock[] docks = dock is null ? [] : [dock];
+            if (dock is not null)
+            {
+                groups.Insert(0, new PerspectiveGroup("Composed desk", [new PerspectiveEntry("dock", null, null, dock.Id)]));
+            }
+            presets.Add(new(spec.Code, spec.Name, spec.SchedulingDesk, new("page", landingTarget, null), groups.ToArray(), docks));
         }
         return presets.ToArray();
+    }
+
+    private static string? OptionalText(JsonElement value, int maxLength, string field)
+    {
+        if (value.ValueKind == JsonValueKind.Null) return null;
+        return RequiredText(value, maxLength, field);
+    }
+
+    private static int ValidateUuidList(JsonElement value, int maxCount, string fieldLabel)
+    {
+        if (value.ValueKind != JsonValueKind.Array) throw Invalid($"Supply a valid {fieldLabel} list.");
+        var count = value.GetArrayLength();
+        if (count > maxCount) throw Invalid($"Include at most {maxCount} items in {fieldLabel}.");
+        var seen = new HashSet<Guid>();
+        foreach (var item in value.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String
+                || item.GetString() is not string text
+                || !Guid.TryParseExact(text, "D", out var id)
+                || id == Guid.Empty
+                || !string.Equals(id.ToString("D"), text, StringComparison.Ordinal))
+            {
+                throw Invalid($"Every {fieldLabel} entry must be a canonical lowercase identifier.");
+            }
+            if (!seen.Add(id))
+                throw Invalid($"Duplicate identifier in {fieldLabel}.");
+        }
+        return count;
+    }
+
+    private static int ValidatePanelConfig(string kind, JsonElement config, HashSet<string> blotterViews)
+    {
+        if (config.ValueKind != JsonValueKind.Object) throw Invalid("Every dock panel requires an explicit configuration.");
+        switch (kind)
+        {
+            case "blotter":
+                Exactly(config, "blotterView", "mode", "bookIds", "portfolioIds");
+                var blotterView = OptionalText(config.GetProperty("blotterView"), MaxNameLength, "Blotter view name");
+                if (blotterView is not null && !blotterViews.Contains(blotterView))
+                    throw Invalid($"Saved Blotter view \"{blotterView}\" was not found.");
+                var modeProp = config.GetProperty("mode");
+                if (modeProp.ValueKind != JsonValueKind.String || modeProp.GetString() != "trades")
+                    throw Invalid("Composed Positions panels currently support trade rows only.");
+                var books = ValidateUuidList(config.GetProperty("bookIds"), MaxScopeIdsPerPanel, "book filter");
+                var portfolios = ValidateUuidList(config.GetProperty("portfolioIds"), MaxScopeIdsPerPanel, "portfolio filter");
+                return books + portfolios;
+
+            case "curves":
+                Exactly(config, "curve", "tab");
+                var curveCode = OptionalText(config.GetProperty("curve"), 64, "curve code");
+                if (curveCode is not null && !CurveCodePattern().IsMatch(curveCode))
+                    throw Invalid("Curve code must start with a letter or digit and use only letters, digits, '.', '_', or '-'.");
+                var tabProp = config.GetProperty("tab");
+                if (tabProp.ValueKind != JsonValueKind.String || tabProp.GetString() is not ("prices" or "inputs"))
+                    throw Invalid("Curves panel tab must be Prices or Inputs & observations.");
+                return 0;
+
+            case "iso_auctions":
+                Exactly(config, "isoMarket", "view");
+                _ = OptionalText(config.GetProperty("isoMarket"), 32, "ISO market code");
+                var isoView = config.GetProperty("view");
+                if (isoView.ValueKind != JsonValueKind.String || isoView.GetString() is not ("lmp" or "clearing"))
+                    throw Invalid("ISO auctions panel view must be LMP prices or Auction clearing.");
+                return 0;
+
+            case "risk_jobs":
+                Exactly(config, "view");
+                var riskView = config.GetProperty("view");
+                if (riskView.ValueKind != JsonValueKind.String || riskView.GetString() is not ("reports" or "run_history"))
+                    throw Invalid("Risk panel view must be Reports or Run history.");
+                return 0;
+
+            case "jobs":
+                Exactly(config);
+                return 0;
+
+            case "parties":
+                Exactly(config, "kind");
+                var partyKind = config.GetProperty("kind");
+                if (partyKind.ValueKind != JsonValueKind.String || partyKind.GetString() is not ("counterparty" or "legal_entity"))
+                    throw Invalid("Parties panel kind must be Counterparties or Legal entities.");
+                return 0;
+
+            default:
+                throw Invalid("Unknown composable panel kind.");
+        }
+    }
+
+    private static void ValidateDockLayoutNode(
+        JsonElement node,
+        int depth,
+        HashSet<string> validPanels,
+        HashSet<string> seenTabs,
+        List<string> activeTabs)
+    {
+        if (node.ValueKind != JsonValueKind.Object || !node.TryGetProperty("kind", out var kindProp) || kindProp.ValueKind != JsonValueKind.String)
+            throw Invalid("Invalid dock arrangement node.");
+
+        switch (kindProp.GetString())
+        {
+            case "group":
+                Exactly(node, "kind", "tabs", "active");
+                var tabsProp = node.GetProperty("tabs");
+                if (tabsProp.ValueKind != JsonValueKind.Array || tabsProp.GetArrayLength() == 0)
+                    throw Invalid("Every dock tab group must hold at least one panel.");
+                var groupTabs = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var tab in tabsProp.EnumerateArray())
+                {
+                    if (tab.ValueKind != JsonValueKind.String) throw Invalid("Invalid panel tab reference.");
+                    var panelId = tab.GetString()!;
+                    if (!validPanels.Contains(panelId) || !seenTabs.Add(panelId))
+                        throw Invalid("Every dock panel must appear exactly once in the dock arrangement.");
+                    groupTabs.Add(panelId);
+                }
+                var activeProp = node.GetProperty("active");
+                if (activeProp.ValueKind != JsonValueKind.String || !groupTabs.Contains(activeProp.GetString()!))
+                    throw Invalid("Every dock tab group must name an active panel from its tabs.");
+                activeTabs.Add(activeProp.GetString()!);
+                break;
+
+            case "split":
+                if (depth >= MaxDockDepth)
+                    throw Invalid($"Composed dock splits may nest at most {MaxDockDepth} levels deep.");
+                Exactly(node, "kind", "direction", "ratio", "children");
+                var dirProp = node.GetProperty("direction");
+                if (dirProp.ValueKind != JsonValueKind.String || dirProp.GetString() is not ("row" or "column"))
+                    throw Invalid("Dock split direction must be row or column.");
+                var ratioProp = node.GetProperty("ratio");
+                if (ratioProp.ValueKind != JsonValueKind.Number || !ratioProp.TryGetDouble(out var ratio)
+                    || !double.IsFinite(ratio) || ratio < MinSplitRatio || ratio > MaxSplitRatio)
+                    throw Invalid($"Dock split ratio must be between {MinSplitRatio:0.00} and {MaxSplitRatio:0.00}.");
+                var childrenProp = node.GetProperty("children");
+                if (childrenProp.ValueKind != JsonValueKind.Array || childrenProp.GetArrayLength() != 2)
+                    throw Invalid("Every dock split must have exactly two children.");
+                ValidateDockLayoutNode(childrenProp[0], depth + 1, validPanels, seenTabs, activeTabs);
+                ValidateDockLayoutNode(childrenProp[1], depth + 1, validPanels, seenTabs, activeTabs);
+                break;
+
+            default:
+                throw Invalid("Invalid dock arrangement node kind.");
+        }
+    }
+
+    private static void ValidateDockArrangement(JsonElement arrangement, HashSet<string> panelIds)
+    {
+        Exactly(arrangement, "layout", "collapsed");
+        var seenTabs = new HashSet<string>(StringComparer.Ordinal);
+        var activeTabs = new List<string>();
+        ValidateDockLayoutNode(arrangement.GetProperty("layout"), 0, panelIds, seenTabs, activeTabs);
+        if (seenTabs.Count != panelIds.Count)
+            throw Invalid("Every dock panel must appear exactly once in the dock arrangement.");
+
+        var collapsedProp = arrangement.GetProperty("collapsed");
+        if (collapsedProp.ValueKind != JsonValueKind.Array)
+            throw Invalid("Dock collapsed list must be an array.");
+        var collapsedSet = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in collapsedProp.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String) throw Invalid("Invalid collapsed panel reference.");
+            var panelId = item.GetString()!;
+            if (!panelIds.Contains(panelId) || !collapsedSet.Add(panelId))
+                throw Invalid("Collapsed panels must name distinct panels in this dock.");
+        }
+        if (!activeTabs.Any(t => !collapsedSet.Contains(t)))
+            throw Invalid("At least one active panel group in a composed dock must remain expanded.");
+    }
+
+    private static PerspectiveDock ValidateDock(
+        JsonElement dockElement,
+        HashSet<string> held,
+        HashSet<string> blotterViews,
+        HashSet<string> seenDockIds,
+        HashSet<string> seenDockNames)
+    {
+        Exactly(dockElement, "id", "name", "panels", "arrangement");
+        var idProp = dockElement.GetProperty("id");
+        if (idProp.ValueKind != JsonValueKind.String) throw Invalid("Supply a valid dock id.");
+        var dockId = idProp.GetString()!;
+        EnsureValidText(dockId);
+        if (!DockIdPattern().IsMatch(dockId))
+            throw Invalid($"Dock id must be 1 to {MaxDockIdLength} lowercase letters, digits, or hyphens.");
+        if (!seenDockIds.Add(dockId))
+            throw Invalid("Composed dock ids must be distinct.");
+
+        var dockName = RequiredText(dockElement.GetProperty("name"), MaxNameLength, "dock name");
+        if (!seenDockNames.Add(dockName))
+            throw Invalid("Composed dock names must be distinct.");
+
+        var panelsElement = dockElement.GetProperty("panels");
+        if (panelsElement.ValueKind != JsonValueKind.Array)
+            throw Invalid("A composed dock requires a panels array.");
+        var panelCount = panelsElement.GetArrayLength();
+        if (panelCount is < 1 or > MaxPanelsPerDock)
+            throw Invalid($"Each composed dock must include between 1 and {MaxPanelsPerDock} panels.");
+
+        var seenPanelIds = new HashSet<string>(StringComparer.Ordinal);
+        var parsedPanels = new List<PerspectiveDockPanel>(panelCount);
+        var totalScopeIds = 0;
+        foreach (var panelElement in panelsElement.EnumerateArray())
+        {
+            Exactly(panelElement, "panelId", "kind", "title", "config", "linkChannel");
+            var panelIdProp = panelElement.GetProperty("panelId");
+            if (panelIdProp.ValueKind != JsonValueKind.String) throw Invalid("Supply a valid panel identifier.");
+            var panelId = panelIdProp.GetString()!;
+            EnsureValidText(panelId);
+            if (!PageReports.PanelIdPattern().IsMatch(panelId))
+                throw Invalid("Panel identifier must start with a letter or digit and use only letters, digits, '.', '_', or '-'.");
+            if (!seenPanelIds.Add(panelId))
+                throw Invalid("Panel identifiers inside a composed dock must be distinct.");
+
+            var kindProp = panelElement.GetProperty("kind");
+            if (kindProp.ValueKind != JsonValueKind.String) throw Invalid("Supply a registered composable panel kind.");
+            var kind = kindProp.GetString()!;
+            if (!ComposablePanelsByKind.TryGetValue(kind, out var registration))
+                throw Invalid("Every dock panel must name a registered composable panel kind.");
+            if (!registration.Allowed(held))
+                throw Invalid($"Your current permissions do not allow adding the {registration.Label} panel.");
+
+            var title = OptionalText(panelElement.GetProperty("title"), MaxPanelTitleLength, "panel title");
+
+            string? linkChannel = null;
+            var channelProp = panelElement.GetProperty("linkChannel");
+            if (channelProp.ValueKind != JsonValueKind.Null)
+            {
+                if (channelProp.ValueKind != JsonValueKind.String || channelProp.GetString() is not string ch || !LinkChannelLabels.ContainsKey(ch))
+                    throw Invalid("Selection channel must be unlinked or one of Channel A through Channel D.");
+                if (!registration.SupportsChannels)
+                    throw Invalid($"The {registration.Label} panel does not support linked selection channels.");
+                linkChannel = ch;
+            }
+
+            var configElement = panelElement.GetProperty("config");
+            totalScopeIds += ValidatePanelConfig(kind, configElement, blotterViews);
+            if (totalScopeIds > MaxScopeIdsPerDock)
+                throw Invalid($"Include at most {MaxScopeIdsPerDock} total book and portfolio filters across panels in one composed dock.");
+
+            parsedPanels.Add(new(panelId, kind, title, configElement.Clone(), linkChannel));
+        }
+
+        var arrangementElement = dockElement.GetProperty("arrangement");
+        ValidateDockArrangement(arrangementElement, seenPanelIds);
+        return new(dockId, dockName, parsedPanels.ToArray(), arrangementElement.Clone());
     }
 
     public static ParsedPerspectiveDefinition ValidateDefinition(
@@ -337,7 +752,12 @@ public static class Perspectives
         {
             if (SafeUtf8ByteCount(definition.GetRawText()) > MaxBytes)
                 throw Invalid($"A perspective definition may be at most {MaxBytes} bytes.");
-            Exactly(definition, "version", "name", "basePreset", "schedulingDesk", "landing", "sidebar");
+            JsonElement docksElement = default;
+            var hasDocks = definition.ValueKind == JsonValueKind.Object && definition.TryGetProperty("docks", out docksElement);
+            if (hasDocks)
+                Exactly(definition, "version", "name", "basePreset", "schedulingDesk", "landing", "sidebar", "docks");
+            else
+                Exactly(definition, "version", "name", "basePreset", "schedulingDesk", "landing", "sidebar");
 
             var versionProp = definition.GetProperty("version");
             if (versionProp.ValueKind != JsonValueKind.Number || !versionProp.TryGetInt32(out var version) || version != Version)
@@ -365,6 +785,25 @@ public static class Perspectives
                 schedulingDesk = dk;
             }
 
+            var parsedDocks = new List<PerspectiveDock>();
+            var docksById = new Dictionary<string, PerspectiveDock>(StringComparer.Ordinal);
+            if (hasDocks)
+            {
+                if (docksElement.ValueKind != JsonValueKind.Array)
+                    throw Invalid("Docks must be an array of composed dock definitions.");
+                var dockCount = docksElement.GetArrayLength();
+                if (dockCount > MaxDocks)
+                    throw Invalid($"Include at most {MaxDocks} composed docks per perspective.");
+                var seenDockIds = new HashSet<string>(StringComparer.Ordinal);
+                var seenDockNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var dockEl in docksElement.EnumerateArray())
+                {
+                    var dock = ValidateDock(dockEl, held, views, seenDockIds, seenDockNames);
+                    parsedDocks.Add(dock);
+                    docksById[dock.Id] = dock;
+                }
+            }
+
             var sidebar = definition.GetProperty("sidebar");
             Exactly(sidebar, "groups");
             var groupsElement = sidebar.GetProperty("groups");
@@ -375,6 +814,7 @@ public static class Perspectives
             var seenGroupLabels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var seenPages = new HashSet<string>(StringComparer.Ordinal);
             var seenBlotterViews = new HashSet<string>(StringComparer.Ordinal);
+            var seenSidebarDocks = new HashSet<string>(StringComparer.Ordinal);
             var parsedGroups = new List<PerspectiveGroup>(groupCount);
 
             foreach (var groupElement in groupsElement.EnumerateArray())
@@ -422,12 +862,26 @@ public static class Perspectives
                             parsedEntries.Add(new("blotter_view", null, viewName));
                             break;
 
+                        case "dock":
+                            Exactly(entryElement, "kind", "dockId");
+                            if (entryElement.GetProperty("dockId").ValueKind != JsonValueKind.String) throw Invalid();
+                            var entryDockId = entryElement.GetProperty("dockId").GetString()!;
+                            if (!docksById.ContainsKey(entryDockId))
+                                throw Invalid("Every sidebar dock entry must reference a dock defined in this perspective.");
+                            if (!seenSidebarDocks.Add(entryDockId))
+                                throw Invalid("List each composed dock at most once in the sidebar.");
+                            parsedEntries.Add(new("dock", null, null, entryDockId));
+                            break;
+
                         default:
                             throw Invalid();
                     }
                 }
                 parsedGroups.Add(new(groupLabel, parsedEntries.ToArray()));
             }
+
+            if (seenSidebarDocks.Count != docksById.Count)
+                throw Invalid("Every composed dock defined in a perspective must appear in a sidebar group.");
 
             var landingElement = definition.GetProperty("landing");
             if (landingElement.ValueKind != JsonValueKind.Object || !landingElement.TryGetProperty("kind", out var landingKindProp) || landingKindProp.ValueKind != JsonValueKind.String)
@@ -453,11 +907,20 @@ public static class Perspectives
                     landing = new("blotter_view", null, landingView);
                     break;
 
+                case "dock":
+                    Exactly(landingElement, "kind", "dockId");
+                    if (landingElement.GetProperty("dockId").ValueKind != JsonValueKind.String) throw Invalid();
+                    var landingDockId = landingElement.GetProperty("dockId").GetString()!;
+                    if (!seenSidebarDocks.Contains(landingDockId))
+                        throw Invalid("The landing composed dock must appear in the perspective sidebar.");
+                    landing = new("dock", null, null, landingDockId);
+                    break;
+
                 default:
                     throw Invalid();
             }
 
-            return new(name, basePreset, schedulingDesk, landing, parsedGroups.ToArray());
+            return new(name, basePreset, schedulingDesk, landing, parsedGroups.ToArray(), parsedDocks.ToArray());
         }
         catch (Exception e) when (e is InvalidOperationException or KeyNotFoundException or FormatException or OverflowException)
         {
@@ -475,33 +938,69 @@ public static class Perspectives
         var canReadBlotter = All(held, "ReadMarketData", "ReadTrades");
         var unavailable = new List<UnavailablePerspectiveEntry>();
 
-        if (!definition.TryGetProperty("sidebar", out var sidebar) || !sidebar.TryGetProperty("groups", out var groups) || groups.ValueKind != JsonValueKind.Array)
-            return [];
-
-        foreach (var group in groups.EnumerateArray())
+        if (definition.TryGetProperty("sidebar", out var sidebar) && sidebar.TryGetProperty("groups", out var groups) && groups.ValueKind == JsonValueKind.Array)
         {
-            if (!group.TryGetProperty("entries", out var entries) || entries.ValueKind != JsonValueKind.Array) continue;
-            foreach (var entry in entries.EnumerateArray())
+            foreach (var group in groups.EnumerateArray())
             {
-                var kind = entry.TryGetProperty("kind", out var k) && k.ValueKind == JsonValueKind.String ? k.GetString() : null;
-                if (kind == "page" && entry.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.String)
+                if (!group.TryGetProperty("entries", out var entries) || entries.ValueKind != JsonValueKind.Array) continue;
+                foreach (var entry in entries.EnumerateArray())
                 {
-                    var id = idProp.GetString()!;
-                    if (!PagesById.TryGetValue(id, out var reg))
-                        unavailable.Add(new("page", id, null, id, "page_unavailable"));
-                    else if (!reg.Allowed(held))
-                        unavailable.Add(new("page", id, null, reg.Label, "permission_unavailable"));
-                }
-                else if (kind == "blotter_view" && entry.TryGetProperty("name", out var nameProp) && nameProp.ValueKind == JsonValueKind.String)
-                {
-                    var name = nameProp.GetString()!;
-                    if (!canReadBlotter)
-                        unavailable.Add(new("blotter_view", null, name, name, "permission_unavailable"));
-                    else if (!views.Contains(name))
-                        unavailable.Add(new("blotter_view", null, name, name, "blotter_view_missing"));
+                    var kind = entry.TryGetProperty("kind", out var k) && k.ValueKind == JsonValueKind.String ? k.GetString() : null;
+                    if (kind == "page" && entry.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.String)
+                    {
+                        var id = idProp.GetString()!;
+                        if (!PagesById.TryGetValue(id, out var reg))
+                            unavailable.Add(new("page", id, null, id, "page_unavailable"));
+                        else if (!reg.Allowed(held))
+                            unavailable.Add(new("page", id, null, reg.Label, "permission_unavailable"));
+                    }
+                    else if (kind == "blotter_view" && entry.TryGetProperty("name", out var nameProp) && nameProp.ValueKind == JsonValueKind.String)
+                    {
+                        var name = nameProp.GetString()!;
+                        if (!canReadBlotter)
+                            unavailable.Add(new("blotter_view", null, name, name, "permission_unavailable"));
+                        else if (!views.Contains(name))
+                            unavailable.Add(new("blotter_view", null, name, name, "blotter_view_missing"));
+                    }
                 }
             }
         }
+
+        if (definition.TryGetProperty("docks", out var docks) && docks.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var dock in docks.EnumerateArray())
+            {
+                var dockId = dock.TryGetProperty("id", out var dId) && dId.ValueKind == JsonValueKind.String ? dId.GetString()! : "";
+                var dockName = dock.TryGetProperty("name", out var dName) && dName.ValueKind == JsonValueKind.String ? dName.GetString()! : dockId;
+                if (!dock.TryGetProperty("panels", out var panels) || panels.ValueKind != JsonValueKind.Array) continue;
+                foreach (var panel in panels.EnumerateArray())
+                {
+                    var panelId = panel.TryGetProperty("panelId", out var pId) && pId.ValueKind == JsonValueKind.String ? pId.GetString()! : "";
+                    var kind = panel.TryGetProperty("kind", out var pk) && pk.ValueKind == JsonValueKind.String ? pk.GetString()! : "";
+                    var customTitle = panel.TryGetProperty("title", out var pt) && pt.ValueKind == JsonValueKind.String ? pt.GetString() : null;
+                    var key = $"{dockId}/{panelId}";
+                    if (!ComposablePanelsByKind.TryGetValue(kind, out var reg))
+                    {
+                        unavailable.Add(new("dock_panel", key, dockName, $"{dockName} · {customTitle ?? kind}", "panel_unavailable"));
+                    }
+                    else if (!reg.Allowed(held))
+                    {
+                        unavailable.Add(new("dock_panel", key, dockName, $"{dockName} · {customTitle ?? reg.Label}", "permission_unavailable"));
+                    }
+                    else if (kind == "blotter"
+                        && panel.TryGetProperty("config", out var cfg)
+                        && cfg.ValueKind == JsonValueKind.Object
+                        && cfg.TryGetProperty("blotterView", out var bv)
+                        && bv.ValueKind == JsonValueKind.String
+                        && bv.GetString() is string viewName
+                        && !views.Contains(viewName))
+                    {
+                        unavailable.Add(new("dock_panel", key, viewName, $"{dockName} · {customTitle ?? reg.Label} ({viewName})", "blotter_view_missing"));
+                    }
+                }
+            }
+        }
+
         return unavailable.ToArray();
     }
 
@@ -512,6 +1011,23 @@ public static class Perspectives
 
     private static string? TryText(JsonNode? node) =>
         node is JsonValue v && v.TryGetValue<string>(out var text) ? text : null;
+
+    private static Dictionary<string, string> ReadDockNames(JsonElement defElement)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (defElement.TryGetProperty("docks", out var docks) && docks.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var dock in docks.EnumerateArray())
+            {
+                if (dock.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String
+                    && dock.TryGetProperty("name", out var nameEl) && nameEl.ValueKind == JsonValueKind.String)
+                {
+                    map[idEl.GetString()!] = nameEl.GetString()!;
+                }
+            }
+        }
+        return map;
+    }
 
     public static JsonObject BuildSavePreview(
         JsonNode? body,
@@ -534,11 +1050,51 @@ public static class Perspectives
         var name = defElement.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString()! : "";
         var deskCode = defElement.TryGetProperty("schedulingDesk", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() : null;
         var deskLabel = deskCode is not null && DeskLabels.TryGetValue(deskCode, out var dl) ? dl : null;
+        var dockNames = ReadDockNames(defElement);
 
         var includedPageIds = new HashSet<string>(StringComparer.Ordinal);
         var unauthorizedPages = new JsonArray();
+        var unauthorizedPanels = new JsonArray();
         var missingBlotterViews = new JsonArray();
+        var missingViewSet = new HashSet<string>(StringComparer.Ordinal);
         var groupsArray = new JsonArray();
+        var docksArray = new JsonArray();
+
+        if (defElement.TryGetProperty("docks", out var docksEl) && docksEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var dock in docksEl.EnumerateArray())
+            {
+                var dockName = dock.TryGetProperty("name", out var dn) && dn.ValueKind == JsonValueKind.String ? dn.GetString()! : "";
+                var panelLabels = new JsonArray();
+                if (dock.TryGetProperty("panels", out var panelsEl) && panelsEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var panel in panelsEl.EnumerateArray())
+                    {
+                        var kind = panel.TryGetProperty("kind", out var pk) && pk.ValueKind == JsonValueKind.String ? pk.GetString()! : "";
+                        var title = panel.TryGetProperty("title", out var pt) && pt.ValueKind == JsonValueKind.String ? pt.GetString() : null;
+                        var ch = panel.TryGetProperty("linkChannel", out var pc) && pc.ValueKind == JsonValueKind.String ? pc.GetString() : null;
+                        var reg = ComposablePanelsByKind.TryGetValue(kind, out var found) ? found : null;
+                        var displayLabel = title ?? reg?.Label ?? kind;
+                        var channelSuffix = ch is not null && LinkChannelLabels.TryGetValue(ch, out var chLabel) ? $" ({chLabel})" : "";
+                        panelLabels.Add($"{displayLabel}{channelSuffix}");
+                        if (reg is null || !reg.Allowed(held))
+                            unauthorizedPanels.Add($"{dockName}: {displayLabel}");
+                        if (kind == "blotter"
+                            && panel.TryGetProperty("config", out var cfg)
+                            && cfg.ValueKind == JsonValueKind.Object
+                            && cfg.TryGetProperty("blotterView", out var bv)
+                            && bv.ValueKind == JsonValueKind.String
+                            && bv.GetString() is string viewName
+                            && (!canReadBlotter || !views.Contains(viewName))
+                            && missingViewSet.Add(viewName))
+                        {
+                            missingBlotterViews.Add(viewName);
+                        }
+                    }
+                }
+                docksArray.Add(new JsonObject { ["name"] = dockName, ["panels"] = panelLabels });
+            }
+        }
 
         if (defElement.TryGetProperty("sidebar", out var sidebar) && sidebar.TryGetProperty("groups", out var groups) && groups.ValueKind == JsonValueKind.Array)
         {
@@ -564,8 +1120,13 @@ public static class Perspectives
                         {
                             var viewName = vn.GetString()!;
                             entryLabels.Add($"Blotter view: {viewName}");
-                            if (!canReadBlotter || !views.Contains(viewName))
+                            if ((!canReadBlotter || !views.Contains(viewName)) && missingViewSet.Add(viewName))
                                 missingBlotterViews.Add(viewName);
+                        }
+                        else if (kind == "dock" && entry.TryGetProperty("dockId", out var di) && di.ValueKind == JsonValueKind.String)
+                        {
+                            var dockId = di.GetString()!;
+                            entryLabels.Add($"Composed dock: {(dockNames.TryGetValue(dockId, out var dn) ? dn : dockId)}");
                         }
                     }
                 }
@@ -581,6 +1142,11 @@ public static class Perspectives
                 landingLabel = PageLabelForDesk(t.GetString()!, deskCode);
             else if (lk == "blotter_view" && landing.TryGetProperty("name", out var vn) && vn.ValueKind == JsonValueKind.String)
                 landingLabel = $"Blotter view: {vn.GetString()!}";
+            else if (lk == "dock" && landing.TryGetProperty("dockId", out var di) && di.ValueKind == JsonValueKind.String)
+            {
+                var dockId = di.GetString()!;
+                landingLabel = $"Composed dock: {(dockNames.TryGetValue(dockId, out var dn) ? dn : dockId)}";
+            }
         }
 
         var hiddenPages = new JsonArray();
@@ -598,9 +1164,11 @@ public static class Perspectives
             ["schedulingDesk"] = deskLabel,
             ["landing"] = landingLabel,
             ["groups"] = groupsArray,
+            ["docks"] = docksArray,
             ["hiddenPages"] = hiddenPages,
             ["missingBlotterViews"] = missingBlotterViews,
             ["unauthorizedPages"] = unauthorizedPages,
+            ["unauthorizedPanels"] = unauthorizedPanels,
             ["note"] = ReviewNote,
         };
         if (existingName is not null) preview["existingName"] = existingName;
@@ -660,6 +1228,21 @@ public static class Perspectives
 
     private static JsonElement Serialize<T>(T value) => JsonSerializer.SerializeToElement(value, Web);
 
+    private static object SerializeDock(PerspectiveDock dock) => new
+    {
+        id = dock.Id,
+        name = dock.Name,
+        panels = dock.Panels.Select(p => new
+        {
+            panelId = p.PanelId,
+            kind = p.Kind,
+            title = p.Title,
+            config = p.Config,
+            linkChannel = p.LinkChannel,
+        }).ToArray(),
+        arrangement = dock.Arrangement,
+    };
+
     private static object SerializePreset(PerspectivePreset preset) => new
     {
         code = preset.Code,
@@ -669,7 +1252,9 @@ public static class Perspectives
             ? null
             : preset.Landing.Kind == "page"
                 ? (object)new { kind = "page", target = preset.Landing.Target }
-                : new { kind = "blotter_view", name = preset.Landing.Name },
+                : preset.Landing.Kind == "dock"
+                    ? new { kind = "dock", dockId = preset.Landing.DockId }
+                    : new { kind = "blotter_view", name = preset.Landing.Name },
         sidebar = new
         {
             groups = preset.Groups.Select(g => new
@@ -677,9 +1262,12 @@ public static class Perspectives
                 label = g.Label,
                 entries = g.Entries.Select(e => e.Kind == "page"
                     ? (object)new { kind = "page", id = e.Id }
-                    : new { kind = "blotter_view", name = e.Name }).ToArray()
+                    : e.Kind == "dock"
+                        ? new { kind = "dock", dockId = e.DockId }
+                        : new { kind = "blotter_view", name = e.Name }).ToArray()
             }).ToArray()
-        }
+        },
+        docks = preset.Docks.Select(SerializeDock).ToArray(),
     };
 
     public static async Task<JsonElement> Catalog(NpgsqlConnection connection, CancellationToken ct)
@@ -689,6 +1277,7 @@ public static class Perspectives
         var held = permissions.ToHashSet(StringComparer.Ordinal);
         var blotterViews = await ReadBlotterViewNames(connection, held, ct);
         var pages = AvailablePages(held);
+        var composablePanels = AvailableComposablePanels(held);
         var presets = BuiltInPresets(held);
         var selection = await ReadSelection(connection, ct);
 
@@ -721,6 +1310,7 @@ public static class Perspectives
         return Serialize(new
         {
             pages,
+            composablePanels,
             blotterViews,
             presets = presets.Select(SerializePreset).ToArray(),
             perspectives = items,
@@ -739,6 +1329,10 @@ public static class Perspectives
                 maxEntriesPerGroup = MaxEntriesPerGroup,
                 maxNameLength = MaxNameLength,
                 maxGroupLabelLength = MaxGroupLabelLength,
+                maxDocks = MaxDocks,
+                maxPanelsPerDock = MaxPanelsPerDock,
+                maxPanelTitleLength = MaxPanelTitleLength,
+                maxDockDepth = MaxDockDepth,
             }
         });
     }
@@ -1212,7 +1806,9 @@ public static class Perspectives
                     ? "Current page"
                     : preset.Landing.Kind == "page"
                         ? PageLabelForDesk(preset.Landing.Target!, preset.SchedulingDesk)
-                        : $"Blotter view: {preset.Landing.Name}";
+                        : preset.Landing.Kind == "dock"
+                            ? $"Composed dock: {preset.Docks.FirstOrDefault(dk => dk.Id == preset.Landing.DockId)?.Name ?? preset.Landing.DockId}"
+                            : $"Blotter view: {preset.Landing.Name}";
                 review["perspectivePreview"] = new JsonObject
                 {
                     ["action"] = "select",
@@ -1242,6 +1838,7 @@ public static class Perspectives
                 {
                     var def = Parse(defText);
                     var deskCode = def.TryGetProperty("schedulingDesk", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() : null;
+                    var dockNames = ReadDockNames(def);
                     if (def.TryGetProperty("landing", out var l) && l.ValueKind == JsonValueKind.Object)
                     {
                         var lk = l.TryGetProperty("kind", out var k) && k.ValueKind == JsonValueKind.String ? k.GetString() : null;
@@ -1249,6 +1846,11 @@ public static class Perspectives
                             landing = PageLabelForDesk(t.GetString()!, deskCode);
                         else if (lk == "blotter_view" && l.TryGetProperty("name", out var vn) && vn.ValueKind == JsonValueKind.String)
                             landing = $"Blotter view: {vn.GetString()!}";
+                        else if (lk == "dock" && l.TryGetProperty("dockId", out var di) && di.ValueKind == JsonValueKind.String)
+                        {
+                            var dockId = di.GetString()!;
+                            landing = $"Composed dock: {(dockNames.TryGetValue(dockId, out var dn) ? dn : dockId)}";
+                        }
                     }
                 }
                 review["perspectivePreview"] = new JsonObject

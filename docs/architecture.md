@@ -1791,9 +1791,20 @@ canonical composite `page_report` (`panels[]` + `focusedPanelId`, 1–6 panels,
 ≤ 12,288 bytes) replaces flat page reports without dual readers (D541), and
 `read_current_page`, `read_page_digest` and `discover_page_operations` support
 explicit `panelId` / `"mounted"` targeting with independent per-panel
-authorization and `PageSettings` (D549) isolation. Phases 2B–3 (composed
-multi-pane docks, typed selection channels and workspace-shared read-only
-templates) remain proposed in
+authorization and `PageSettings` (D549) isolation.
+
+D579 (Phase 2B, implemented on PR branch; deployment qualification
+remains separate) adds **composed multi-pane docks and strict typed selection
+channels** inside the existing `presentation.perspectives` `version: 1` schema
+(no new migration): a closed 6-kind backend-validated composable panel registry
+(`blotter`, `curves`, `iso_auctions`, `risk_jobs`, `jobs`, `parties`),
+`web/src/dock.ts` split/tab/resize/collapse/maximize hosting with
+`minOpenGroups: 1` backend parity, an identifier-only `SelectionBus`
+(`web/src/selection-channel.ts`, channels `a`–`d`, bounded FIFO delivery, zero
+financial figures), independent per-panel authorized backend reads under the
+shared header close/cutoff, explicit refusal cards for unavailable panels, and
+live composite `PageReport` / in-dock assistant focus. Phase 3 (optional
+workspace-shared read-only templates) remains proposed in
 [desk perspectives and skins](superpowers/specs/2026-12-06-desk-perspectives-and-skins-design.md).
 
 Modules have explicit contracts. The domain and numerical core do not depend on

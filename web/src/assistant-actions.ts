@@ -15,9 +15,11 @@ type PerspectivePreview = {
   schedulingDesk?: string | null;
   landing?: string;
   groups?: {label: string; entries: string[]}[];
+  docks?: {name: string; panels: string[]}[];
   hiddenPages?: string[];
   missingBlotterViews?: string[];
   unauthorizedPages?: string[];
+  unauthorizedPanels?: string[];
   note?: string;
 };
 type Review={operation:string;page:string;issueReportDestination?:'local_database'|'public_repository'|'disabled'|'no_permission';publishesTo?:string|null;perspectivePreview?:PerspectivePreview;body:unknown;parameters:Record<string,string>;context:{mode:string;cutoff:string|null;frameId:string|null};status:string};
@@ -71,6 +73,17 @@ function renderPerspectivePreview(preview:PerspectivePreview):HTMLElement{
     }
     card.append(list);
   }
+  if(preview.docks&&preview.docks.length>0){
+    const docksHeading=document.createElement('h4');docksHeading.textContent='Composed docks';card.append(docksHeading);
+    const list=document.createElement('ul');list.className='perspective-review-groups';
+    for(const dock of preview.docks){
+      const li=document.createElement('li');
+      const strong=document.createElement('strong');strong.textContent=dock.name+': ';
+      li.append(strong,document.createTextNode(dock.panels.join(', ')));
+      list.append(li);
+    }
+    card.append(list);
+  }
   if(preview.hiddenPages&&preview.hiddenPages.length>0){
     const hiddenNote=document.createElement('p');hiddenNote.className='field-help';
     hiddenNote.textContent=`Authorized pages hidden relative to All: ${preview.hiddenPages.join(', ')}.`;
@@ -88,6 +101,11 @@ function renderPerspectivePreview(preview:PerspectivePreview):HTMLElement{
   if(preview.unauthorizedPages&&preview.unauthorizedPages.length>0){
     const warn=document.createElement('p');warn.className='mode-banner';
     warn.textContent=`Not permitted under your current roles: ${preview.unauthorizedPages.join(', ')}.`;
+    card.append(warn);
+  }
+  if(preview.unauthorizedPanels&&preview.unauthorizedPanels.length>0){
+    const warn=document.createElement('p');warn.className='mode-banner';
+    warn.textContent=`Dock panels not permitted under your current roles: ${preview.unauthorizedPanels.join(', ')}.`;
     card.append(warn);
   }
   if(preview.missingBlotterViews&&preview.missingBlotterViews.length>0){

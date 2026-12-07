@@ -347,3 +347,356 @@ test('a stale background catalog cannot replace a committed perspective selectio
       'a catalog captured before the selection must not restore the previous sidebar');
     assert.equal(await evaluate("document.getElementById('sidebar-menus').hidden"), true);
   }));
+
+test('composed dock links Blotter and Curves via Channel A with independent reads, refuses unavailable panels, and emits composite PageReport', browser, () =>
+  withBrowserPage('<link rel="stylesheet" href="/app.css"><main style="width:1280px"><section id="dock-page"></section></main>', async evaluate => {
+    await evaluate(`(async()=>{
+      const {setupComposedDock} = await import('/composed-dock-view.js');
+      const {createSelectionBus} = await import('/selection-channel.js');
+      const {buildDockArrangement, defaultPanelConfig} = await import('/perspectives-model.js');
+      window.buildDockArrangement = buildDockArrangement;
+      window.calls = [];
+      window.saveCalls = [];
+      window.reportCount = 0;
+      window.bus = createSelectionBus('test-session-1');
+      const tradeId = '11111111-1111-4111-8111-111111111111';
+      const bindingId = '22222222-2222-4222-8222-222222222222';
+      const bookId = '33333333-3333-4333-8333-333333333333';
+      window.api = async (path, body) => {
+        calls.push({path, body: structuredClone(body)});
+        if (path === 'trading/positions') {
+          return {
+            context: {contextId: 'ctx-1', effectiveOn: '2026-10-30', knownAt: '2026-10-30T21:00:00Z'},
+            asOf: '2026-10-30T21:00:00Z',
+            total: 1,
+            nextOffset: null,
+            positions: [{
+              tradeId,
+              bindingId,
+              tradeReference: 'PWR-1001',
+              bookId,
+              book: 'Power West',
+              revision: 1,
+              instrumentType: 'future',
+              marketLabel: 'ERCOT Houston',
+              deliveryFrom: '2026-11-01',
+              deliveryTo: '2026-11-30',
+              bookedQuantity: '100',
+              bookedUnit: 'MWh',
+            }],
+          };
+        }
+        if (path === 'evaluate') {
+          const code = body.curve;
+          return {
+            curve: code,
+            at: '2026-10-30T21:00:00Z',
+            unit: 'USD/MWh',
+            points: [{
+              contractId: code + '-2026-11',
+              deliveryFrom: '2026-11-01',
+              deliveryTo: '2026-11-30',
+              value: code === 'ERCOT_HOUSTON' ? '48.25' : '3.40',
+              unit: 'USD/MWh',
+            }],
+            sources: [],
+          };
+        }
+        throw Error('Unexpected API path: ' + path);
+      };
+      const perspective = {
+        kind: 'personal',
+        id: '44444444-4444-4444-8444-444444444444',
+        version: '55555555-5555-4555-8555-555555555555',
+        name: 'Power Focus',
+        schedulingDesk: 'power',
+        landing: {kind: 'dock', dockId: 'power-desk'},
+        groups: [{label: 'Composed desk', entries: [{kind: 'dock', dockId: 'power-desk'}]}],
+        docks: [{
+          id: 'power-desk',
+          name: 'Power Trading Desk',
+          panels: [
+            {panelId: 'blotter', kind: 'blotter', title: 'Desk Blotter', linkChannel: 'a', config: defaultPanelConfig('blotter')},
+            {panelId: 'curves', kind: 'curves', title: 'Desk Curves', linkChannel: 'a', config: {curve: 'HENRY_HUB', tab: 'prices'}},
+            {panelId: 'risk-runs', kind: 'risk_jobs', title: 'Desk Risk', linkChannel: null, config: {view: 'run_history'}},
+          ],
+          arrangement: buildDockArrangement(['blotter', 'curves', 'risk-runs'], 'primary_right'),
+        }],
+        unavailableEntries: [{
+          kind: 'dock_panel',
+          id: 'power-desk/risk-runs',
+          name: null,
+          label: 'Power Trading Desk: Desk Risk',
+          reason: 'permission_unavailable',
+        }],
+        unavailableNotice: null,
+      };
+      window.isDirty = false;
+      window.dock = setupComposedDock({
+        host: document.getElementById('dock-page'),
+        api,
+        busy: () => false,
+        contextDirty: () => window.isDirty,
+        narrow: () => false,
+        zone: () => 'UTC',
+        context: () => ({
+          snapshotId: 'snap-1',
+          convention: 'futures_v1',
+          historical: null,
+          navigation: {
+            futuresConvention: 'futures_v1',
+            frames: [{id: 'snap-1', at: '2026-10-30T21:00:00Z'}],
+            curves: [
+              {code: 'HENRY_HUB', name: 'Henry Hub', kind: 'futures', commodity: 'Natural gas'},
+              {code: 'ERCOT_HOUSTON', name: 'ERCOT Houston', kind: 'futures', commodity: 'Power'},
+            ],
+          },
+          contractDisplay: {version: 'curve_display_v1', contracts: 'eligible_contracts_v1'},
+        }),
+        bus: () => bus,
+        openFullPage: () => {},
+        openPerspectiveEditor: () => {},
+        saveDockArrangement: async (pid, did, arr, reqId) => {
+          saveCalls.push({pid, did, arr, reqId});
+          return perspective;
+        },
+        onReportChanged: () => { reportCount++; },
+      });
+      await dock.open(perspective, 'power-desk');
+      await new Promise(r => setTimeout(r, 40));
+    })()`);
+
+    // Unavailable risk_jobs panel shows refusal card and NEVER calls portfolio/risk/jobs.
+    assert.equal(await evaluate("calls.some(c => c.path === 'portfolio/risk/jobs')"), false);
+    assert.match(
+      await evaluate("document.querySelector('.composed-panel-refusal')?.textContent ?? ''"),
+      /Permission no longer held/i,
+    );
+
+    // Initial composite report has only the two available panels, focused on blotter.
+    const initialReport = await evaluate('dock.report()');
+    assert.equal(initialReport.focusedPanelId, 'blotter');
+    assert.deepEqual(initialReport.panels.map(p => `${p.panelId}:${p.kind}`), ['blotter:blotter', 'curves:curves']);
+    assert.equal(await evaluate('dock.hasAvailablePanels()'), true);
+
+    // Clicking the Blotter row publishes Channel A trade signal and triggers an independent evaluate read for ERCOT_HOUSTON.
+    await evaluate(`(async()=>{
+      const row = document.querySelector('[data-panel-id="blotter"] tbody tr');
+      row.click();
+      await new Promise(r => setTimeout(r, 60));
+    })()`);
+
+    const pillText = await evaluate("document.getElementById('composed-dock-channels').textContent");
+    assert.match(pillText, /Channel A: Trade PWR-1001/);
+    const evalCurves = await evaluate("calls.filter(c => c.path === 'evaluate').map(c => c.body.curve)");
+    assert.deepEqual(evalCurves, ['HENRY_HUB', 'ERCOT_HOUSTON']);
+
+    // Focusing the Curves panel updates focusedPanelId while keeping both panels in composite PageReport.
+    await evaluate(`(async()=>{
+      const curvesPanel = document.querySelector('[data-panel-id="curves"]');
+      curvesPanel.dispatchEvent(new Event('pointerdown', {bubbles: true}));
+      await new Promise(r => setTimeout(r, 20));
+    })()`);
+    const focusedReport = await evaluate('dock.report()');
+    assert.equal(focusedReport.focusedPanelId, 'curves');
+    assert.equal(focusedReport.panels.length, 2);
+    assert.equal(focusedReport.panels[1].selection.curve, 'ERCOT_HOUSTON');
+
+    // Assistant Navigate focuses matching panel in-place when supported, and returns false when full page is required.
+    assert.equal(await evaluate("dock.tryFocusTarget('curves', {view: 'curve', curve: 'HENRY_HUB'})"), true);
+    assert.equal(await evaluate('dock.report().panels[1].selection.curve'), 'HENRY_HUB');
+    assert.equal(await evaluate("dock.tryFocusTarget('curves', {view: 'curve', curve: 'UNLISTED_CURVE'})"), false);
+    assert.equal(await evaluate("dock.tryFocusTarget('blotter', {view: 'trade', tradeId: '11111111-1111-4111-8111-111111111111'})"), false);
+    assert.equal(await evaluate("dock.tryFocusTarget('blotter', {view: 'blotter', mode: 'pivot'})"), false);
+
+    // Observations view focuses curves panel in inputs mode and renders source observations.
+    assert.equal(await evaluate("dock.tryFocusTarget('curves', {view: 'observations', curve: 'HENRY_HUB'})"), true);
+    assert.equal(await evaluate('dock.report().panels[1].selection.view'), 'observations');
+    assert.match(
+      await evaluate("document.querySelector('[data-panel-id=\"curves\"] .composed-panel-table').textContent"),
+      /No source observations recorded for this close/i,
+    );
+
+    // Dirty context clears mounted panels without destroying the dock layout.
+    await evaluate(`(async()=>{
+      window.isDirty = true;
+      dock.contextChanged();
+      await new Promise(r => setTimeout(r, 20));
+    })()`);
+    assert.match(
+      await evaluate("document.querySelector('[data-panel-id=\"blotter\"] .composed-panel-status').textContent"),
+      /Context changed/i,
+    );
+    assert.equal(await evaluate('dock.isMounted()'), true);
+    await evaluate('window.isDirty = false;');
+
+    // Clearing Channel A pill clears active channel indicator.
+    await evaluate(`(async()=>{
+      document.querySelector('.composed-channel-clear').click();
+      await new Promise(r => setTimeout(r, 20));
+    })()`);
+    assert.equal(await evaluate("document.getElementById('composed-dock-channels').hidden"), true);
+
+    // Explicit configured curve that is unavailable at this close shows an explicit notice rather than silently substituting another curve.
+    await evaluate(`(async()=>{
+      const missingCurvePerspective = {
+        kind: 'preset',
+        code: 'custom',
+        name: 'Missing Curve Check',
+        schedulingDesk: null,
+        landing: {kind: 'dock', dockId: 'missing-curve-dock'},
+        groups: [{label: 'Composed desk', entries: [{kind: 'dock', dockId: 'missing-curve-dock'}]}],
+        docks: [{
+          id: 'missing-curve-dock',
+          name: 'Missing Curve Dock',
+          panels: [
+            {panelId: 'curves', kind: 'curves', title: 'Configured Curve', linkChannel: null, config: {curve: 'RETIRED_CURVE', tab: 'prices'}},
+          ],
+          arrangement: buildDockArrangement(['curves'], 'tabs'),
+        }],
+        unavailableEntries: [],
+        unavailableNotice: null,
+      };
+      await dock.open(missingCurvePerspective, 'missing-curve-dock');
+      await new Promise(r => setTimeout(r, 30));
+    })()`);
+    assert.match(
+      await evaluate("document.querySelector('[data-panel-id=\"curves\"] .composed-panel-status').textContent"),
+      /Configured curve is not available at this close/i,
+    );
+
+    // Dock whose every panel is unavailable exposes hasAvailablePanels() === false and empty report (never dashboard).
+    await evaluate(`(async()=>{
+      const deniedPerspective = {
+        kind: 'personal',
+        id: '44444444-4444-4444-8444-444444444444',
+        version: '55555555-5555-4555-8555-555555555555',
+        name: 'Denied Focus',
+        schedulingDesk: null,
+        landing: {kind: 'dock', dockId: 'denied-dock'},
+        groups: [{label: 'Composed desk', entries: [{kind: 'dock', dockId: 'denied-dock'}]}],
+        docks: [{
+          id: 'denied-dock',
+          name: 'Denied Dock',
+          panels: [{panelId: 'risk', kind: 'risk_jobs', title: null, linkChannel: null, config: {view: 'run_history'}}],
+          arrangement: buildDockArrangement(['risk'], 'tabs'),
+        }],
+        unavailableEntries: [{kind: 'dock_panel', id: 'denied-dock/risk', name: null, label: 'Denied: Risk', reason: 'permission_unavailable'}],
+        unavailableNotice: null,
+      };
+      await dock.open(deniedPerspective, 'denied-dock');
+      await new Promise(r => setTimeout(r, 20));
+    })()`);
+    assert.equal(await evaluate('dock.hasAvailablePanels()'), false);
+    assert.deepEqual(await evaluate('dock.report()'), {panels: [], focusedPanelId: ''});
+    await evaluate('bus.destroy(); dock.reset();');
+  }));
+
+test('perspective editor creates composed docks, cleans unavailable dock panels, and assistant preview renders docks safely', browser, () =>
+  withBrowserPage(sidebarHtml, async evaluate => {
+    await evaluate(`(async()=>{
+      ${mockCatalogScript}
+      catalog.composablePanels = [
+        {kind: 'blotter', label: 'Positions & trades', group: 'Trading', supportsChannels: true},
+        {kind: 'curves', label: 'Forward curves & prices', group: 'Markets', supportsChannels: true},
+        {kind: 'risk_jobs', label: 'Risk reports & runs', group: 'Risk', supportsChannels: false},
+      ];
+      catalog.limits.maxDocks = 8;
+      catalog.limits.maxPanelsPerDock = 6;
+      catalog.limits.maxPanelTitleLength = 40;
+      catalog.limits.maxDockDepth = 3;
+      window.savedDefs = [];
+      window.api = async (path, body) => {
+        if (path === 'perspectives/catalog') return structuredClone(catalog);
+        if (path === 'perspectives/save') {
+          savedDefs.push(structuredClone(body.definition));
+          const saved = {
+            id: '66666666-6666-4666-8666-666666666666',
+            version: '77777777-7777-4777-8777-777777777777',
+            definition: body.definition,
+            unavailableEntries: [
+              {kind: 'dock_panel', id: body.definition.docks[0].id + '/blotter', name: 'Deleted View', label: 'Desk: Blotter', reason: 'blotter_view_missing'},
+              {kind: 'dock_panel', id: body.definition.docks[0].id + '/curves', name: null, label: 'Desk: Curves', reason: 'permission_unavailable'},
+            ],
+          };
+          catalog.perspectives = [saved];
+          return {...saved, activated: false};
+        }
+        if (path === 'assistant/actions/review') {
+          return {
+            operation: 'perspectives.save_v1',
+            page: 'perspectives',
+            body: {requestId: '88888888-8888-4888-8888-888888888888', definition: {name: 'Composed Desk'}},
+            parameters: {},
+            context: {mode: 'current', cutoff: null, frameId: null},
+            status: 'awaiting_user_approval',
+            perspectivePreview: {
+              action: 'create',
+              name: 'Composed Desk',
+              activate: true,
+              landing: 'Composed dock: Power Trading Desk',
+              groups: [{label: 'Composed desk', entries: ['Composed dock: Power Trading Desk']}],
+              docks: [{name: 'Power Trading Desk', panels: ['Positions & trades (Channel A)', 'Forward curves & prices (Channel A)']}],
+              unauthorizedPanels: ['Power Trading Desk: <img src=x onerror=alert(1)>'],
+              hiddenPages: [],
+              missingBlotterViews: [],
+              unauthorizedPages: [],
+              note: 'Perspectives only organize sidebar navigation, landing views, composed multi-pane docks, and selection channels.',
+            },
+          };
+        }
+        throw Error('Unexpected path: ' + path);
+      };
+      const mod = await import('/perspectives-view.js');
+      window.perspectives = mod.setupPerspectives({
+        api,
+        act: async work => { await work(); },
+        busy: () => false,
+        mayLeave: async () => true,
+        openPage: async () => {},
+        openBlotterView: async () => {},
+        openDock: async () => {},
+        currentState: () => ({page: 'futures', entering: false, blotterView: null, dockId: null, riskView: 'risk', facilityView: 'facilities', inReference: false}),
+      });
+      await perspectives.load();
+      document.getElementById('perspective-manage').click();
+      await new Promise(r => setTimeout(r, 20));
+      const nameInput = document.getElementById('perspective-name');
+      nameInput.value = 'Composed Trading Desk';
+      nameInput.dispatchEvent(new Event('input'));
+      document.getElementById('perspective-add-dock-btn').click();
+      await new Promise(r => setTimeout(r, 20));
+      // Uncheck activate so save doesn't try to navigate.
+      document.querySelector('.perspective-activate input').click();
+      document.getElementById('perspective-editor-form').requestSubmit();
+      await new Promise(r => setTimeout(r, 40));
+    })()`);
+
+    const saved = await evaluate('savedDefs[0]');
+    assert.equal(saved.docks.length, 1);
+    assert.equal(saved.docks[0].name, 'Desk workspace');
+    assert.deepEqual(saved.docks[0].panels.map(p => `${p.kind}:${p.linkChannel}`), ['blotter:a', 'curves:a']);
+    assert.ok(saved.sidebar.groups.some(g => g.entries.some(e => e.kind === 'dock' && e.dockId === saved.docks[0].id)));
+
+    // Clicking "Remove unavailable entries" removes the permission_unavailable curves panel but keeps blotter panel with blotterView cleared.
+    await evaluate(`(async()=>{
+      document.querySelector('.perspective-unavailable-box button').click();
+      await new Promise(r => setTimeout(r, 20));
+    })()`);
+    const remainingPanelKinds = await evaluate("[...document.querySelectorAll('.perspective-panel-kind')].map(n => n.textContent)");
+    assert.deepEqual(remainingPanelKinds, ['Positions & trades']);
+
+    // Verify assistant-actions renders docks and unauthorizedPanels safely.
+    await evaluate(`(async()=>{
+      document.getElementById('perspective-dialog').close();
+      const actionsMod = await import('/assistant-actions.js');
+      window.actions = actionsMod.setupAssistantActions({api, identity: () => 'trader', zone: () => 'UTC', changed: async () => {}});
+      await actions.review({turnId: '99999999-9999-4999-8999-999999999999', step: 1});
+    })()`);
+    assert.equal(await evaluate("document.querySelectorAll('dialog.assistant-action-review img').length"), 0);
+    const previewText = await evaluate("document.querySelector('dialog.assistant-action-review .perspective-review-summary').textContent");
+    assert.match(previewText, /Composed docks/);
+    assert.match(previewText, /Power Trading Desk: Positions & trades \(Channel A\), Forward curves & prices \(Channel A\)/);
+    assert.match(previewText, /Dock panels not permitted under your current roles/);
+  }));
+

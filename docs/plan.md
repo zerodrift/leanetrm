@@ -77,11 +77,12 @@ duplicate commodity screens or a second demo suite.
 See [feature evidence and remote follow-up](feature-evidence.md).
 
 `master` includes Desk Perspectives Phase 1 (PR #532, D545) and Phase 2A (D562)
-with contiguous migrations through `0535_assistant_workspace_history.sql`.
-Deployment qualification remains separate. Built-in desk presets include
-`iso-auctions` in `Power & ISO` and `fx-markets` in `Risk & Settlements`, and
-personal perspectives continue to include both under their existing market-data
-permission.
+with contiguous migrations through `0538_iso_virtuals_and_utc.sql`; this PR
+branch adds Desk Perspectives Phase 2B (D579; zero new migrations). Deployment
+qualification remains separate. Built-in desk presets include `iso-auctions` and
+the `Power & ISO Desk` composed dock in `Power & ISO` and `fx-markets` in
+`Risk & Settlements`, and personal perspectives continue to include both under
+their existing market-data permission.
 
 D560 (merged on `master`; deployment qualification remains separate): migration
 `0526_bounded_trading_visibility_and_lifecycle_auth.sql` eliminates per-row
@@ -127,20 +128,26 @@ weighted minute rollover, with controlled-clock checks preserving exact
 threshold and decay expectations. Repository CI, attested release publication
 and hosted deployment retain their separate evidence gates.
 
-D545 (Phase 1, merged PR #532) and D562 (Phase 2A, merged on `master`;
-deployment qualification remains separate): account-owned **Desk perspectives**
-strictly within one `security.workspaces` row (`0523_presentation_perspectives.sql`,
+D545 (Phase 1, merged PR #532), D562 (Phase 2A, merged on `master`), and
+D579 (Phase 2B, implemented on PR branch; deployment qualification
+remains separate): account-owned **Desk perspectives** strictly within one
+`security.workspaces` row (`0523_presentation_perspectives.sql`,
 `src/OpenEtrm.Api/Perspectives.cs`, top-of-sidebar Perspective switcher,
-built-in presets including `iso-auctions` in `Power & ISO` and `fx-markets` in
-`Risk & Settlements`, personal perspective editor, pinned Blotter views, `All`
-preserving D461 `#scheduling-desks`, and workspace assistant
-`perspectives.catalog_v1`, `perspectives.save_v1` and `perspectives.select_v1`),
-plus the panel-scoped assistant prompt and composite `page_report` cutover
-(`0528_assistant_panel_scopes.sql`, `turns_v24`, `assistant.prompt_panel_scopes`,
-unified `assistant.turn_instruction_pins`, 18,000-character open-panel prompt
-budget, `pg_dump`-safe `scope_check` triggers, and per-panel `panelId` /
-`"mounted"` tool dispatch with live D549 isolation). Remaining in Phases 2B–3:
-composed multi-pane docks with typed selection channels, and optional
+built-in presets including `iso-auctions` and `Power & ISO Desk` in
+`Power & ISO` and `fx-markets` in `Risk & Settlements`, personal perspective
+editor, pinned Blotter views, `All` preserving D461 `#scheduling-desks`, and
+workspace assistant `perspectives.catalog_v1`, `perspectives.save_v1` and
+`perspectives.select_v1`), panel-scoped assistant prompt and composite
+`page_report` cutover (`0528_assistant_panel_scopes.sql`, `turns_v24`,
+`assistant.prompt_panel_scopes`, unified `assistant.turn_instruction_pins`,
+18,000-character open-panel prompt budget, `pg_dump`-safe `scope_check`
+triggers, and per-panel `panelId` / `"mounted"` tool dispatch with live D549
+isolation), and **composed multi-pane docks with strict typed selection
+channels** (closed 6-kind backend-validated panel registry, `web/src/dock.ts`
+layout persistence with `minOpenGroups: 1` parity, identifier-only
+`web/src/selection-channel.ts`, independent authorized per-panel reads under
+the shared close/cutoff, explicit refusal cards, and D558 feature-evidence
+flow `tests/browser/composed-dock-flow.mjs`). Remaining in Phase 3: optional
 workspace-shared read-only templates; see
 [desk perspectives and skins](superpowers/specs/2026-12-06-desk-perspectives-and-skins-design.md).
 

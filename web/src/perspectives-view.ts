@@ -1,8 +1,14 @@
+import type {Arrangement} from './dock-model.js';
+import {friendly} from './market-view.js';
 import type {DeskId} from './navigation-groups.js';
 import {PendingCommand} from './pending-command.js';
+import {channelIds, channelLabels, type ChannelId} from './selection-channel.js';
 import {
   activePerspective,
+  buildDockArrangement,
   clonePresetToDraft,
+  composablePanelLabels,
+  defaultPanelConfig,
   firstAvailableLanding,
   formatUnavailableReason,
   pageLabelForDesk,
@@ -10,13 +16,23 @@ import {
   presetLabel,
   reconcileLanding,
   schedulingDeskLabels,
+  slugifyDockId,
   visibleGroupsForPerspective,
   type ActivePerspective,
+  type BlotterPanelConfig,
+  type ComposablePanelKind,
+  type CurvesPanelConfig,
+  type DockLayoutPreset,
+  type IsoAuctionsPanelConfig,
+  type PartiesPanelConfig,
   type PerspectiveCatalog,
   type PerspectiveDefinition,
+  type PerspectiveDock,
+  type PerspectiveDockPanel,
   type PerspectiveGroup,
   type PerspectiveLanding,
   type PersonalPerspective,
+  type RiskJobsPanelConfig,
 } from './perspectives-model.js';
 
 type Api = <T>(path: string, body?: unknown) => Promise<T>;
@@ -25,6 +41,7 @@ export type PerspectiveUiState = {
   page: string;
   entering: boolean;
   blotterView: string | null;
+  dockId?: string | null;
   riskView: string;
   facilityView: string;
   inReference: boolean;
@@ -50,6 +67,7 @@ type EditorDraft = {
   schedulingDesk: DeskId | null;
   landing: PerspectiveLanding | null;
   groups: PerspectiveGroup[];
+  docks: PerspectiveDock[];
   activate: boolean;
   unavailableEntries: PersonalPerspective['unavailableEntries'];
 };
@@ -61,6 +79,8 @@ export function setupPerspectives(o: {
   mayLeave: () => Promise<boolean>;
   openPage: (id: string, schedulingDesk: DeskId | null, confirmed?: boolean) => Promise<void>;
   openBlotterView: (name: string, confirmed?: boolean) => Promise<void>;
+  openDock?: (perspective: ActivePerspective, dockId: string, confirmed?: boolean) => Promise<void>;
+  onDockRemoved?: () => Promise<void>;
   currentState: () => PerspectiveUiState;
   onLayoutChanged?: () => void;
   onPendingChanged?: () => void;
@@ -200,6 +220,23 @@ export function setupPerspectives(o: {
             label.textContent = entry.label;
             btn.append(cloneIconForPage(entry.id), label);
             btn.onclick = () => void o.openPage(entry.id, desk);
+          } else if (entry.kind === 'dock') {
+            btn.className = 'nav-item nav-dock';
+            btn.dataset.perspectiveDock = entry.dockId;
+            btn.title = `Composed dock · ${entry.label}`;
+            btn.setAttribute('aria-label', btn.title);
+            const icon = document.createElement('span');
+            icon.className = 'nav-icon';
+            icon.setAttribute('aria-hidden', 'true');
+            icon.textContent = '⊞';
+            const label = document.createElement('span');
+            label.className = 'nav-text';
+            label.textContent = entry.label;
+            btn.append(icon, label);
+            const activeSnap = current;
+            btn.onclick = () => {
+              if (activeSnap) void o.openDock?.(activeSnap, entry.dockId);
+            };
           } else {
             btn.dataset.perspectiveBlotterView = entry.name;
             btn.title = `Blotter view · ${entry.label}`;
@@ -244,6 +281,11 @@ export function setupPerspectives(o: {
                     ? state.page === 'facilities' && state.facilityView === pid
                     : state.page === pid;
         btn.classList.toggle('active', active);
+      } else if (btn.dataset.perspectiveDock) {
+        btn.classList.toggle(
+          'active',
+          state.page === 'dock' && state.dockId === btn.dataset.perspectiveDock,
+        );
       } else if (btn.dataset.perspectiveBlotterView) {
         btn.classList.toggle(
           'active',
@@ -275,10 +317,23 @@ export function setupPerspectives(o: {
     if (!landing) return false;
     if (landing.kind === 'page') {
       await o.openPage(landing.target, next.schedulingDesk, confirmed);
+    } else if (landing.kind === 'dock') {
+      if (o.openDock) await o.openDock(next, landing.dockId, confirmed);
+      else return false;
     } else {
       await o.openBlotterView(landing.name, confirmed);
     }
     return true;
+  }
+
+  async function reconcileActiveDock(next: ActivePerspective) {
+    const state = o.currentState();
+    if (state.page !== 'dock') return;
+    if (state.dockId && next.docks.some(dk => dk.id === state.dockId)) {
+      if (o.openDock) await o.openDock(next, state.dockId, true);
+      return;
+    }
+    await o.onDockRemoved?.();
   }
 
   async function switchTo(value: string) {
@@ -296,7 +351,8 @@ export function setupPerspectives(o: {
       return;
     }
     const switchingToAll = target.selectedKind === 'preset' && target.presetCode === 'all';
-    if (!switchingToAll && !(await o.mayLeave())) {
+    const onDock = o.currentState().page === 'dock';
+    if ((!switchingToAll || onDock) && !(await o.mayLeave())) {
       selectEl.value = previousValue;
       return;
     }
@@ -316,7 +372,10 @@ export function setupPerspectives(o: {
         current = activePerspective(catalog);
         renderSwitcher();
         renderMenus();
-        await openLandingIfNeeded(current, true);
+        const openedLanding = await openLandingIfNeeded(current, true);
+        if (!openedLanding && opGen === generation && current) {
+          await reconcileActiveDock(current);
+        }
       } finally {
         if (opGen === generation) selectEl.value = currentSelectValue();
       }
@@ -336,6 +395,7 @@ export function setupPerspectives(o: {
       schedulingDesk: item.definition.schedulingDesk,
       landing: structuredClone(item.definition.landing),
       groups: structuredClone(item.definition.sidebar.groups),
+      docks: structuredClone(item.definition.docks ?? []),
       activate: current?.kind === 'personal' && current.id === item.id,
       unavailableEntries: structuredClone(item.unavailableEntries),
     };
@@ -354,6 +414,7 @@ export function setupPerspectives(o: {
       schedulingDesk: null,
       landing: firstPage ? {kind: 'page', target: firstPage.id} : null,
       groups,
+      docks: [],
       activate: true,
       unavailableEntries: [],
     };
@@ -388,6 +449,7 @@ export function setupPerspectives(o: {
   function availableLandingOptions(d: EditorDraft): {value: string; label: string}[] {
     if (!catalog) return [];
     const pagesById = new Map(catalog.pages.map(p => [p.id, p]));
+    const docksById = new Map(d.docks.map(dk => [dk.id, dk]));
     const fallbackLabels = unavailablePageLabels(d);
     const options: {value: string; label: string}[] = [];
     for (const group of d.groups) {
@@ -396,6 +458,9 @@ export function setupPerspectives(o: {
           const page = pagesById.get(entry.id);
           const base = page?.label ?? fallbackLabels.get(entry.id) ?? 'Unavailable page';
           options.push({value: `page:${entry.id}`, label: pageLabelForDesk(entry.id, base, d.schedulingDesk)});
+        } else if (entry.kind === 'dock') {
+          const dock = docksById.get(entry.dockId);
+          options.push({value: `dock:${entry.dockId}`, label: `Composed dock · ${dock?.name || entry.dockId}`});
         } else {
           options.push({value: `blotter_view:${entry.name}`, label: `Blotter view · ${entry.name}`});
         }
@@ -406,17 +471,44 @@ export function setupPerspectives(o: {
 
   function landingKey(landing: PerspectiveLanding | null): string {
     if (!landing) return '';
-    return landing.kind === 'page' ? `page:${landing.target}` : `blotter_view:${landing.name}`;
+    if (landing.kind === 'page') return `page:${landing.target}`;
+    if (landing.kind === 'dock') return `dock:${landing.dockId}`;
+    return `blotter_view:${landing.name}`;
   }
 
   function buildDefinitionFromDraft(d: EditorDraft): PerspectiveDefinition {
     const name = d.name.trim();
     if (!name) throw Error('Enter a name for this perspective.');
+    const docks: PerspectiveDock[] = d.docks.map(dk => {
+      const dockName = dk.name.trim();
+      if (!dockName) throw Error('Enter a name for every composed dock.');
+      if (!dk.panels.length) throw Error(`Composed dock "${dockName}" must include at least one panel.`);
+      return {
+        id: dk.id,
+        name: dockName,
+        panels: dk.panels.map(p => ({
+          ...p,
+          title: p.title?.trim() ? p.title.trim() : null,
+        })),
+        arrangement: structuredClone(dk.arrangement),
+      };
+    });
+    const dockIds = new Set(docks.map(dk => dk.id));
     const groups = d.groups
-      .map(g => ({label: g.label.trim(), entries: g.entries.slice()}))
+      .map(g => ({
+        label: g.label.trim(),
+        entries: g.entries.filter(e => e.kind !== 'dock' || dockIds.has(e.dockId)),
+      }))
       .filter(g => g.entries.length > 0);
     if (!groups.length) throw Error('Add at least one sidebar group with at least one entry.');
     if (groups.some(g => !g.label)) throw Error('Enter a label for every sidebar group.');
+    const placedDockIds = new Set(
+      groups.flatMap(g => g.entries).filter(e => e.kind === 'dock').map(e => e.dockId),
+    );
+    const unplaced = docks.find(dk => !placedDockIds.has(dk.id));
+    if (unplaced) {
+      throw Error(`Place composed dock "${unplaced.name}" in a sidebar group or remove it before saving.`);
+    }
     const landing = reconcileLanding(d.landing, groups);
     if (!landing) throw Error('Choose a landing view from the included entries.');
     return {
@@ -426,6 +518,7 @@ export function setupPerspectives(o: {
       schedulingDesk: d.schedulingDesk,
       landing,
       sidebar: {groups},
+      ...(docks.length > 0 ? {docks} : {}),
     };
   }
 
@@ -475,18 +568,35 @@ export function setupPerspectives(o: {
           if (canNavigate) {
             editorStatus = 'Perspective saved and activated.';
             await o.act(async () => {
-              await openLandingIfNeeded(current!, true);
+              const openedLanding = await openLandingIfNeeded(current!, true);
+              if (!openedLanding && opGen === generation && current) {
+                await reconcileActiveDock(current);
+              }
             });
           } else {
             editorStatus = 'Perspective saved and activated. Staying on the current page to keep your unsaved edits.';
           }
         } else {
           editorStatus = 'Perspective saved.';
+          if (current && o.currentState().page === 'dock') {
+            const canReconcile = !wasUncertain || (await o.mayLeave());
+            if (opGen !== generation) return;
+            if (canReconcile) {
+              await o.act(async () => {
+                if (opGen === generation && current) await reconcileActiveDock(current);
+              });
+            }
+          }
         }
       } else if (cmd.path === 'perspectives/delete') {
         draft = blankDraft();
         confirmingDelete = false;
         editorStatus = 'Perspective deleted.';
+        if (current && o.currentState().page === 'dock') {
+          await o.act(async () => {
+            if (opGen === generation && current) await reconcileActiveDock(current);
+          });
+        }
       }
     } catch (error) {
       if (opGen !== generation) return;
@@ -510,7 +620,10 @@ export function setupPerspectives(o: {
     const opGen = generation;
     try {
       const definition = buildDefinitionFromDraft(draft);
-      if (draft.activate) {
+      const affectsOpenDock = o.currentState().page === 'dock'
+        && current?.kind === 'personal'
+        && draft.id === current.id;
+      if (draft.activate || affectsOpenDock) {
         awaitingLeave = true;
         renderEditor();
         let allowed = false;
@@ -552,7 +665,25 @@ export function setupPerspectives(o: {
       return;
     }
     editorError = '';
+    const opGen = generation;
     try {
+      const deletingOpenDock = o.currentState().page === 'dock'
+        && current?.kind === 'personal'
+        && draft.id === current.id;
+      if (deletingOpenDock) {
+        awaitingLeave = true;
+        renderEditor();
+        let allowed = false;
+        try {
+          allowed = await o.mayLeave();
+        } finally {
+          awaitingLeave = false;
+        }
+        if (opGen !== generation || !allowed) {
+          if (opGen === generation) renderEditor();
+          return;
+        }
+      }
       pending.begin(
         'perspectives/delete',
         {id: draft.id, expectedVersion: draft.version},
@@ -573,10 +704,22 @@ export function setupPerspectives(o: {
     const pagesById = new Map(catalog.pages.map(p => [p.id, p]));
     const fallbackLabels = unavailablePageLabels(d);
     const unavailableViews = new Set(d.unavailableEntries.filter(u => u.kind === 'blotter_view' && u.name).map(u => u.name!));
+    const unavailableDockPanels = new Map(
+      d.unavailableEntries.filter(u => u.kind === 'dock_panel' && u.id).map(u => [u.id!, u.reason]),
+    );
+    const docksById = new Map(d.docks.map(dk => [dk.id, dk]));
+    const composablePanels = catalog.composablePanels ?? [];
+    const composableByKind = new Map(composablePanels.map(p => [p.kind, p]));
+    const maxDocks = catalog.limits.maxDocks ?? 8;
+    const maxPanelsPerDock = catalog.limits.maxPanelsPerDock ?? 6;
+    const maxDockNameLength = catalog.limits.maxNameLength;
+    const maxPanelTitleLength = catalog.limits.maxPanelTitleLength ?? 40;
     const usedPages = new Set(d.groups.flatMap(g => g.entries).filter(e => e.kind === 'page').map(e => e.id));
     const usedViews = new Set(d.groups.flatMap(g => g.entries).filter(e => e.kind === 'blotter_view').map(e => e.name));
+    const usedDocks = new Set(d.groups.flatMap(g => g.entries).filter(e => e.kind === 'dock').map(e => e.dockId));
     const unusedPages = catalog.pages.filter(p => !usedPages.has(p.id));
     const unusedViews = catalog.blotterViews.filter(v => !usedViews.has(v));
+    const unusedDocks = d.docks.filter(dk => !usedDocks.has(dk.id));
     d.landing = reconcileLanding(d.landing, d.groups);
 
     const shell = document.createElement('div');
@@ -592,7 +735,7 @@ export function setupPerspectives(o: {
     const subtitle = document.createElement('p');
     subtitle.className = 'field-help';
     subtitle.textContent =
-      'Organize sidebar pages and saved Blotter views within this workspace. Perspectives do not change permissions, market close, knowledge cutoff, or pricing policies.';
+      'Organize sidebar pages, saved Blotter views, and composed multi-pane docks within this workspace. Perspectives do not change permissions, market close, knowledge cutoff, or pricing policies.';
     titleWrap.append(title, subtitle);
     const closeTop = document.createElement('button');
     closeTop.type = 'button';
@@ -729,6 +872,7 @@ export function setupPerspectives(o: {
         schedulingDesk: cloned.schedulingDesk,
         landing: cloned.landing,
         groups: cloned.sidebar.groups,
+        docks: structuredClone(cloned.docks ?? []),
         activate: true,
         unavailableEntries: [],
       };
@@ -763,6 +907,9 @@ export function setupPerspectives(o: {
         const isActive = current?.kind === 'personal' && current.id === item.id;
         const parts: string[] = [];
         if (isActive) parts.push('Active');
+        if (item.definition.docks?.length) {
+          parts.push(`${item.definition.docks.length} ${item.definition.docks.length === 1 ? 'dock' : 'docks'}`);
+        }
         if (item.unavailableEntries.length) parts.push(`${item.unavailableEntries.length} unavailable`);
         metaSpan.textContent = parts.join(' · ');
         btn.append(nameSpan, metaSpan);
@@ -809,10 +956,46 @@ export function setupPerspectives(o: {
       removeUnavail.onclick = () => {
         const badPages = new Set(d.unavailableEntries.filter(u => u.kind === 'page' && u.id).map(u => u.id!));
         const badViews = new Set(d.unavailableEntries.filter(u => u.kind === 'blotter_view' && u.name).map(u => u.name!));
+        const missingDockViews = new Set(
+          d.unavailableEntries.filter(u => u.kind === 'dock_panel' && u.id && u.reason === 'blotter_view_missing').map(u => u.id!),
+        );
+        const badDockPanels = new Set(
+          d.unavailableEntries.filter(u => u.kind === 'dock_panel' && u.id && u.reason !== 'blotter_view_missing').map(u => u.id!),
+        );
+        const removedDockIds = new Set<string>();
+        d.docks = d.docks
+          .map(dk => {
+            const nextPanels: PerspectiveDockPanel[] = [];
+            for (const p of dk.panels) {
+              const key = `${dk.id}/${p.panelId}`;
+              if (badDockPanels.has(key)) continue;
+              if (missingDockViews.has(key) && p.kind === 'blotter') {
+                const cfg = (p.config ?? defaultPanelConfig('blotter')) as BlotterPanelConfig;
+                nextPanels.push({...p, config: {...cfg, blotterView: null}});
+              } else {
+                nextPanels.push(p);
+              }
+            }
+            if (nextPanels.length === 0) {
+              removedDockIds.add(dk.id);
+              return null;
+            }
+            const arrangement =
+              nextPanels.length === dk.panels.length
+                ? dk.arrangement
+                : buildDockArrangement(nextPanels.map(p => p.panelId));
+            return {...dk, panels: nextPanels, arrangement};
+          })
+          .filter((dk): dk is PerspectiveDock => dk !== null);
+
         d.groups = d.groups
           .map(g => ({
             ...g,
-            entries: g.entries.filter(e => (e.kind === 'page' ? !badPages.has(e.id) : !badViews.has(e.name))),
+            entries: g.entries.filter(e => {
+              if (e.kind === 'page') return !badPages.has(e.id);
+              if (e.kind === 'blotter_view') return !badViews.has(e.name);
+              return !removedDockIds.has(e.dockId);
+            }),
           }))
           .filter(g => g.entries.length > 0);
         d.unavailableEntries = [];
@@ -875,6 +1058,7 @@ export function setupPerspectives(o: {
     landingSelect.onchange = () => {
       const val = landingSelect.value;
       if (val.startsWith('page:')) d.landing = {kind: 'page', target: val.slice(5)};
+      else if (val.startsWith('dock:')) d.landing = {kind: 'dock', dockId: val.slice(5)};
       else if (val.startsWith('blotter_view:')) d.landing = {kind: 'blotter_view', name: val.slice(13)};
     };
     landingField.append(landingLabel, landingSelect);
@@ -949,7 +1133,13 @@ export function setupPerspectives(o: {
         const removed = d.groups.splice(groupIndex, 1)[0];
         if (removed) {
           d.unavailableEntries = d.unavailableEntries.filter(u =>
-            !removed.entries.some(e => (e.kind === 'page' ? u.kind === 'page' && u.id === e.id : u.kind === 'blotter_view' && u.name === e.name)),
+            !removed.entries.some(e =>
+              e.kind === 'page'
+                ? u.kind === 'page' && u.id === e.id
+                : e.kind === 'blotter_view'
+                  ? u.kind === 'blotter_view' && u.name === e.name
+                  : false,
+            ),
           );
         }
         d.landing = reconcileLanding(d.landing, d.groups);
@@ -971,6 +1161,11 @@ export function setupPerspectives(o: {
             const plain = fallbackLabels.get(entry.id) ?? 'Unavailable page';
             label.textContent = `${pageLabelForDesk(entry.id, plain, d.schedulingDesk)} (unavailable)`;
           }
+        } else if (entry.kind === 'dock') {
+          const dock = docksById.get(entry.dockId);
+          label.textContent = dock
+            ? `Composed dock · ${dock.name} (${dock.panels.length} ${dock.panels.length === 1 ? 'panel' : 'panels'})`
+            : `Composed dock · ${entry.dockId} (unavailable)`;
         } else {
           label.textContent = unavailableViews.has(entry.name)
             ? `Blotter view · ${entry.name} (unavailable)`
@@ -1007,7 +1202,11 @@ export function setupPerspectives(o: {
         rm.onclick = () => {
           group.entries.splice(entryIndex, 1);
           d.unavailableEntries = d.unavailableEntries.filter(u =>
-            entry.kind === 'page' ? !(u.kind === 'page' && u.id === entry.id) : !(u.kind === 'blotter_view' && u.name === entry.name),
+            entry.kind === 'page'
+              ? !(u.kind === 'page' && u.id === entry.id)
+              : entry.kind === 'blotter_view'
+                ? !(u.kind === 'blotter_view' && u.name === entry.name)
+                : true,
           );
           d.landing = reconcileLanding(d.landing, d.groups);
           renderEditor();
@@ -1018,7 +1217,7 @@ export function setupPerspectives(o: {
       });
       card.append(entryList);
 
-      // Inline add controls for pages and saved Blotter views
+      // Inline add controls for pages, saved Blotter views, and unpinned composed docks
       if (group.entries.length < catalog!.limits.maxEntriesPerGroup) {
         const addRow = document.createElement('div');
         addRow.className = 'perspective-add-row';
@@ -1065,12 +1264,342 @@ export function setupPerspectives(o: {
           };
           addRow.append(viewSel);
         }
+        if (unusedDocks.length > 0) {
+          const dockSel = document.createElement('select');
+          dockSel.disabled = locked;
+          dockSel.setAttribute('aria-label', `Pin composed dock to ${group.label}`);
+          dockSel.append(new Option('Pin composed dock…', ''));
+          for (const dk of unusedDocks) {
+            dockSel.append(new Option(dk.name || dk.id, dk.id));
+          }
+          dockSel.onchange = () => {
+            if (!dockSel.value) return;
+            group.entries.push({kind: 'dock', dockId: dockSel.value});
+            d.landing = reconcileLanding(d.landing, d.groups);
+            renderEditor();
+          };
+          addRow.append(dockSel);
+        }
         if (addRow.childElementCount > 0) card.append(addRow);
       }
 
       groupsWrap.append(card);
     });
     form.append(groupsWrap);
+
+    // Composed docks editor
+    const docksHead = document.createElement('div');
+    docksHead.className = 'perspective-col-head';
+    const docksTitle = document.createElement('h4');
+    docksTitle.textContent = `Composed docks (${d.docks.length}/${maxDocks})`;
+    const addDockBtn = document.createElement('button');
+    addDockBtn.id = 'perspective-add-dock-btn';
+    addDockBtn.type = 'button';
+    addDockBtn.className = 'secondary';
+    addDockBtn.textContent = 'Add composed dock';
+    addDockBtn.disabled = locked || d.docks.length >= maxDocks || composablePanels.length === 0;
+    addDockBtn.onclick = () => {
+      const existingNames = new Set(d.docks.map(dk => dk.name.trim().toLowerCase()));
+      let dockName = 'Desk workspace';
+      for (let i = 2; i <= 99 && existingNames.has(dockName.toLowerCase()); i++) {
+        dockName = `Desk workspace ${i}`;
+      }
+      const dockId = slugifyDockId(dockName, d.docks.map(dk => dk.id));
+      const starterPanels: PerspectiveDockPanel[] = [];
+      const hasBlotter = composableByKind.has('blotter');
+      const hasCurves = composableByKind.has('curves');
+      if (hasBlotter && hasCurves) {
+        starterPanels.push(
+          {panelId: 'blotter', kind: 'blotter', title: null, linkChannel: 'a', config: defaultPanelConfig('blotter')},
+          {panelId: 'curves', kind: 'curves', title: null, linkChannel: 'a', config: defaultPanelConfig('curves')},
+        );
+      } else if (composablePanels.length > 0) {
+        const first = composablePanels[0];
+        starterPanels.push({
+          panelId: first.kind.replaceAll('_', '-'),
+          kind: first.kind,
+          title: null,
+          linkChannel: first.supportsChannels ? 'a' : null,
+          config: defaultPanelConfig(first.kind),
+        });
+      }
+      if (!starterPanels.length) return;
+      d.docks.push({
+        id: dockId,
+        name: dockName,
+        panels: starterPanels,
+        arrangement: buildDockArrangement(starterPanels.map(p => p.panelId), 'primary_right'),
+      });
+      // Place in the first sidebar group with room, or prepend a dedicated group with a unique label.
+      const targetGroup = d.groups.find(g => g.entries.length < catalog!.limits.maxEntriesPerGroup);
+      if (targetGroup) {
+        targetGroup.entries.unshift({kind: 'dock', dockId});
+      } else if (d.groups.length < catalog!.limits.maxGroups) {
+        const hasComposedLabel = d.groups.some(g => g.label.trim().toLowerCase() === 'composed desk');
+        d.groups.unshift({
+          label: hasComposedLabel ? nextGroupLabel(d.groups) : 'Composed desk',
+          entries: [{kind: 'dock', dockId}],
+        });
+      }
+      d.landing = reconcileLanding(d.landing, d.groups);
+      renderEditor();
+    };
+    docksHead.append(docksTitle, addDockBtn);
+    form.append(docksHead);
+
+    const docksWrap = document.createElement('div');
+    docksWrap.className = 'perspective-docks-editor';
+    if (d.docks.length === 0) {
+      const noDocks = document.createElement('p');
+      noDocks.className = 'field-help';
+      noDocks.textContent = composablePanels.length
+        ? 'No composed docks yet. Add a composed dock to arrange multiple panels side by side with optional linked selection channels.'
+        : 'No composable panels are permitted under your current roles.';
+      docksWrap.append(noDocks);
+    } else {
+      d.docks.forEach((dk, dockIndex) => {
+        const dCard = document.createElement('div');
+        dCard.className = 'perspective-dock-card';
+
+        const dTop = document.createElement('div');
+        dTop.className = 'perspective-group-head';
+        const dNameInput = document.createElement('input');
+        dNameInput.type = 'text';
+        dNameInput.required = true;
+        dNameInput.maxLength = maxDockNameLength;
+        dNameInput.value = dk.name;
+        dNameInput.disabled = locked;
+        dNameInput.setAttribute('aria-label', `Composed dock ${dockIndex + 1} name`);
+        dNameInput.oninput = () => {
+          dk.name = dNameInput.value;
+        };
+
+        const presetSel = document.createElement('select');
+        presetSel.disabled = locked;
+        presetSel.setAttribute('aria-label', `Layout preset for ${dk.name}`);
+        presetSel.append(
+          new Option('Layout…', ''),
+          new Option('Primary + stacked right', 'primary_right'),
+          new Option('Side by side', 'side_by_side'),
+          new Option('2×2 grid', 'grid'),
+          new Option('Single tab group', 'tabs'),
+        );
+        presetSel.onchange = () => {
+          if (!presetSel.value) return;
+          dk.arrangement = buildDockArrangement(
+            dk.panels.map(p => p.panelId),
+            presetSel.value as DockLayoutPreset,
+          );
+          presetSel.value = '';
+          editorStatus = `Applied layout template to "${dk.name}".`;
+          renderEditor();
+        };
+
+        const dRemove = document.createElement('button');
+        dRemove.type = 'button';
+        dRemove.className = 'secondary';
+        dRemove.textContent = 'Remove dock';
+        dRemove.disabled = locked;
+        dRemove.onclick = () => {
+          const removedDock = d.docks.splice(dockIndex, 1)[0];
+          if (removedDock) {
+            for (const g of d.groups) {
+              g.entries = g.entries.filter(e => !(e.kind === 'dock' && e.dockId === removedDock.id));
+            }
+            d.groups = d.groups.filter(g => g.entries.length > 0);
+            if (d.groups.length === 0 && catalog!.pages[0]) {
+              d.groups.push({label: catalog!.pages[0].group, entries: [{kind: 'page', id: catalog!.pages[0].id}]});
+            }
+            d.unavailableEntries = d.unavailableEntries.filter(
+              u => !(u.kind === 'dock_panel' && u.id?.startsWith(`${removedDock.id}/`)),
+            );
+          }
+          d.landing = reconcileLanding(d.landing, d.groups);
+          renderEditor();
+        };
+        dTop.append(dNameInput, presetSel, dRemove);
+        dCard.append(dTop);
+
+        if (!usedDocks.has(dk.id)) {
+          const unpinnedNote = document.createElement('p');
+          unpinnedNote.className = 'field-help';
+          unpinnedNote.textContent = 'Not placed in a sidebar group yet. Pin it in a group above or remove it before saving.';
+          dCard.append(unpinnedNote);
+        }
+
+        const pList = document.createElement('div');
+        pList.className = 'perspective-dock-panels';
+        dk.panels.forEach((panel, panelIndex) => {
+          const row = document.createElement('div');
+          row.className = 'perspective-panel-row';
+
+          const spec = composableByKind.get(panel.kind);
+          const unavailReason = unavailableDockPanels.get(`${dk.id}/${panel.panelId}`);
+
+          const kindLabel = document.createElement('span');
+          kindLabel.className = 'perspective-panel-kind';
+          const baseKindLabel = spec?.label ?? composablePanelLabels[panel.kind] ?? friendly(panel.kind);
+          kindLabel.textContent = `${baseKindLabel}${unavailReason ? ' (unavailable)' : ''}`;
+
+          const titleInput = document.createElement('input');
+          titleInput.type = 'text';
+          titleInput.maxLength = maxPanelTitleLength;
+          titleInput.placeholder = 'Default tab title';
+          titleInput.value = panel.title ?? '';
+          titleInput.disabled = locked;
+          titleInput.setAttribute('aria-label', `${kindLabel.textContent} custom tab title`);
+          titleInput.oninput = () => {
+            panel.title = titleInput.value.trim() || null;
+          };
+
+          const controls = document.createElement('div');
+          controls.className = 'perspective-panel-controls';
+
+          if (spec?.supportsChannels) {
+            const chSel = document.createElement('select');
+            chSel.disabled = locked;
+            chSel.setAttribute('aria-label', `Selection channel for ${panel.title || kindLabel.textContent}`);
+            chSel.append(new Option('Not linked', ''));
+            for (const ch of channelIds) {
+              chSel.append(new Option(channelLabels[ch], ch));
+            }
+            chSel.value = panel.linkChannel ?? '';
+            chSel.onchange = () => {
+              panel.linkChannel = (chSel.value || null) as ChannelId | null;
+            };
+            controls.append(chSel);
+          } else {
+            const indep = document.createElement('span');
+            indep.className = 'field-help';
+            indep.textContent = 'Independent';
+            controls.append(indep);
+          }
+
+          // Per-kind closed config controls
+          if (panel.kind === 'blotter') {
+            const cfg = (panel.config ?? defaultPanelConfig('blotter')) as BlotterPanelConfig;
+            const bvSel = document.createElement('select');
+            bvSel.disabled = locked;
+            bvSel.setAttribute('aria-label', 'Saved Blotter view');
+            bvSel.append(new Option('All visible trades', ''));
+            for (const viewName of catalog!.blotterViews) {
+              bvSel.append(new Option(viewName, viewName));
+            }
+            if (cfg.blotterView && !catalog!.blotterViews.includes(cfg.blotterView)) {
+              bvSel.append(new Option(`${cfg.blotterView} (missing)`, cfg.blotterView));
+            }
+            bvSel.value = cfg.blotterView ?? '';
+            bvSel.onchange = () => {
+              panel.config = {...cfg, blotterView: bvSel.value || null};
+            };
+            controls.append(bvSel);
+          } else if (panel.kind === 'curves') {
+            const cfg = (panel.config ?? defaultPanelConfig('curves')) as CurvesPanelConfig;
+            const tabSel = document.createElement('select');
+            tabSel.disabled = locked;
+            tabSel.setAttribute('aria-label', 'Curves panel tab');
+            tabSel.append(new Option('Prices', 'prices'), new Option('Inputs & observations', 'inputs'));
+            tabSel.value = cfg.tab === 'inputs' ? 'inputs' : 'prices';
+            tabSel.onchange = () => {
+              panel.config = {...cfg, tab: tabSel.value === 'inputs' ? 'inputs' : 'prices'};
+            };
+            controls.append(tabSel);
+          } else if (panel.kind === 'iso_auctions') {
+            const cfg = (panel.config ?? defaultPanelConfig('iso_auctions')) as IsoAuctionsPanelConfig;
+            const viewSel = document.createElement('select');
+            viewSel.disabled = locked;
+            viewSel.setAttribute('aria-label', 'ISO panel view');
+            viewSel.append(new Option('LMP prices', 'lmp'), new Option('Auction clearing', 'clearing'));
+            viewSel.value = cfg.view === 'clearing' ? 'clearing' : 'lmp';
+            viewSel.onchange = () => {
+              panel.config = {...cfg, view: viewSel.value === 'clearing' ? 'clearing' : 'lmp'};
+            };
+            controls.append(viewSel);
+          } else if (panel.kind === 'risk_jobs') {
+            const cfg = (panel.config ?? defaultPanelConfig('risk_jobs')) as RiskJobsPanelConfig;
+            const viewSel = document.createElement('select');
+            viewSel.disabled = locked;
+            viewSel.setAttribute('aria-label', 'Risk runs view');
+            viewSel.append(new Option('Reports', 'reports'), new Option('Run history', 'run_history'));
+            viewSel.value = cfg.view === 'reports' ? 'reports' : 'run_history';
+            viewSel.onchange = () => {
+              panel.config = {view: viewSel.value === 'reports' ? 'reports' : 'run_history'};
+            };
+            controls.append(viewSel);
+          } else if (panel.kind === 'parties') {
+            const cfg = (panel.config ?? defaultPanelConfig('parties')) as PartiesPanelConfig;
+            const pKindSel = document.createElement('select');
+            pKindSel.disabled = locked;
+            pKindSel.setAttribute('aria-label', 'Party list kind');
+            pKindSel.append(new Option('Counterparties', 'counterparty'), new Option('Legal entities', 'legal_entity'));
+            pKindSel.value = cfg.kind === 'legal_entity' ? 'legal_entity' : 'counterparty';
+            pKindSel.onchange = () => {
+              panel.config = {kind: pKindSel.value === 'legal_entity' ? 'legal_entity' : 'counterparty'};
+            };
+            controls.append(pKindSel);
+          }
+
+          const rmPanel = document.createElement('button');
+          rmPanel.type = 'button';
+          rmPanel.className = 'secondary';
+          rmPanel.textContent = '×';
+          rmPanel.title = 'Remove panel';
+          rmPanel.disabled = locked || dk.panels.length <= 1;
+          rmPanel.onclick = () => {
+            if (dk.panels.length <= 1) return;
+            const [removed] = dk.panels.splice(panelIndex, 1);
+            dk.arrangement = buildDockArrangement(dk.panels.map(p => p.panelId));
+            if (removed) {
+              d.unavailableEntries = d.unavailableEntries.filter(
+                u => !(u.kind === 'dock_panel' && u.id === `${dk.id}/${removed.panelId}`),
+              );
+            }
+            renderEditor();
+          };
+
+          controls.append(rmPanel);
+          row.append(kindLabel, titleInput, controls);
+          pList.append(row);
+        });
+        dCard.append(pList);
+
+        if (dk.panels.length < maxPanelsPerDock && composablePanels.length > 0) {
+          const addPanelRow = document.createElement('div');
+          addPanelRow.className = 'perspective-add-row';
+          const addPanelSel = document.createElement('select');
+          addPanelSel.disabled = locked;
+          addPanelSel.setAttribute('aria-label', `Add panel to ${dk.name}`);
+          addPanelSel.append(new Option('Add panel…', ''));
+          for (const spec of composablePanels) {
+            addPanelSel.append(new Option(spec.label, spec.kind));
+          }
+          addPanelSel.onchange = () => {
+            const kind = addPanelSel.value as ComposablePanelKind | '';
+            if (!kind) return;
+            const spec = composableByKind.get(kind);
+            const taken = new Set(dk.panels.map(p => p.panelId));
+            let panelId = kind.replaceAll('_', '-');
+            for (let i = 2; i <= 99 && taken.has(panelId); i++) {
+              panelId = `${kind.replaceAll('_', '-')}-${i}`;
+            }
+            dk.panels.push({
+              panelId,
+              kind,
+              title: null,
+              linkChannel: spec?.supportsChannels ? 'a' : null,
+              config: defaultPanelConfig(kind),
+            });
+            dk.arrangement = buildDockArrangement(dk.panels.map(p => p.panelId));
+            renderEditor();
+          };
+          addPanelRow.append(addPanelSel);
+          dCard.append(addPanelRow);
+        }
+
+        docksWrap.append(dCard);
+      });
+    }
+    form.append(docksWrap);
 
     // Activate checkbox
     const activateLabel = document.createElement('label');
@@ -1142,6 +1671,43 @@ export function setupPerspectives(o: {
 
   manageBtn.onclick = () => openEditor();
 
+  async function saveDockArrangement(
+    perspectiveId: string,
+    dockId: string,
+    arrangement: Arrangement,
+    requestId?: string,
+  ): Promise<ActivePerspective | null> {
+    if (!catalog) return null;
+    const existing = catalog.perspectives.find(p => p.id === perspectiveId);
+    if (!existing) throw Error('That personal perspective is no longer loaded.');
+    const docks = structuredClone(existing.definition.docks ?? []);
+    const targetDock = docks.find(dk => dk.id === dockId);
+    if (!targetDock) throw Error('That composed dock is no longer in this perspective.');
+    targetDock.arrangement = structuredClone(arrangement);
+    const updatedDef: PerspectiveDefinition = {
+      ...structuredClone(existing.definition),
+      docks,
+    };
+    const opGen = generation;
+    catalogGeneration++;
+    await o.api('perspectives/save', {
+      requestId: requestId ?? crypto.randomUUID(),
+      id: existing.id,
+      expectedVersion: existing.version,
+      definition: updatedDef,
+      activate: false,
+    });
+    if (opGen !== generation) return null;
+    const updatedCatalog = await o.api<PerspectiveCatalog>('perspectives/catalog');
+    if (opGen !== generation) return null;
+    catalogGeneration++;
+    catalog = updatedCatalog;
+    current = activePerspective(catalog);
+    renderSwitcher();
+    renderMenus();
+    return current;
+  }
+
   async function refresh(applyLanding = false): Promise<boolean> {
     const opGen = generation;
     const readGen = ++catalogGeneration;
@@ -1207,6 +1773,8 @@ export function setupPerspectives(o: {
     refresh,
     reset,
     sync,
+    openEditor,
+    saveDockArrangement,
     unconfirmed: () => !!pending.command,
     active: () => current,
     isAll: isAllMode,

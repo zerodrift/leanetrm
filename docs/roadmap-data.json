@@ -175,8 +175,8 @@
       "stage": "capture",
       "status": "built",
       "title": "Blotter Workbench, Desk Perspectives & Page Assistant",
-      "built": "Filterable/pivotable Blotter with docked trade details, cross-month Side schedules, account-owned Desk Perspectives (Phase 1), panel-scoped Page Assistant (Phase 2A, D562), registered Dashboard widgets and docking (D569), workspace issue reporting (D568) and ticket-filling walkthroughs (OpenAI, Anthropic, Google, xAI, Meta).",
-      "gap": "Multi-pane composed docks and shared workspace templates (Phases 2B-3) plus sandboxed browser/Python assistant tools are in flight.",
+      "built": "Filterable/pivotable Blotter with docked trade details, cross-month Side schedules, account-owned Desk Perspectives (Phase 1 & Phase 2A panel-scoped Page Assistant D562 merged; Phase 2B composed multi-pane docks & typed selection channels D579 on PR branch), registered Dashboard widgets and docking (D569), workspace issue reporting (D568) and ticket-filling walkthroughs (OpenAI, Anthropic, Google, xAI, Meta).",
+      "gap": "Workspace-shared read-only perspective templates (Phase 3) plus sandboxed browser/Python assistant tools remain in flight.",
       "doc": "docs/assistant-workspace.md"
     },
     {
@@ -204,9 +204,9 @@
       "asset": "common",
       "stage": "capture",
       "status": "active",
-      "title": "Assistant Browser & Python Tools + Desk Perspectives Phases 2B-3",
-      "built": "Delegated read tools, presentation walkthroughs, Phase 1 Desk Perspectives, Phase 2A panel-scoped assistant prompts / composite page reports (D562), registered Dashboard widgets (D569) and workspace issue reporting (D568) are implemented.",
-      "gap": "Sandboxed browser/Python execution tools under human approval, composed multi-pane docks and workspace-shared templates.",
+      "title": "Assistant Browser & Python Tools + Desk Perspectives Phase 3",
+      "built": "Delegated read tools, presentation walkthroughs, Phase 1 Desk Perspectives, Phase 2A panel-scoped assistant prompts / composite page reports (D562), Phase 2B composed multi-pane docks with typed selection channels (D579, PR branch), registered Dashboard widgets (D569) and workspace issue reporting (D568) are implemented.",
+      "gap": "Sandboxed browser/Python execution tools under human approval and opt-in workspace-shared perspective templates (Phase 3).",
       "doc": "docs/assistant-tools-design.md"
     },
     {
