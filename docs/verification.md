@@ -14329,3 +14329,70 @@ Not run: full `tools/check_all.py`, GitHub Actions Feature video workflow under
 Node `v24.22.0`, Docker release qualification, hosted Linux CI and production
 deployment. F6 cost-phase qualification and F7–F11 back-office accounting and
 financial close remain subsequent work.
+
+## Reusable Server-Side Trade Query Builder — Phase 0 + Phase 1 (D580, 2026-12-09)
+
+Verified locally on PR branch `feat/trade-query-builder-phase1` (rebased onto
+`origin/master` `39943aa`, renumbered from D573 to D580 and migrations
+`0539`–`0543`, including `iso_virtual` as the 21st official product family) on
+Linux x86_64 (.NET 10, PostgreSQL 19, Python 3.12, pinned `uv` `ruff`/`ty`)
+after resolving all 17 findings from independent adversarial review:
+
+- **Managed builds (`dotnet build`):** `src/OpenEtrm.Api`, `src/OpenEtrm.Worker`,
+  and `tests/OpenEtrm.Api.Checks` built with `0 Warning(s), 0 Error(s)`.
+- **Managed unit checks (`tests/OpenEtrm.Api.Checks`):**
+  - `--trade-queries`: passed — D570 5-module / 21-product registry (including
+    `iso_virtual`), strict `trade_query_v1` schema and duplicate-key validation,
+    canonical `predicateDigest` ordering parity, multi-commodity
+    `any_in`/`all_in`, inclusive delivery-window matching (`overlaps`,
+    `contained_within`, `starts_between`, `ends_between`), FX multi-currency
+    matching, `ComputeResolvedSetDigest` order-independence and revision
+    sensitivity, `allowUnknownProducts` saved-catalog inspection, `O(1)`
+    explicit `TradeIdSet`, and Decision #6 cross-product omission vs. explicit
+    `403` product denial.
+- **Live disposable PostgreSQL 19 + OpenETRM API (`tools/check_trade_queries.py`):**
+  - All 543 contiguous migrations (`0001`–`0543`, including `0539`–`0543`) applied
+    cleanly on fresh PostgreSQL 19.
+  - **26/26 live checks passed:** authorized 21-product catalog, freshly booked
+    and amended futures (`TR-` references) proving bi-temporal head-first
+    resolution and D375 historical cutoff replay (current moves trade to Book B
+    rev 2 while retained cutoff and earlier effective frame preserve Book A rev 1),
+    omitted-vs-empty whole-book digest parity, pagination with stable
+    `resolvedSetSha256`, inclusive delivery-window normalization (January 2021
+    half-open `[2021-01-01, 2021-02-01)` projects `2021-01-01..2021-01-31` with
+    zero February false overlap), unmatched-filter zero-row honesty,
+    `explicit_trades` resolution and unavailable trade refusal (`422`), D294
+    unavailable book/counterparty/commodity/currency refusals, Decision #6
+    unauthorized gas-service omission + explicit `403` refusal + `ReadTradeParties`
+    directory/preview-UUID hiding, saved-query create/D238 replay/409 request and
+    case-insensitive name conflicts/cross-user forced RLS isolation/optimistic
+    `version` updates/delete replay/50-query cap (`422 trade_query_limit`)/oversize
+    `>24,000`-byte refusal (`422 trade_query_invalid`)/historical-mode write
+    refusal (`422 historical_read_only`), runtime-only `SECURITY DEFINER`
+    ownership (`openetrm_security_owner`, no `trading_ledger` references, no
+    `openetrm_risk_worker` `EXECUTE`), all 15 module scope/head SQL functions
+    (including `iso_virtual_position_scope`) lifted from `256` to `100,000`
+    trades (verified live with a 300-UUID array), and `403` refusal for `viewer`
+    without `ReadTrades`.
+- **Repository Python, D570 boundary & static hygiene checks:**
+  - `python3 tools/check_module_boundaries.py`: 0 violations.
+  - `python3 tools/check_standalone.py`: passed.
+  - `python3 tools/render_roadmap.py --check`: passed.
+  - `uv run --locked ruff format --check`, `ruff check`, and
+    `ty check --output-format concise` on `tools/check_trade_queries.py`: 0 diagnostics.
+
+Independent adversarial review identified 17 findings (7 High, 7 Medium, 3 Low)
+covering worker scope bypass, end-of-call permission TOCTOU, composition and
+running-amended `physical_gas` terms/clipping, `rec_forward` commodity resolution,
+`SECURITY DEFINER` reference/market visibility guards, historical-mode saved-query
+write refusal, half-open-to-inclusive delivery-window normalization, `futures_option`
+expiry logic, deterministic reference ordering, `>128`-book chunking, pre-lock
+`24,000`-byte UTF-8 and `jsonb::text` guards, end-of-read identity rechecks,
+`O(1)` `explicit_trades` matching, `allowUnknownProducts` saved-catalog inspection,
+hiding raw party UUIDs without `ReadTradeParties`, terminated PPA fallback, and
+doc/signature cleanup; all 17 were fixed and re-verified before commit.
+
+Not run: full `tools/check_all.py`, `tools/run_preview.py --check` end-to-end
+full sweep, Docker release qualification, GitHub Actions CI, and hosted
+deployment. Blotter/UI cutover (Phase 2), Risk/P&L/Margin cutover (Phase 3),
+and Settlements/API/Assistant integration (Phase 4) follow on stacked branches.

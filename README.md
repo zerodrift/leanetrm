@@ -146,6 +146,15 @@ linked guide defines the supported contract and limits.
   The supported futures, option, swap and PPA booking paths admit up to 100,000
   trades per workspace; the futures Blotter pivot admits up to 100,000 position
   rows (D534). Performance above 256 trades or positions remains unqualified.
+- **Reusable server-side trade query builder (D580, Phase 0–1 on PR branch
+  `feat/trade-query-builder-phase1`; Phases 2–4 on stacked branches/planned):**
+  closed `trade_query_v1` predicate contract, account-owned saved trade queries
+  under forced RLS (`0539`–`0543`), D570 per-module official-view candidate
+  resolution across all 21 booked product families (including `iso_virtual`) at
+  the active D375 knowledge cutoff, and lifted 100,000-trade SQL scope ceilings
+  across all 15 module scope functions. Blotter/UI, Risk/P&L/Margin, and
+  Settlements/API cutovers follow on stacked branches; see
+  [trade query builder](docs/trade-query.md).
 - **Agreements, credit and confirmations:** versioned legal entities and
   counterparties, executed agreements with retained PDF evidence, product-specific
   credit clearance, and matched/disputed confirmations against the exact trade

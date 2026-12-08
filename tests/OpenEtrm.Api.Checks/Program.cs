@@ -7,6 +7,7 @@ using var nativeInputs=NativeReadInputs.Open(args);
 if(args is ["--dashboard-layout"]){DashboardLayoutChecks.Run();return;}
 if(args is ["--crude-parcel-costs"]){CrudeParcelCostApiChecks.Run();return;}
 if(args is ["--perspectives"]){PerspectiveChecks.Run();return;}
+if(args is ["--trade-queries"]){TradeQueryChecks.Run();return;}
 if(args is ["--assistant-panels"]){AssistantPanelScopeChecks.Run();return;}
 if(args is ["--programmatic-api"]){ProgrammaticApiChecks.Run();return;}
 if(args is ["--p48b-slab-store"]){CurveGridSlabStoreChecks.Run();return;}

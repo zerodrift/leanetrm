@@ -33,6 +33,23 @@ migration ownership/direction guards via `docs/module-ownership.json`,
 [§12 Extension boundaries](#12-extension-boundaries) and
 [D570](decisions.md#d570--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards).
 
+D580 (**Phase 0 + Phase 1 implemented on PR branch `feat/trade-query-builder-phase1`;
+Phases 2–4 follow on stacked branches; review, merge and hosted qualification remain separate**)
+introduces the reusable server-side [Trade Query Builder](trade-query.md)
+(`trade_query_v1`): account-owned saved queries in `presentation.trade_queries`
+and D238 receipts in `presentation.trade_query_requests` under forced RLS
+(`0539_core_trade_queries.sql`), D570 per-module `SECURITY DEFINER` SQL candidate
+projections across all 21 official (`D542`) booked product families (`0539`–`0543`,
+including `iso_virtual`) resolving bi-temporal heads before attribute filtering at
+the active D375 knowledge cutoff, explicit `omittedProducts` / HTTP 403 product
+authorization, lifted 100,000-trade SQL scope ceilings across all 15 module scope
+functions, and the `POST /api/trading/query/{catalog,preview}` and
+`/api/trading/queries/{catalog,save,delete}` APIs. Blotter/UI cutover (Phase 2),
+Risk/P&L/Margin cutover with explicit `endpointQueryPolicy` and `risk.job_trades`
+(Phase 3), and Settlements/Assistant/Programmatic API integration (Phase 4) follow
+on stacked branches. See
+[D580](decisions.md#d580--reusable-server-side-trade-query-builder-d570-modular-resolution-and-saved-query-store).
+
 D524 and D525 (merged on master in PR #469) add worker-specific lifecycle
 polling and an authorized [end-of-day status view](end-of-day.md). Calendar-aware
 close status and visible enrolled processing remain separate from financial sign-off.

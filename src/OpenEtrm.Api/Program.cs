@@ -398,7 +398,14 @@ const string malformed="The request is incomplete or malformed.";
     PostgresException p when p.SqlState is "23502" or "23514" or "22P02" or "22007" or "22008" or "22003" && apiPath.StartsWithSegments("/api/jobs") => (422,"job_input","The job contract has missing, malformed or unsupported fields."),
     PostgresException p when p.MessageText is "job_input" or "job_transition" or "job_limit" => (422,p.MessageText,"Supply a supported job contract or an available action within its limits."),
     AntiforgeryValidationException => (400,"request_token","Reload the preview to obtain a valid request token."),
-    MarketDataException m when m.Code is "shortcut_conflict" or "tou_conflict" or "table_view_conflict" or "dashboard_layout_conflict" or "dashboard_request_conflict" or "perspective_conflict" or "perspective_name_conflict" or "perspective_request_conflict" or "risk_definition_conflict" or "risk_definition_request_conflict" or "futures_revision_conflict" or "swap_revision_conflict" or "custom_curve_conflict" or "contract_date_conflict" => (409,m.Code,m.Message),
+    MarketDataException m when m.Code=="trade_query_product_denied" => (403,m.Code,m.Message),
+    MarketDataException m when m.Code is "shortcut_conflict" or "tou_conflict" or "table_view_conflict" or "dashboard_layout_conflict" or "dashboard_request_conflict" or "perspective_conflict" or "perspective_name_conflict" or "perspective_request_conflict" or "trade_query_conflict" or "trade_query_name_conflict" or "trade_query_request_conflict" or "risk_definition_conflict" or "risk_definition_request_conflict" or "futures_revision_conflict" or "swap_revision_conflict" or "custom_curve_conflict" or "contract_date_conflict" => (409,m.Code,m.Message),
+    PostgresException p when p.SqlState=="42501" && p.MessageText=="trade_query_denied" => (403,"access_denied","Your roles do not permit this trade query."),
+    PostgresException p when p.SqlState=="P0001" && p.MessageText=="trade_query_scope" => (422,"trade_query_invalid","The trade query scope exceeds supported limits."),
+    PostgresException p when apiPath.StartsWithSegments("/api/trading/queries") && p.SqlState is "22P02" or "22P05" or "23514" => (422,"trade_query_invalid","Supply a valid saved trade query definition."),
+    PostgresException p when apiPath.StartsWithSegments("/api/trading/queries") && p.SqlState=="23505" && p.ConstraintName=="trade_queries_unique_name" => (409,"trade_query_name_conflict","Another saved trade query already uses this name. Choose a distinct name."),
+    PostgresException p when apiPath.StartsWithSegments("/api/trading/queries") && p.SqlState=="23505" && p.ConstraintName=="trade_query_requests_pkey" => (409,"trade_query_request_conflict","This request id already carried a different trade query change. Reload before trying again."),
+    PostgresException p when apiPath.StartsWithSegments("/api/trading/queries") && p.SqlState=="23505" => (409,"trade_query_conflict","This saved trade query changed. Reload saved queries before saving or deleting it."),
     PostgresException p when apiPath.StartsWithSegments("/api/perspectives") && p.SqlState is "22P02" or "22P05" or "23514" => (422,"perspective_invalid","Supply a valid perspective definition. Dates, market closes, authority, and figures cannot be saved in a perspective."),
     PostgresException p when apiPath.StartsWithSegments("/api/perspectives") && p.SqlState=="23505" && p.ConstraintName=="perspectives_unique_name" => (409,"perspective_name_conflict","Another personal perspective already uses this name. Choose a distinct name."),
     PostgresException p when apiPath.StartsWithSegments("/api/perspectives") && p.SqlState=="23505" && p.ConstraintName=="perspective_requests_pkey" => (409,"perspective_request_conflict","This request id already carried a different perspective change. Reload before trying again."),
@@ -2166,6 +2173,22 @@ api.MapPost("/perspectives/delete",(HttpContext c,DeletePerspectiveRequest body)
     database.WithIdentity(Profile(session),null,async(connection,ct)=>Results.Ok(await Perspectives.Delete(connection,body,ct)),c.RequestAborted)));
 api.MapPost("/perspectives/select",(HttpContext c,SelectPerspectiveRequest body)=>Locked(c,session=>
     database.WithIdentity(Profile(session),null,async(connection,ct)=>Results.Ok(await Perspectives.Select(connection,body,ct)),c.RequestAborted)));
+TradeQueryRegistry.Default.Register(
+    CoreTradeQueryContributor.Instance,
+    PowerTradeQueryContributor.Instance,
+    GasTradeQueryContributor.Instance,
+    CrudeTradeQueryContributor.Instance,
+    LngTradeQueryContributor.Instance);
+api.MapGet("/trading/queries/catalog",(Func<HttpContext,Task<IResult>>)(c=>Locked(c,session=>
+    database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>Results.Ok(await TradeQueryStore.SavedCatalog(connection,TradeQueryRegistry.Default,ct)),c.RequestAborted))));
+api.MapPost("/trading/queries/save",(HttpContext c,SaveTradeQueryRequest body)=>Locked(c,session=>{
+    if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data to save or delete saved trade queries.");
+    return database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>Results.Ok(await TradeQueryStore.Save(connection,body,TradeQueryRegistry.Default,ct)),c.RequestAborted);
+}));
+api.MapPost("/trading/queries/delete",(HttpContext c,DeleteTradeQueryRequest body)=>Locked(c,session=>{
+    if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data to save or delete saved trade queries.");
+    return database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>Results.Ok(await TradeQueryStore.Delete(connection,body,ct)),c.RequestAborted);
+}));
 var futuresStore=new FuturesStore(database);
 var lngStore=new PhysicalLngStore(database);
 // Trading pages name their knowledge: current knowledge, captured now at the working frame's date;
@@ -4143,6 +4166,14 @@ api.MapPost("/trading/freshness",(HttpContext c,FuturesReadRequest body)=>ServeR
 api.MapPost("/trading/directory",(HttpContext c,FuturesReadRequest body)=>ServeRead(c,"trading.directory.v1",body));
 api.MapPost("/trading/positions",(HttpContext c,TradingPositionsRequest body)=>ServeRead(c,"trading.positions.v1",
     Selected(body,body.Context,"position_facts","Supply the selected context.")));
+api.MapPost("/trading/query/catalog",(HttpContext c,TradeQueryCatalogRequest body)=>TradingRead(c,
+    Selected(body,body.Context,"trade_query_invalid","Supply the selected context.").Context,
+    (connection,view,ct)=>tradeReads.ReadBound(connection,view,async()=>{using var _=BookScope.Share(connection);return await TradeQueryStore.Catalog(connection,database.Manifest.CatalogId,view,TradeQueryRegistry.Default,ct);},ct),
+    expectedConvention:TradingBlotter.Convention));
+api.MapPost("/trading/query/preview",(HttpContext c,TradeQueryPreviewRequest body)=>TradingRead(c,
+    Selected(body,body.Context,"trade_query_invalid","Supply the selected context.").Context,
+    (connection,view,ct)=>tradeReads.ReadBound(connection,view,async()=>{using var _=BookScope.Share(connection);return await TradeQueryStore.Preview(connection,database.Manifest.CatalogId,view,body,TradeQueryRegistry.Default,ct);},ct),
+    expectedConvention:TradingBlotter.Convention));
 // The progressive form keeps its own gate release and recheck; the ordinary form is the registered read.
 api.MapPost("/trading/workspace",(HttpContext c,TradingWorkspaceRequest body)=>
 {

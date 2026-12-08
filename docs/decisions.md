@@ -15471,3 +15471,73 @@ Rejected:
 - Hardcoding 24-hour operating days in TypeScript or omitting fixed-EST MISO
   handling; all operating-day slot compilation comes from the managed backend
   `IsoMarketContract.CompileDayAheadIntervals`.
+
+## D580 — Reusable server-side Trade Query Builder, D570 modular resolution and saved query store
+
+Status: Phase 0 and Phase 1 implemented on PR branch
+`feat/trade-query-builder-phase1` (2026-12-08, rebased 2026-12-09 onto `master`
+`39943aa` and renumbered from D573 to D580); Phases 2–4 (Blotter/UI cutover,
+Risk/P&L/Margin cutover, Settlements/Assistant/Programmatic API) remain on
+stacked branches or planned; review, merge, and deployment qualification remain
+separate. See [trade-query.md](trade-query.md).
+
+### Why
+
+Blotter valuation (`TradingBlotter`) previously hydrated and valued every trade
+across all selected books before applying browser-only substring filters, leaving
+backend totals, pivots, charts, and Blotter Risk out of sync with the visible
+grid. Risk and P&L workspaces required picking up to 256 individual trade UUIDs
+from an unsearchable `<select multiple>` (`RiskTradeScope.MaxSelected = 256` and
+15 hardcoded `256`-trade SQL scope caps) and could not express reusable
+attribute-based scopes (counterparty, legal entity, trader, commodity, currency,
+instrument type, trade date, delivery overlap, maturity window, lifecycle status).
+
+### The decision
+
+- **Account-owned saved queries (`presentation.trade_queries`, Owner Decision #1).**
+  Saved trade queries live in `presentation.trade_queries` and D238 immutable
+  receipts in `presentation.trade_query_requests` (`0539_core_trade_queries.sql`,
+  `-- module: core`), protected by forced RLS via `security.trade_query_identity()`
+  (active interactive human workspace member with `ReadTrades`, max 50 queries per
+  account/workspace, ≤ 24,000 bytes JSONB, optimistic `version`). Saved queries
+  never store dates, market closes, knowledge cutoffs, figures, or authority (D79).
+  Retained risk jobs snapshot canonical predicates (`predicateDigest`) and their
+  resolved trade-revision sets (`risk.job_trades` in Phase 3) so editing or
+  deleting a saved query never breaks or rewrites retained results.
+- **Closed `trade_query_v1` predicate contract (Owner Decisions #2, #4, #5).**
+  Conjunction across filter fields (`AND` across fields, `OR` within each
+  multi-select list); two explicit modes (`"query"` dynamic predicate and
+  `"explicit_trades"` frozen trade list); multi-commodity filtering via explicit
+  `commodities: { op: "any_in" | "all_in", codes }` resolved by logical
+  `commodity_code` across visible reference catalog revisions at the active D375
+  knowledge cutoff. Unknown fields and duplicate JSON keys are refused.
+- **D570 Core + Product Module resolution over official trade views (D542).**
+  To preserve D570 Stage 0 boundary guards, Core (`0539_core_trade_queries.sql`)
+  owns only `core` trade candidates (`future`, `financial_swap`, `heat_rate`,
+  `futures_option`, `fx_forward`, `fx_swap`) and `TradeQueryRegistry`. Each
+  product module (`power` `0540` including `iso_virtual`, `gas` `0541`, `crude`
+  `0542`, `lng` `0543`) owns its own `SECURITY DEFINER` SQL candidate function
+  reading strictly through official `trading.*` views (`WHERE official`),
+  resolving bi-temporal heads before attribute filtering, and registers its own
+  `ITradeQueryContributor` at host composition time. All 15 hardcoded `256`-trade
+  caps across the module `security.*_position_scope` and
+  `security.risk_*_trade_heads` functions (including `iso_virtual_position_scope`)
+  are lifted to `100,000` (matching D534) inside their respective owning module
+  migrations with exact hash/owner/ACL guards.
+- **Authorization honesty & zero silent widening (D294, Owner Decision #6).**
+  Unavailable book, portfolio, party, trader, commodity, or trade selectors refuse
+  explicitly (`trade_query_unavailable_selector` / `trade_query_unavailable_trade`)
+  without leaking unauthorized names or widening scope. In cross-product queries
+  where the caller lacks `ReadGasOwnedHoldings` or `ReadGasOperations`,
+  unauthorized gas service families (`physical_gas_park_loan`,
+  `physical_gas_park_custody`) are omitted with an explicit structured
+  `omittedProducts` coverage notice; explicitly naming an unauthorized product
+  in `instrumentTypes` refuses with HTTP 403 (`trade_query_product_denied`).
+- **Explicit P&L two-endpoint policy and single D541 cutover (Owner Decisions #3, #7, #8).**
+  Phase 1 ships account-owned saved queries and core query preview/catalog APIs
+  (workspace-shared read-only queries deferred to Phase 4). Phase 2 performs a
+  single D541 cutover on Blotter (`BlotterView` v6 → v7) and shared UI picker;
+  Phase 3 performs a single D541 cutover on Risk/P&L/Margin requiring an explicit
+  `endpointQueryPolicy` (`"union_with_reclassified"` or `"closing_membership"`) on
+  dynamic P&L queries, retaining read-only replay of pre-cutover `risk.jobs` and
+  verifying the upgrade on a populated disposable database.

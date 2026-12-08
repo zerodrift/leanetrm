@@ -71,6 +71,7 @@
         "src/OpenEtrm.Api/LngCertifiedBooking.cs",
         "src/OpenEtrm.Api/LngPortfolio.cs",
         "src/OpenEtrm.Api/LngPositions.cs",
+        "src/OpenEtrm.Api/LngTradeQueryContributor.cs",
         "src/OpenEtrm.Api/PhysicalLngStore.cs",
         "src/OpenEtrm.MarketData/Trading/LngScheduleContext.cs"
       ],
@@ -92,7 +93,8 @@
         "0330_lng_calendar_payment_terms.sql",
         "0433_lng_certified_cash_contract.sql",
         "0434_lng_certificates_and_cash_facts.sql",
-        "0435_lng_certified_cash_admission.sql"
+        "0435_lng_certified_cash_admission.sql",
+        "0543_lng_trade_query.sql"
       ],
       "sqlObjectOverrides": {},
       "checkScripts": [
@@ -163,6 +165,7 @@
         "src/OpenEtrm.Api/CrudePortfolio.cs",
         "src/OpenEtrm.Api/CrudePositions.cs",
         "src/OpenEtrm.Api/CrudeSetupEditor.cs",
+        "src/OpenEtrm.Api/CrudeTradeQueryContributor.cs",
         "src/OpenEtrm.Api/PhysicalCrudeStore.cs",
         "src/OpenEtrm.MarketData/Physical/CrudeOwnedReceiptDeliveryBehavior.cs",
         "src/OpenEtrm.MarketData/Physical/CrudeParcelDeliveryBehavior.cs",
@@ -207,7 +210,8 @@
         "0485_crude_parcels_and_measurement.sql",
         "0492_crude_parcel_cost_scopes.sql",
         "0522_crude_parcel_cost_sources.sql",
-        "0532_crude_parcel_freight_corrections.sql"
+        "0532_crude_parcel_freight_corrections.sql",
+        "0542_crude_trade_query.sql"
       ],
       "sqlObjectOverrides": {},
       "checkScripts": [
@@ -348,6 +352,7 @@
         "src/OpenEtrm.Api/PowerLocationGraphs.cs",
         "src/OpenEtrm.Api/PowerPreview.cs",
         "src/OpenEtrm.Api/PowerPriceClient.cs",
+        "src/OpenEtrm.Api/PowerTradeQueryContributor.cs",
         "src/OpenEtrm.Api/PpaBlotter.cs",
         "src/OpenEtrm.Api/PpaBlotterAdmission.cs",
         "src/OpenEtrm.Api/PpaBreakEvenStore.cs",
@@ -494,7 +499,8 @@
         "0505_iso_topology_and_lmp_components.sql",
         "0527_iso_ftr_obligations.sql",
         "0533_iso_ftr_options_arrs_bids_credit.sql",
-        "0538_iso_virtuals_and_utc.sql"
+        "0538_iso_virtuals_and_utc.sql",
+        "0540_power_trade_query.sql"
       ],
       "sqlObjectOverrides": {
         "power_data.prices": "power",
@@ -754,6 +760,7 @@
         "src/OpenEtrm.Api/GasTicket.cs",
         "src/OpenEtrm.Api/GasTicketStartingValues.cs",
         "src/OpenEtrm.Api/GasTicketStore.cs",
+        "src/OpenEtrm.Api/GasTradeQueryContributor.cs",
         "src/OpenEtrm.Api/GasTransportCapacityAssessments.cs",
         "src/OpenEtrm.Api/GasTransportCapacityCommands.cs",
         "src/OpenEtrm.Api/GasTransportCapacityMetadata.cs",
@@ -929,7 +936,8 @@
         "0454_gas_swing_split.sql",
         "0459_gas_swing_shared.sql",
         "0460_gas_storage_range_search_source.sql",
-        "0464_gas_swing_split_source_days.sql"
+        "0464_gas_swing_split_source_days.sql",
+        "0541_gas_trade_query.sql"
       ],
       "sqlObjectOverrides": {
         "trading.gas_futures_delivery_terms": "gas",
