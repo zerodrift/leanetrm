@@ -53,16 +53,19 @@ const earlierVersion='Saved blotter view is from an earlier version.';
 // What earlier releases stored: version 4 had no sidebar choice, version 3 no row grouping, version 2 no plot style, version 1 no grid,
 // column split or chart.
 const stored=(()=>{
- const {panes,...v5}={...newBlotterView(),version:5};
+ const {tradeQuery,...base}=newBlotterView();
+ const v6={...base,version:6,bookIds:[],portfolioIds:[]};
+ const {panes,...v5}={...v6,version:5};
  const {sidebar,...v4}={...v5,version:4};
  const {rowGroup,...v3}={...v4,version:3};
  const v2={...v3,version:2,chart:{visible:false,measure:'quantity'}};
  const {splitBy,grid,chart,...v1}={...v2,version:1};
- return [v1,v2,v3,v4,v5];
+ return [v1,v2,v3,v4,v5,v6];
 })();
 test('a new view groups its trade rows by book and is not listed in the sidebar',()=>{
  const view=newBlotterView();
- assert.equal(view.version,6);assert.equal(view.rowGroup,'book');assert.equal(view.sidebar,false);
+ assert.equal(view.version,7);assert.equal(view.rowGroup,'book');assert.equal(view.sidebar,false);
+ assert.deepEqual(view.tradeQuery,{version:1,mode:'query',scope:{portfolioIds:[],bookIds:[]}});
 });
 const group=(tab,tabs=[tab])=>({kind:'group',tabs,active:tab});
 const split=(ratio,a,b,direction='column')=>({kind:'split',direction,ratio,children:[a,b]});
@@ -116,8 +119,12 @@ test('views saved in an earlier format are unavailable and never migrated',()=>{
  for(const old of stored)assert.throws(()=>parseBlotterViews(JSON.stringify([old])),{message:earlierVersion});
  // Whatever else the layout holds, the version it claims decides.
  assert.throws(()=>parseBlotterViews(JSON.stringify([{...newBlotterView(),version:4}])),{message:earlierVersion});
+ assert.throws(()=>parseBlotterViews(JSON.stringify([{...newBlotterView(),version:6}])),{message:earlierVersion});
  // A version this release does not know is invalid, not an earlier one.
- for(const version of [0,7,'6',null])assert.throws(()=>parseBlotterViews(JSON.stringify([{...newBlotterView(),version}])),{message:'Invalid saved blotter view.'});
+ for(const version of [0,8,'7',null])assert.throws(()=>parseBlotterViews(JSON.stringify([{...newBlotterView(),version}])),{message:'Invalid saved blotter view.'});
+ // v7 rejects legacy bookIds/portfolioIds and malformed tradeQuery.
+ assert.throws(()=>parseBlotterViews(JSON.stringify([{...newBlotterView(),bookIds:[]}])),{message:'Invalid saved blotter view.'});
+ assert.throws(()=>parseBlotterViews(JSON.stringify([{...newBlotterView(),tradeQuery:{version:2,mode:'query'}}])),{message:'Invalid saved trade query.'});
 });
 test('the saved views a person sees are the current ones, with the earlier ones named as unavailable',()=>{
  const current={...newBlotterView(),name:'Current review'};
@@ -125,7 +132,7 @@ test('the saved views a person sees are the current ones, with the earlier ones 
  assert.deepEqual(readSavedViews([earlier[0],current,...earlier.slice(1)]),{views:[current],earlier:earlier.map(v=>v.name)});
  // Any other layout this release cannot read still fails the whole read.
  assert.throws(()=>readSavedViews([current,{...newBlotterView(),name:'Broken',rowGroup:'portfolio'}]),{message:'Invalid saved view choices.'});
- assert.throws(()=>readSavedViews([{...newBlotterView(),version:7}]),{message:'Invalid saved blotter view.'});
+ assert.throws(()=>readSavedViews([{...newBlotterView(),version:8}]),{message:'Invalid saved blotter view.'});
 });
 test('a pivot by instrument type lists each of its columns once and saves as a view',()=>{
  assert.deepEqual(pivotColumns(['instrumentType','book'],['tradeCount']),['instrumentType','book','tradeCount','unit','currency']);

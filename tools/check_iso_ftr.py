@@ -70,14 +70,7 @@ ISO_FTR_CURVES = (
     ("pjm_ac_spread", "PJM Node A to Node C spread", "3.50"),
 )
 
-TRADES_VIEW = {
-    "mode": "trades",
-    "bookIds": [],
-    "portfolioIds": [],
-    "groupBy": [],
-    "measures": [],
-    "pivotConvention": None,
-}
+TRADES_VIEW = {"mode": "trades", "query": {"version": 1, "mode": "query", "scope": {"portfolioIds": [], "bookIds": []}}, "groupBy": [], "measures": [], "pivotConvention": None}
 
 
 def _expect_sql_error(query: Callable[[str], str], sql: str, fragment: str) -> None:
@@ -884,13 +877,7 @@ def run_checks(
     }
     pos_dir = trader.call(
         "trading/positions",
-        {
-            "context": ws_ctx,
-            "bookIds": [book1_id, book2_id],
-            "portfolioIds": [],
-            "offset": 0,
-            "limit": 64,
-        },
+        {"context": ws_ctx, "query": {"version": 1, "mode": "query", "scope": {"portfolioIds": [], "bookIds": [book1_id, book2_id]}}, "offset": 0, "limit": 64},
     )
     dir_ftr = {
         p["tradeId"]: p

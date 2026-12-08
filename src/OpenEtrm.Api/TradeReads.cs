@@ -85,9 +85,9 @@ public sealed partial class TradeReads
         },ct);
     public Task<object> PhysicalPositions(NpgsqlConnection connection,TradingView view,ImmutableArray<Guid> books,ImmutableArray<Guid> portfolios,string? desk,int offset,int limit,CancellationToken ct)=>ReadBound(connection,view,
         async()=>await new TradePositionFacts(database).Physical(connection,books,portfolios,desk,offset,limit,ct),ct);
-    public Task<object> Positions(NpgsqlConnection connection,TradingView view,ImmutableArray<Guid> bookIds,ImmutableArray<Guid> portfolioIds,
+    public Task<object> Positions(NpgsqlConnection connection,TradingView view,JsonElement query,
         int offset,int limit,CancellationToken ct)=>ReadBound(connection,view,
-            async()=>await new TradePositionFacts(database).Read(connection,view,bookIds,portfolioIds,offset,limit,ct),ct);
+            async()=>await new TradePositionFacts(database).Read(connection,view,query,offset,limit,ct),ct);
     // A saved risk run definition's latest completed run under the view.
     public Task<object> LatestRiskRun(NpgsqlConnection connection,TradingView view,Guid definitionId,Guid? runId,CancellationToken ct)=>
         ReadBound(connection,view,()=>RiskRunDefinitions.Latest(connection,database.Manifest.CatalogId,definitionId,view,runId,ct),ct);

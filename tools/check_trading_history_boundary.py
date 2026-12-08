@@ -102,9 +102,10 @@ def run_http_checks(query, manifest, url, owned_root, client=None):
     old = directory['context']; book = directory['books'][0]['id']
     ppa_cutoff = datetime.fromisoformat(old['knownAt']).astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
     retained = {**current, 'knowledgeMode': 'retained', 'contextId': old['contextId']}
-    facts = {'context': retained, 'bookIds': [], 'portfolioIds': [], 'offset': 0, 'limit': 64}
+    from preview_client import whole_scope_query
+    facts = {'context': retained, 'query': whole_scope_query(), 'offset': 0, 'limit': 64}
     before = c.call('trading/positions', facts)
-    view = {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [], 'measures': [], 'pivotConvention': None}
+    view = {'mode': 'trades', 'query': whole_scope_query(), 'groupBy': [], 'measures': [], 'pivotConvention': None}
     boundary = c.call('trading/directory', current)['context']
     assert boundary['knownAt'] > old['knownAt']
     operation = str(uuid4())

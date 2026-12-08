@@ -41,9 +41,9 @@ def run_swap_book_checks(client, seeded):
     client.call('profile', {'profile': 'trader'})
     frame = initial_frame(client.call('workspace'), '2020-12-18')
     context = {'snapshotId': frame['id'], 'convention': 'trading_workspace_v1', 'knowledgeMode': 'current'}
-    view = {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [], 'measures': [], 'pivotConvention': None}
+    view = {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}
     def trades(book):
-        return {r['tradeId'] for r in client.call('trading/blotter', {'context': context, 'view': {**view, 'bookIds': [book]}})['holdings']}
+        return {r['tradeId'] for r in client.call('trading/blotter', {'context': context, 'view': {**view, 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [book]}}}})['holdings']}
     swaps = {r['tradeId'] for r in seeded}
     assert len(swaps) == 16 and swaps <= trades(BOOKS[1]) and not swaps & trades(BOOKS[0]), 'seeded swaps belong to Book B only'
     print('PASS seeded preview: the sixteen swap examples share Book B, leaving seeded Book A futures-only', flush=True)

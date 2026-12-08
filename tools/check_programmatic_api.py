@@ -946,12 +946,11 @@ def run_preview_qualification(
             {
                 "context": {"mode": "current"},
                 "closeId": close_id,
-                "bookIds": None,
-                "portfolioIds": [],
+                "query": None,
                 "offset": 0,
                 "limit": 10,
             },
-            expected=400,
+            expected=422,
         )
         svc_api.call(
             "/api/v1/trading/blotter",
@@ -1066,6 +1065,11 @@ def run_preview_qualification(
         )
 
         # 9. Scope enforcement: ReadMarketData-only token refused trading and risk endpoints.
+        book_query: dict[str, Any] = {
+            "version": 1,
+            "mode": "query",
+            "scope": {"portfolioIds": [], "bookIds": [book_id]},
+        }
         for path, payload in (
             ("/api/v1/trading/directory", {"context": pinned_ctx, "closeId": close_id}),
             (
@@ -1073,8 +1077,7 @@ def run_preview_qualification(
                 {
                     "context": pinned_ctx,
                     "closeId": close_id,
-                    "bookIds": [book_id],
-                    "portfolioIds": [],
+                    "query": book_query,
                     "offset": 0,
                     "limit": 10,
                 },
@@ -1121,8 +1124,7 @@ def run_preview_qualification(
             {
                 "context": c1,
                 "closeId": close_id,
-                "bookIds": [book_id],
-                "portfolioIds": [],
+                "query": book_query,
                 "offset": 0,
                 "limit": 1,
             },
@@ -1151,8 +1153,7 @@ def run_preview_qualification(
             {
                 "context": c1,
                 "closeId": close_id,
-                "bookIds": [book_id],
-                "portfolioIds": [],
+                "query": book_query,
                 "offset": 1,
                 "limit": 1,
             },
@@ -1176,8 +1177,7 @@ def run_preview_qualification(
                 {
                     "context": ctx,
                     "closeId": close_id,
-                    "bookIds": [book_id],
-                    "portfolioIds": [],
+                    "query": book_query,
                     "offset": 0,
                     "limit": 10,
                 },
@@ -1198,8 +1198,7 @@ def run_preview_qualification(
                 "closeId": close_id,
                 "view": {
                     "mode": "trades",
-                    "bookIds": [book_id],
-                    "portfolioIds": [],
+                    "query": book_query,
                     "groupBy": [],
                     "measures": [],
                     "pivotConvention": None,
@@ -1207,6 +1206,26 @@ def run_preview_qualification(
             },
         )
         assert len(blotter["holdings"]) == 3
+
+        filtered_blotter, _ = svc_api.call(
+            "/api/v1/trading/blotter",
+            {
+                "context": c2,
+                "closeId": close_id,
+                "view": {
+                    "mode": "trades",
+                    "query": {
+                        **book_query,
+                        "filters": {"instrumentTypes": ["financial_swap"]},
+                    },
+                    "groupBy": [],
+                    "measures": [],
+                    "pivotConvention": None,
+                },
+            },
+        )
+        assert len(filtered_blotter["holdings"]) == 1
+        assert filtered_blotter["holdings"][0]["instrumentType"] == "financial_swap"
 
         fut_read, _ = svc_api.call(
             "/api/v1/trading/futures/read",
@@ -1400,8 +1419,7 @@ def run_preview_qualification(
             {
                 "context": c1,
                 "closeId": close_id,
-                "bookIds": [book_id],
-                "portfolioIds": [],
+                "query": book_query,
                 "offset": 0,
                 "limit": 10,
             },

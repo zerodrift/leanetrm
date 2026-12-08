@@ -133,7 +133,7 @@ def run_batch_checks(url, manifest, query, owned_root):
     is. The batch carries content exactly up to one full page, and that content equals the typed part reads of every
     retained schedule. The check books a long PPA in its own book, so it runs after every other check of its preview."""
     from uuid import uuid4
-    from preview_client import PreviewClient
+    from preview_client import PreviewClient, whole_scope_query
     from ppa_demo_terms import profile_terms
     from preview_fixture import trade_booking
     from seed_preview_positions import BOOKS
@@ -151,11 +151,11 @@ def run_batch_checks(url, manifest, query, owned_root):
     client.call('ppa/book', dict(operationId=str(uuid4()), snapshotId=frame['id'], tradeId=None, expectedRevision=None, bookId=large,
                 boundaryAt=None, coverageFrom='2031-11-01T04:00:00Z', coverageTo='2031-11-04T05:00:00Z', quantity='7',
                 reason='Synthetic large retained schedule', memo='', booking=trade_booking(), terms=terms), timeout=60)
-    view = dict(mode='trades', bookIds=[BOOKS[1], large], portfolioIds=[], groupBy=[], measures=[], pivotConvention=None, priceNumericalPolicy=None)
+    view = dict(mode='trades', query=whole_scope_query([BOOKS[1], large]), groupBy=[], measures=[], pivotConvention=None, priceNumericalPolicy=None)
     first = client.call('trading/workspace', dict(context=context, view=view, bookingCatalog='directory', summaries=[]))
     client.select_inputs(first['catalog']['context'])
     pinned = {**context, 'knowledgeMode': 'retained', 'contextId': first['catalog']['context']['contextId']}
-    summary = dict(mode='pivot', bookIds=view['bookIds'], portfolioIds=[], groupBy=['instrumentType'], measures=['presentValue', 'executionPnl', 'tradeCount'],
+    summary = dict(mode='pivot', query=view['query'], groupBy=['instrumentType'], measures=['presentValue', 'executionPnl', 'tradeCount'],
                    pivotConvention='trading_blotter_money_totals_v1', priceNumericalPolicy=None)
     body = dict(context=pinned, view=view, bookingCatalog='directory', summaries=[summary])
     ppa = [row for row in first['blotter']['holdings'] if row['instrumentType'] == 'ppa']

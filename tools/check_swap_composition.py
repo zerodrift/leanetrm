@@ -86,7 +86,7 @@ def run_checks(url, query=None, manifest=None):
     c.call('swaps/amend',unchanged,expected=422)
     c.call('swaps/amend',{**par_book,'operationId':str(uuid4()),'tradeId':booked['tradeId'],'expectedRevision':2,'effectiveAt':catalog['asOf'],'reason':'Synthetic rejected subtype conversion','floating':{**right,'spread':'0'}},expected=422)
     print('PASS swap composition: reviewed par quote books concrete terms and zero-spread amendments preserve legacy admission',flush=True)
-    view={'mode':'trades','bookIds':[],'portfolioIds':[],'groupBy':[],'measures':[],'pivotConvention':None}
+    view={'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}
     shared={**context,'convention':'trading_workspace_v1'}
     rows=c.call('trading/blotter',{'context':shared,'view':view})['holdings']
     measures=[field+suffix for field in ('executionPrice','mark','fixedPrice') for suffix in ('Min','Max','Mean')]
@@ -164,7 +164,7 @@ def check_custom_sides(c, context, query, manifest):
     body={**context,**{k:v for k,v in draft.items() if k not in ('context','quantity')},**trade_booking(),'operationId':str(uuid4()),'bookId':catalog['books'][0]['id'],'quantity':'100'}
     booked=c.call('swaps/book',body)
     assert c.call('swaps/book',body)==booked
-    view={'mode':'trades','bookIds':[],'portfolioIds':[],'groupBy':[],'measures':[],'pivotConvention':None}
+    view={'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}
     shared={**context,'convention':'trading_workspace_v1'}
     holding=next(h for h in c.call('trading/blotter',{'context':shared,'view':view})['holdings'] if h['tradeId']==booked['tradeId'])
     assert holding['fixedPrice'] is None and Fraction(holding['mark'])==combined_price+Fraction('0.2') and Fraction(holding['presentValue'])==expected

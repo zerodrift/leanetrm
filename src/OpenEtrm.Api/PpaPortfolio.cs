@@ -59,17 +59,61 @@ internal static class PpaPortfolio
         =>await Prepare(connection,data,frame,context,await Scope(connection,data.DefinitionRevision.CatalogId,frame,context,books,ct,trades),pending,known,IntervalKnowledgePolicy.ResolvedCutoff,ct);
     // The head revision and bindings of every PPA trade in the books, as the selected context sees them.
     internal static async Task<PpaScope> Scope(NpgsqlConnection connection,PreviewData data,InputFrame frame,
-        ScheduleContext context,ImmutableArray<Guid> books,CancellationToken ct)
-        =>await Scope(connection,data.DefinitionRevision.CatalogId,frame,context,books,ct);
+        ScheduleContext context,ImmutableArray<Guid> books,CancellationToken ct,ImmutableArray<Guid>? trades=null)
+        =>await Scope(connection,data.DefinitionRevision.CatalogId,frame,context,books,ct,trades);
     internal static async Task<PpaScope> Scope(NpgsqlConnection connection,Guid catalog,InputFrame frame,
         ScheduleContext context,ImmutableArray<Guid> books,CancellationToken ct,ImmutableArray<Guid>? trades=null)
     {
-        if(trades is {} ids&&ids.IsEmpty)return new(ImmutableDictionary<Guid,JsonElement>.Empty,[]);
-        await using var command=ScheduleStore.Command(connection,"SELECT security.ppa_read_scope($1,$2,$3::uuid[],$4,$5,false)::text",
-            catalog,trades is null?"books":"trades",(trades??books).ToArray(),context.ContextId!.Value,frame.At);
-        var scope=JsonSerializer.Deserialize<JsonElement>((string)(await command.ExecuteScalarAsync(ct))!);
-        return new(scope.GetProperty("heads").EnumerateArray().ToImmutableDictionary(r=>r.Id("trade_id"),r=>r.Clone()),
-            [..scope.GetProperty("bindings").EnumerateArray().Select(r=>r.Clone())]);
+        var ids=(trades??books).Order().ToImmutableArray();
+        if(ids.IsEmpty)return new(ImmutableDictionary<Guid,JsonElement>.Empty,[]);
+        var scopeKind=trades is null?"books":"trades";
+        var heads=ImmutableDictionary.CreateBuilder<Guid,JsonElement>();
+        var bindings=ImmutableArray.CreateBuilder<JsonElement>();
+        var savepointDepth=0;
+        async Task ReadChunk(Guid[] chunk)
+        {
+            if(chunk.Length>1)
+            {
+                var sp=$"ppa_scope_{++savepointDepth}";
+                await using(var save=ScheduleStore.Command(connection,$"SAVEPOINT {sp}"))await save.ExecuteNonQueryAsync(ct);
+                try
+                {
+                    await using var command=ScheduleStore.Command(connection,"SELECT security.ppa_read_scope($1,$2,$3::uuid[],$4,$5,false)::text",
+                        catalog,scopeKind,chunk,context.ContextId!.Value,frame.At);
+                    var scope=JsonSerializer.Deserialize<JsonElement>((string)(await command.ExecuteScalarAsync(ct))!);
+                    foreach(var head in scope.GetProperty("heads").EnumerateArray())heads[head.Id("trade_id")]=head.Clone();
+                    foreach(var binding in scope.GetProperty("bindings").EnumerateArray())bindings.Add(binding.Clone());
+                    await using var release=ScheduleStore.Command(connection,$"RELEASE SAVEPOINT {sp}");
+                    await release.ExecuteNonQueryAsync(ct);
+                }
+                catch(PostgresException ex) when(ex.SqlState=="P0001"&&ex.MessageText=="ppa_limit")
+                {
+                    await using var rollback=ScheduleStore.Command(connection,$"ROLLBACK TO SAVEPOINT {sp}");
+                    await rollback.ExecuteNonQueryAsync(ct);
+                    await using var release=ScheduleStore.Command(connection,$"RELEASE SAVEPOINT {sp}");
+                    await release.ExecuteNonQueryAsync(ct);
+                    var mid=chunk.Length/2;
+                    await ReadChunk(chunk[..mid]);
+                    await ReadChunk(chunk[mid..]);
+                }
+                return;
+            }
+            await using var single=ScheduleStore.Command(connection,"SELECT security.ppa_read_scope($1,$2,$3::uuid[],$4,$5,false)::text",
+                catalog,scopeKind,chunk,context.ContextId!.Value,frame.At);
+            var one=JsonSerializer.Deserialize<JsonElement>((string)(await single.ExecuteScalarAsync(ct))!);
+            foreach(var head in one.GetProperty("heads").EnumerateArray())heads[head.Id("trade_id")]=head.Clone();
+            foreach(var binding in one.GetProperty("bindings").EnumerateArray())bindings.Add(binding.Clone());
+        }
+        if(ids.Length<=256)
+            await ReadChunk(ids.ToArray());
+        else
+            foreach(var chunk in ids.Chunk(256))await ReadChunk(chunk);
+        var orderedBindings=bindings
+            .OrderBy(b=>b.Id("trade_id"))
+            .ThenBy(b=>b.Text("coverage_from"),StringComparer.Ordinal)
+            .ThenBy(b=>b.Id("binding_id"))
+            .ToImmutableArray();
+        return new(heads.ToImmutable(),orderedBindings);
     }
     // Whether a binding was booked under exactly the definition and reference versions the selected market data uses.
     internal static bool SameVersions(PreviewData data,JsonElement binding)=>binding.Id("definition_revision_id")==data.DefinitionRevision.RevisionId&&

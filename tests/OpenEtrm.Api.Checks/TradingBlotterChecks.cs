@@ -16,11 +16,11 @@ static class TradingBlotterChecks
 
     private static void Require(bool condition,string message){if(!condition)throw new Exception(message);}
     private static FuturesBlotterView Pivot(string? convention,string[] groupBy,string[] measures,string? policy=null)=>
-        new("pivot",[],[],[..groupBy],[..measures],convention,policy);
+        new("pivot",TradeQuery.EmptyQueryElement,[..groupBy],[..measures],convention,policy);
     private static bool Accepts(FuturesBlotterView view)
     {
         try{TradingBlotter.ValidateView(view);return true;}
-        catch(MarketDataException e)when(e.Code=="blotter_view"){return false;}
+        catch(MarketDataException e)when(e.Code is "blotter_view" or "trade_query_invalid"){return false;}
     }
     private static JsonNode? Reference(string code,bool otherRevision=false)=>
         JsonSerializer.SerializeToNode(new ReferenceKey(otherRevision?OtherRevision:Revision,code),Json);
@@ -105,9 +105,21 @@ static class TradingBlotterChecks
         Require(!Accepts(Pivot(MoneyConvention,["instrumentType"],MoneyMeasures,PriceStatistics.MeanPolicy)),"The money convention accepted a price policy it has no use for");
         Require(!Accepts(Pivot(MoneyConvention+"_v2",["instrumentType"],MoneyMeasures))&&!Accepts(Pivot(null,["instrumentType"],MoneyMeasures)),
             "An unknown or missing convention was accepted");
-        Require(!Accepts(new FuturesBlotterView("trades",[],[],[],[],MoneyConvention))&&Accepts(new FuturesBlotterView("trades",[],[],[],[],null)),
+        Require(!Accepts(new FuturesBlotterView("trades",TradeQuery.EmptyQueryElement,[],[],MoneyConvention))&&Accepts(new FuturesBlotterView("trades",TradeQuery.EmptyQueryElement,[],[],null)),
             "Trade rows selected a pivot convention");
-        Console.WriteLine("PASS the money convention takes no price policy; trade rows, unknown and missing conventions are refused");
+        Require(!Accepts(new FuturesBlotterView("trades",JsonSerializer.SerializeToElement(new{version=2,mode="query"}),[],[],null)),
+            "Unsupported trade_query version must be refused by ValidateView");
+        Require(!Accepts(new FuturesBlotterView("trades",default,[],[],null)),
+            "Missing Query element must be refused by ValidateView");
+        var q1=JsonSerializer.SerializeToElement(new{version=1,mode="query",scope=new{bookIds=new[]{Guid.Parse("11111111-1111-1111-1111-111111111111"),Guid.Parse("22222222-2222-2222-2222-222222222222")},portfolioIds=Array.Empty<Guid>()},filters=new{instrumentTypes=new[]{"future","financial_swap"}}});
+        var q2=JsonSerializer.SerializeToElement(new{mode="query",version=1,filters=new{instrumentTypes=new[]{"financial_swap","future"}},scope=new{portfolioIds=Array.Empty<Guid>(),bookIds=new[]{Guid.Parse("22222222-2222-2222-2222-222222222222"),Guid.Parse("11111111-1111-1111-1111-111111111111")}}});
+        var qDifferent=JsonSerializer.SerializeToElement(new{version=1,mode="query",scope=new{bookIds=new[]{Guid.Parse("11111111-1111-1111-1111-111111111111")},portfolioIds=Array.Empty<Guid>()},filters=new{instrumentTypes=new[]{"future"}}});
+        Require(Accepts(new FuturesBlotterView("trades",q1,[],[],null)),"Filtered trade_query_v1 must be accepted by ValidateView");
+        Require(TradingBlotter.SameScope(new("trades",q1,[],[],null),new("pivot",q2,["book"],["tradeCount"],MoneyConvention)),
+            "SameScope must match views with canonically equivalent TradeQuery predicates regardless of key/array order");
+        Require(!TradingBlotter.SameScope(new("trades",q1,[],[],null),new("pivot",qDifferent,["book"],["tradeCount"],MoneyConvention)),
+            "SameScope must refuse summaries whose TradeQuery predicate differs from the primary view");
+        Console.WriteLine("PASS the money convention takes no price policy; trade rows, unknown and missing conventions, and mismatched TradeQuery scopes are refused");
     }
 
     private static void Partitions()

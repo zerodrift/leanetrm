@@ -587,8 +587,15 @@ public sealed partial class SwapStore(PreviewDatabase database)
   return new(rows.ToImmutable(),run.Valuations,run.SupplementalMarketLoads,run.Unvalued);
  }
  // The Blotter's swaps and heat-rate swaps: each held trade's head revision in scope, read before any is valued.
- internal async Task<SwapBlotterRun> BlotterRun(NpgsqlConnection connection,PreviewData data,InputFrame frame,ImmutableArray<Guid> bookIds,ImmutableArray<Guid> portfolioIds,CancellationToken ct,TradePositionSelection? selected=null,ImmutableHashSet<Guid>? trades=null)
+ internal async Task<SwapBlotterRun> BlotterRun(NpgsqlConnection connection,PreviewData data,InputFrame frame,ImmutableArray<Guid> bookIds,ImmutableArray<Guid> portfolioIds,CancellationToken ct,TradePositionSelection? selected=null,ImmutableHashSet<Guid>? trades=null,TradeQueryResolution? query=null)
  {
+  if(query is not null)
+  {
+   var matched=query.TradeIdsFor("financial_swap","heat_rate");
+   if(matched.IsEmpty)return new(this,connection,data,frame,[],[]);
+   trades=trades is null?matched:trades.Intersect(matched);
+   if(trades.IsEmpty)return new(this,connection,data,frame,[],[]);
+  }
   var books=await BookScope.Read(connection,manifest.CatalogId,ct);
   var scope=BookScope.Select(books,bookIds,portfolioIds).Select(book=>book.Id("id")).ToImmutableArray();
   JsonElement[] rows=scope.IsEmpty?[]:(await Rows(connection,selected?.TradeId,ct,scope,trades)).ToArray();

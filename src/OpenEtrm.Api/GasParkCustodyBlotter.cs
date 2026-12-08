@@ -9,8 +9,12 @@ namespace OpenEtrm.Api;
 internal static class GasParkCustodyBlotter
 {
     internal static async Task<ServiceRun> Run(NpgsqlConnection connection,PreviewDatabase database,InputFrame frame,
-        ImmutableArray<Guid> books,ImmutableArray<Guid> portfolios,CancellationToken ct,TradePositionSelection? position=null)=>
-        new(connection,database,frame,await GasParkCustodyPositions.Read(connection,database,frame,books,portfolios,ct,position));
+        ImmutableArray<Guid> books,ImmutableArray<Guid> portfolios,CancellationToken ct,TradePositionSelection? position=null,TradeQueryResolution? query=null)
+    {
+        var trades=query?.TradeIdsFor(GasParkCustodyPositions.Type);
+        if(trades is {IsEmpty:true})return new(connection,database,frame,[]);
+        return new(connection,database,frame,await GasParkCustodyPositions.Read(connection,database,frame,books,portfolios,ct,position,trades:trades));
+    }
 
     internal sealed class ServiceRun(NpgsqlConnection connection,PreviewDatabase database,InputFrame frame,ImmutableArray<GasParkCustodyPosition> positions):IBlotterProductRun
     {

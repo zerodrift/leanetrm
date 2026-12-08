@@ -277,6 +277,19 @@ internal static class ProgrammaticApiChecks
         Require(paths["/api/v1/risk/jobs"]?["post"]?["responses"]?["503"] is not null,
             "POST /api/v1/risk/jobs must document 503 unknown admission outcome.");
 
+        var tradeQuerySchema = doc["components"]?["schemas"]?["TradeQueryV1"]?.AsObject();
+        var tradeQueryBranches = tradeQuerySchema?["oneOf"]?.AsArray();
+        Require(tradeQueryBranches is { Count: 2 } && tradeQueryBranches.All(b => b?.AsObject()?["additionalProperties"]?.GetValue<bool>() == false),
+            "Schema must define strict TradeQueryV1 oneOf discriminated union.");
+        var positionsProps = paths["/api/v1/trading/positions"]?["post"]?["requestBody"]?["content"]?["application/json"]?["schema"]?["properties"]?.AsObject();
+        Require(positionsProps?["query"]?["$ref"]?.GetValue<string>() == "#/components/schemas/TradeQueryV1"
+                && !positionsProps!.ContainsKey("bookIds") && !positionsProps.ContainsKey("portfolioIds"),
+            "POST /api/v1/trading/positions must use TradeQueryV1 query without legacy bookIds/portfolioIds.");
+        var blotterViewProps = doc["components"]?["schemas"]?["FuturesBlotterView"]?["properties"]?.AsObject();
+        Require(blotterViewProps?["query"]?["$ref"]?.GetValue<string>() == "#/components/schemas/TradeQueryV1"
+                && !blotterViewProps!.ContainsKey("bookIds") && !blotterViewProps.ContainsKey("portfolioIds"),
+            "FuturesBlotterView must use TradeQueryV1 query without legacy bookIds/portfolioIds.");
+
         var allowed = ProgrammaticAccess.AllowedScopes.ToHashSet(StringComparer.Ordinal);
         foreach (var (path, itemNode) in paths)
         {

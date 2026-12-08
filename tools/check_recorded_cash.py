@@ -147,7 +147,7 @@ def run_checks(url,query,manifest,verify_persistence=None):
     booked=c.call('options/book',terms);owed=-Decimal(option['multiplier'])*2
 
     def premium(trade=booked,knowledge=None):
-        view={'mode':'trades','bookIds':[book],'portfolioIds':[],'groupBy':[],'measures':[],'pivotConvention':None}
+        view={'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [book]}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}
         rows=c.call('trading/blotter',{'context':{**context,'convention':'trading_workspace_v1',**(knowledge or {})},'view':view})['holdings']
         return next(r for r in rows if r['tradeId']==trade['tradeId'] and r['bindingId']==trade['premiumInstrumentId'])
 

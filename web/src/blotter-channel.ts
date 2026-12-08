@@ -7,6 +7,7 @@ import {parseBlotterViews,validLayoutField,type BlotterView} from './blotter-lay
 import type {PageState} from './assistant-pages.js';
 import type {GridLayout} from './data-grid.js';
 import {newProducts} from './new-trade.js';
+import {parseTradeQueryV1,type TradeQueryV1} from './trade-query-picker.js';
 
 // `brought_back`: the main window brings the Blotter back, having asked about the pop-out's edits; the pop-out hands it back and closes.
 export type EndReason='signed_out'|'account_changed'|'main_closed'|'brought_back';
@@ -17,7 +18,7 @@ export type BlotterMessage=
   |{v:1;session:string;kind:'ended';reason:EndReason}
   |{v:1;session:string;kind:'pageReport';instance:string;state:PageState;edits:boolean;requests:boolean}
   |{v:1;session:string;kind:'askInPlace';instance:string;selection:'positions'|'pivot'}
-  |{v:1;session:string;kind:'askAbout';instance:string;key:string;bookIds:string[];portfolioIds:string[]};
+  |{v:1;session:string;kind:'askAbout';instance:string;key:string;query:TradeQueryV1};
 
 const refuse=(why:string):never=>{throw Error(`Blotter window message refused: ${why}.`);};
 const isObject=(x:unknown):x is Record<string,unknown>=>typeof x==='object'&&x!==null&&!Array.isArray(x);
@@ -39,6 +40,7 @@ const shape=<T extends Record<string,unknown>>(fields:{[K in keyof T]:Parse<T[K]
 };
 const record=<T>(key:Parse<string>,parse:Parse<T>):Parse<Record<string,T>>=>x=>isObject(x)?Object.fromEntries(Object.keys(x).map(k=>[key(k),parse(x[k])])):refuse('a map is malformed');
 const strings=list(str);
+const tradeQuery:Parse<TradeQueryV1>=x=>{if(!isPlain(x))return refuse('the trade query is not plain data');try{return parseTradeQueryV1(x);}catch{return refuse('the trade query is not valid');}};
 
 const selection=shape({mode:oneOf('trades','pivot'),bookIds:strings,portfolioIds:strings,groupBy:strings,measures:strings});
 const tradeShown=shape({tradeId:str,instrumentType:oneOf(...tradingInstrumentTypes),revision,reference:str});
@@ -65,7 +67,9 @@ function pageState(state:unknown):PageState{
   }
   if(reported.page==='futures'&&Object.hasOwn(reported,'digestView')){
     const {digestView,...base}=reported;
-    const read=shape({mode:oneOf('trades','pivot'),bookIds:strings,portfolioIds:strings,groupBy:strings,measures:strings,primaryMeasure:orNull(str)})(digestView);
+    const read=isObject(digestView)&&Object.hasOwn(digestView,'tradeQuery')
+      ?shape({mode:oneOf('trades','pivot'),bookIds:strings,portfolioIds:strings,groupBy:strings,measures:strings,primaryMeasure:orNull(str),tradeQuery})(digestView)
+      :shape({mode:oneOf('trades','pivot'),bookIds:strings,portfolioIds:strings,groupBy:strings,measures:strings,primaryMeasure:orNull(str)})(digestView);
     return {...pageState(base),digestView:read};
   }
   const {page,...fields}=state as Record<string,unknown>;
@@ -96,8 +100,8 @@ const bodies:Record<string,Parse<Record<string,unknown>>>={
   view:shape({instance,view}),opened:shape({instance}),closed:shape({instance}),
   ended:shape({reason:oneOf<EndReason>('signed_out','account_changed','main_closed','brought_back')}),
   // A report says apart whether the pop-out holds unsaved edits, which a change can give up, and requests whose outcome is unconfirmed, which
-  // go with the Blotter and are never given up; a question names the books and portfolios it was asked in.
-  pageReport:shape({instance,state:pageState,edits:bool,requests:bool}),askInPlace:shape({instance,selection:oneOf('positions','pivot')}),askAbout:shape({instance,key:str,bookIds:strings,portfolioIds:strings})};
+  // go with the Blotter and are never given up; a question names the TradeQuery it was asked in.
+  pageReport:shape({instance,state:pageState,edits:bool,requests:bool}),askInPlace:shape({instance,selection:oneOf('positions','pivot')}),askAbout:shape({instance,key:str,query:tradeQuery})};
 
 /** The message if it is version 1, for this session, of a known kind and exactly shaped; otherwise throws and nothing is applied. The result is a new object. */
 export function readBlotterMessage(value:unknown,session:string):BlotterMessage{

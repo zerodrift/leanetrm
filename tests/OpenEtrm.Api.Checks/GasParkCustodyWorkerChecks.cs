@@ -62,7 +62,7 @@ internal static class GasParkCustodyWorkerChecks
                 if(expectedDirectory.GetString()!="position_facts")throw new Exception("Select the exact missing-origin refusal contract.");
                 var directoryFrame=new InputFrame(Guid.NewGuid(),"Synthetic incomplete retained origin",at,DateWorkspace.Date(fixture.Text("businessDate")),[],
                     ImmutableDictionary<string,ImmutableArray<Guid>>.Empty,context);
-                try{await new TradePositionFacts(database).Read(connection,TradingView.Retained(directoryFrame,source),[book],[],0,64,ct);}
+                try{await new TradePositionFacts(database).Read(connection,TradingView.Retained(directoryFrame,source),TradeQuery.WholeScope([book],[]),0,64,ct);}
                 catch(MarketDataException error)when(error.Code=="position_facts"){return true;}
                 throw new Exception("The complete retained directory must continue to refuse a trade without any supported typed origin.");
             }
@@ -130,7 +130,7 @@ internal static class GasParkCustodyWorkerChecks
                 }
                 else if((await handler.Discover(connection,new(context,at,frame.BusinessDate),target,captured,ct)).Length!=1)
                     throw new Exception("Provider discovery must remain usable without original or current owned-gas authority.");
-                var facts=await new TradePositionFacts(database).Read(connection,TradingView.Retained(frame,source),[book],[],0,64,ct);
+                var facts=await new TradePositionFacts(database).Read(connection,TradingView.Retained(frame,source),TradeQuery.WholeScope([book],[]),0,64,ct);
                 if(facts.Positions.Count(p=>p.TradeId==trade&&p.BindingId==agreement.Id("instrumentId")&&p.InstrumentType==GasParkCustodyTicket.Product)!=1)
                     throw new Exception("The ordinary retained position directory must recognize each exact custody origin once.");
                 return true;

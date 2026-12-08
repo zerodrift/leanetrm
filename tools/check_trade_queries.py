@@ -1185,6 +1185,254 @@ def run_checks(
         {"saved": viewer_saved, "preview": viewer_preview},
     )
 
+    # 15. Phase 2 Blotter & Position Facts TradeQuery cutover verification.
+    def _blotter_view(
+        q: dict[str, object],
+        mode: str = "trades",
+        group_by: list[str] | None = None,
+        measures: list[str] | None = None,
+        conv: str | None = None,
+    ) -> dict[str, object]:
+        return {
+            "mode": mode,
+            "query": q,
+            "groupBy": list(group_by or []),
+            "measures": list(measures or []),
+            "pivotConvention": conv,
+            "priceNumericalPolicy": None,
+        }
+
+    whole_q: dict[str, object] = {
+        "version": 1,
+        "mode": "query",
+        "scope": {"portfolioIds": [], "bookIds": []},
+    }
+    whole_ws = _as_dict(
+        trader.call(
+            "trading/workspace",
+            {
+                "context": ctx,
+                "view": _blotter_view(whole_q),
+                "bookingCatalog": "directory",
+                "summaries": [
+                    _blotter_view(
+                        whole_q,
+                        mode="pivot",
+                        group_by=["instrumentType"],
+                        measures=["presentValue", "executionPnl", "tradeCount"],
+                        conv="trading_blotter_money_totals_v1",
+                    ),
+                ],
+            },
+        )
+    )
+    whole_pos = _as_dict(
+        trader.call(
+            "trading/positions",
+            {"context": ctx, "query": whole_q, "offset": 0, "limit": 64},
+        )
+    )
+    whole_blotter = _as_dict(whole_ws["blotter"])
+    whole_holdings = [_as_dict(h) for h in _as_list(whole_blotter["holdings"])]
+    whole_cov = _as_dict(whole_blotter["queryCoverage"])
+    whole_pos_cov = _as_dict(whole_pos["queryCoverage"])
+    check(
+        "Phase 2 whole-book Blotter workspace and trading/positions match counts and include queryCoverage",
+        whole_pos["total"] == len(whole_holdings)
+        and whole_cov["isWholeBookScope"] is True
+        and whole_pos_cov["predicateDigest"] == whole_cov["predicateDigest"],
+        {"pos_total": whole_pos["total"], "holdings": len(whole_holdings)},
+    )
+
+    # Filtered by instrumentType=['future'] + book_b: holdings, summaries, and positions must contain ONLY matched futures in book_b.
+    fut_q: dict[str, object] = {
+        "version": 1,
+        "mode": "query",
+        "scope": {"portfolioIds": [], "bookIds": [book_b]},
+        "filters": {"instrumentTypes": ["future"]},
+    }
+    fut_ws = _as_dict(
+        trader.call(
+            "trading/workspace",
+            {
+                "context": ctx,
+                "view": _blotter_view(fut_q),
+                "bookingCatalog": "directory",
+                "summaries": [
+                    _blotter_view(
+                        fut_q,
+                        mode="pivot",
+                        group_by=["instrumentType"],
+                        measures=["presentValue", "executionPnl", "tradeCount"],
+                        conv="trading_blotter_money_totals_v1",
+                    ),
+                ],
+            },
+        )
+    )
+    fut_pos = _as_dict(
+        trader.call(
+            "trading/positions",
+            {"context": ctx, "query": fut_q, "offset": 0, "limit": 64},
+        )
+    )
+    fut_blotter = _as_dict(fut_ws["blotter"])
+    fut_holdings = [_as_dict(h) for h in _as_list(fut_blotter["holdings"])]
+    fut_cov = _as_dict(fut_blotter["queryCoverage"])
+    fut_summary_groups = [
+        _as_dict(g)
+        for g in _as_list(_as_dict(_as_list(fut_ws["summaries"])[0])["groups"])
+    ]
+    fut_group_trades = sum(
+        g["tradeCount"] for g in fut_summary_groups if isinstance(g["tradeCount"], int)
+    )
+    check(
+        "Phase 2 filtered Blotter workspace, summaries, and trading/positions include ONLY matched futures in Book B",
+        len(fut_holdings) >= 1
+        and fut_pos["total"] == len(fut_holdings)
+        and all(
+            h["instrumentType"] == "future" and h["bookId"] == book_b
+            for h in fut_holdings
+        )
+        and any(h["tradeId"] == booked_trade_id for h in fut_holdings)
+        and fut_cov["isWholeBookScope"] is False
+        and all(g["instrumentType"] == "future" for g in fut_summary_groups)
+        and fut_group_trades == len(fut_holdings),
+        {"holdings": len(fut_holdings), "pos_total": fut_pos["total"], "groups": fut_summary_groups},
+    )
+
+    # Mismatched summary TradeQuery predicate must be refused with 422.
+    mismatched_summary = _as_dict(
+        trader.call(
+            "trading/workspace",
+            {
+                "context": ctx,
+                "view": _blotter_view(fut_q),
+                "bookingCatalog": "directory",
+                "summaries": [
+                    _blotter_view(
+                        whole_q,
+                        mode="pivot",
+                        group_by=["instrumentType"],
+                        measures=["tradeCount"],
+                        conv="trading_blotter_money_totals_v1",
+                    ),
+                ],
+            },
+            expected=422,
+        )
+    )
+    check(
+        "Phase 2 trading/workspace refuses summary view whose TradeQuery predicate differs from primary view",
+        bool(mismatched_summary.get("code")),
+        mismatched_summary,
+    )
+
+    # Zero-match fast path: impossible tradeDate window returns 0 holdings, 0 groups, 0 positions cleanly.
+    zero_q: dict[str, object] = {
+        "version": 1,
+        "mode": "query",
+        "scope": {"portfolioIds": [], "bookIds": []},
+        "filters": {"tradeDate": {"from": "1990-01-01", "to": "1990-01-02"}},
+    }
+    zero_ws = _as_dict(
+        trader.call(
+            "trading/workspace",
+            {
+                "context": ctx,
+                "view": _blotter_view(zero_q),
+                "bookingCatalog": "directory",
+                "summaries": [
+                    _blotter_view(
+                        zero_q,
+                        mode="pivot",
+                        group_by=["instrumentType"],
+                        measures=["tradeCount"],
+                        conv="trading_blotter_money_totals_v1",
+                    ),
+                ],
+            },
+        )
+    )
+    zero_pos = _as_dict(
+        trader.call(
+            "trading/positions",
+            {"context": ctx, "query": zero_q, "offset": 0, "limit": 64},
+        )
+    )
+    zero_blotter = _as_dict(zero_ws["blotter"])
+    zero_cov = _as_dict(zero_blotter["queryCoverage"])
+    check(
+        "Phase 2 zero-match TradeQuery returns empty Blotter holdings, empty summary groups, and total=0 positions",
+        zero_blotter["holdings"] == []
+        and zero_cov["totalMatchedTrades"] == 0
+        and _as_dict(_as_list(zero_ws["summaries"])[0])["groups"] == []
+        and zero_pos["total"] == 0
+        and zero_pos["positions"] == [],
+        {"ws": zero_cov, "pos": zero_pos["total"]},
+    )
+
+    # Explicit trades mode on Blotter workspace and trading/positions returns exact single trade.
+    explicit_q: dict[str, object] = {
+        "version": 1,
+        "mode": "explicit_trades",
+        "scope": {"portfolioIds": [], "bookIds": []},
+        "tradeIds": [booked_trade_id],
+    }
+    explicit_ws = _as_dict(
+        trader.call(
+            "trading/workspace",
+            {
+                "context": ctx,
+                "view": _blotter_view(explicit_q),
+                "bookingCatalog": "directory",
+                "summaries": [],
+            },
+        )
+    )
+    explicit_pos = _as_dict(
+        trader.call(
+            "trading/positions",
+            {"context": ctx, "query": explicit_q, "offset": 0, "limit": 64},
+        )
+    )
+    explicit_holdings = [_as_dict(h) for h in _as_list(_as_dict(explicit_ws["blotter"])["holdings"])]
+    explicit_positions = [_as_dict(p) for p in _as_list(explicit_pos["positions"])]
+    check(
+        "Phase 2 explicit_trades mode returns exact targeted trade across Blotter workspace and positions",
+        len(explicit_holdings) == 1
+        and explicit_holdings[0]["tradeId"] == booked_trade_id
+        and explicit_pos["total"] == 1
+        and explicit_positions[0]["tradeId"] == booked_trade_id,
+        {"ws_count": len(explicit_holdings), "pos_total": explicit_pos["total"]},
+    )
+
+    # Legacy bookIds/portfolioIds on trading/positions and trading/blotter must be rejected (400/422) per D541.
+    legacy_pos = trader.call(
+        "trading/positions",
+        {"context": ctx, "bookIds": [], "portfolioIds": [], "offset": 0, "limit": 10},
+        expected=400,
+    )
+    legacy_blotter = trader.call(
+        "trading/blotter",
+        {
+            "context": ctx,
+            "view": {
+                "mode": "trades",
+                "bookIds": [],
+                "portfolioIds": [],
+                "groupBy": [],
+                "measures": [],
+            },
+        },
+        expected=400,
+    )
+    check(
+        "Phase 2 D541 cutover rejects legacy bookIds/portfolioIds on trading/positions and trading/blotter",
+        bool(legacy_pos) and bool(legacy_blotter),
+        {"pos": legacy_pos, "blotter": legacy_blotter},
+    )
+
     # Reset sessions cleanly.
     other.call("profile", {"profile": "trader"})
     print(f"{passed} trade query checks passed.", flush=True)

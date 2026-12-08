@@ -14396,3 +14396,84 @@ Not run: full `tools/check_all.py`, `tools/run_preview.py --check` end-to-end
 full sweep, Docker release qualification, GitHub Actions CI, and hosted
 deployment. Blotter/UI cutover (Phase 2), Risk/P&L/Margin cutover (Phase 3),
 and Settlements/API/Assistant integration (Phase 4) follow on stacked branches.
+
+
+### 2026-12-08 — Reusable Server-Side Trade Query Builder Phase 2 (D580, PR branch `feat/trade-query-builder-phase2`)
+
+Environment: Ubuntu 24.04 Linux, .NET 10 SDK (`~/.dotnet/dotnet`), stock
+PostgreSQL 19 (`/usr/lib/postgresql/19/bin`), Node.js v22.23.5, Chromium
+(`/usr/bin/google-chrome`), FFmpeg/ffprobe (`/usr/bin/ffmpeg`, `/usr/bin/ffprobe`),
+disposable synthetic database clusters only. (Rebased 2026-12-09 onto rebased
+Phase 1 / `origin/master` `39943aa`, renumbered from D573 to D580, wired
+`iso_virtual` into `IsoVirtualBlotter.Run`, `TradingBlotter`,
+`TradePositionFacts`, and `tools/check_iso_virtuals.py`, and re-verified on
+disposable PG19.)
+
+Checks performed and verified passing after all adversarial-review fixes:
+
+- **Build & managed unit checks:**
+  - `npm --prefix web run build` and sequential `dotnet build` across
+    `OpenEtrm.Api`, `OpenEtrm.Worker`, and `OpenEtrm.Api.Checks`
+    (`/p:UseSharedCompilation=false --no-restore`): 0 warnings, 0 errors.
+  - `OpenEtrm.Api.Checks`: default suite plus `--trade-queries`,
+    `--programmatic-api` (verifying `TradeQueryV1` OpenAPI 3.1 `oneOf`
+    discriminated union), `--perspectives`, `--assistant-workspace` (including
+    `AssistantDigestChecks` verifying filtered `TradeQuery` digest and
+    `omittedProducts` disclosure), `--assistant-prompts`, `--blotter-stream`,
+    `--async-reads`, and `--position-facts`: all passed.
+- **Web & headless browser unit tests:**
+  - `CHROME_BIN=/usr/bin/google-chrome node --test` across
+    `trade-query-picker.test.mjs`, `blotter*.test.mjs`, `theme.test.mjs`,
+    `trading-layout-browser.test.mjs`, `desk-model.test.mjs`, and
+    `dashboard-data.test.mjs`: 180/180 tests passed (0 failed, 0 skipped).
+- **Disposable PostgreSQL 19 HTTP & storage checks:**
+  - `tools/run_preview.py --no-build --check`: passed all 17 sub-suites through
+    `41 swap storage checks passed` (including 764 preview HTTP checks, 14
+    `BlotterView` v7 account table-layout checks, 13 dashboard checks, 19 desk
+    perspectives checks, 10 risk run definition checks, 50 futures storage
+    checks, 33 amendment checks, and **all 33 Phase 1 + Phase 2
+    `check_trade_queries.py` checks** verifying whole-book, filtered, zero-match,
+    `explicit_trades`, mismatched-summary refusal, and D541 rejection of legacy
+    `bookIds`/`portfolioIds` on `trading/positions` and `trading/blotter`).
+  - `tools/run_preview.py --no-build --inventory-access-check`: passed (Decision
+    #6 gas service omission + coverage notice + explicit `403` refusal).
+  - `tools/run_preview.py --no-build --desk-fields-check`: 116/116 passed.
+  - `tools/run_preview.py --no-build --structured-power-check`: passed (including
+    Decision #6 `operating_right` omission + coverage notice + explicit `403`
+    refusal and mixed-product physical operations directory).
+  - `tools/check_programmatic_api.py --no-build`: all Programmatic API v1
+    qualification checks passed with `TradeQueryV1` `oneOf` OpenAPI 3.1 contract.
+- **Live Chrome acceptance & D558 feature-evidence flow:**
+  - `tests/browser/record-trade-query-blotter.mjs` + FFmpeg H.264/VTT encoding
+    against disposable PG19 + owned API: 9/9 assertions passed, encoded 53.83s
+    H.264 video with captions (`ffprobe`-verified 1440×1000 `h264` + `mov_text`;
+    temporary recording removed after check).
+  - `tests/browser/run.mjs --trade-query-blotter` (9/9 passed),
+    `--desktop-blotter` (82/82 passed), `blotter-details` + `blotter-scope`
+    (50/50 passed), and `blotterStreaming`/`futuresLoading`/`futuresAdmission`
+    (65+ passed).
+- **Repository boundary & hygiene checks:**
+  - `python3 tools/check_module_boundaries.py`: 0 violations.
+  - `python3 tools/check_standalone.py`: passed.
+  - `python3 tools/render_roadmap.py --check`: passed.
+  - `uv run --locked ruff check` and `ty check --output-format concise` on
+    modified Python files: 0 diagnostics on edited definitions/blocks.
+
+Independent adversarial review identified 11 findings (0 Critical, 3 High, 5
+Medium, 3 Low) covering `ReadEmptyDirectory` `ReadPhysical` gating for
+`operating_right`, `isBusy` propagation across multi-select pickers and chips,
+`readTradeQueryCoverage` `totalMatchedTrades` parity, strict OpenAPI `oneOf`
+schema for `TradeQueryV1`/`tradeReferences`, `PageDigest.Blotter` filtered-query
+and omitted-product disclosure, keeping unapplied draft predicates out of
+`readView()`/`handOff()`, monotonic generation guards and dirty-selection
+preservation across async catalog/preview/save flows, deterministic `PpaPortfolio`
+ordering with `SAVEPOINT`-guarded chunk halving on `ppa_limit`, plain domain
+labels and client/server validation parity, and removing redundant manual
+contributor registration; all 11 were fixed and re-verified before commit.
+
+Not run: `tools/record_feature_video.py` CLI wrapper directly (VM Node is
+v22.23.5 while `.node-version` pins v24.22.0; the underlying
+`record-trade-query-blotter.mjs` + `encode()` pipeline was verified live as
+recorded above), full `tools/check_all.py`, GitHub Actions CI, and hosted
+deployment. Risk/P&L/Margin cutover (Phase 3) and Settlements/Assistant/shared
+queries (Phase 4) follow on stacked branches or remain planned.

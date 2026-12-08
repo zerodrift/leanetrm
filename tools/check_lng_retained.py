@@ -23,7 +23,7 @@ def run_checks(url,query,manifest,receipt):
         selection=dict(context={**context,'convention':'trading_workspace_v1'},tradeId=receipt['tradeId'],bindingId=receipt['instrumentId'],revision=1,instrumentType='physical_lng')
         c.call('trading/lng',selection)
         assert Decimal(c.call('trading/position',selection)['holding']['presentValue'])==49000
-        c.call('trading/positions',dict(context=selection['context'],bookIds=[],portfolioIds=[],offset=0,limit=64),expected=403)
+        c.call('trading/positions',dict(context=selection['context'], query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, offset=0, limit=64),expected=403)
     finally:
         query(scope)
     definitions=json.loads(query("SELECT jsonb_agg(pg_get_functiondef(p.oid)) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='security' AND p.proname=ANY(ARRAY['read_side_schedule_rows','read_side_schedule_edges','read_side_schedule_bindings','read_side_schedule_grids','read_side_schedule_roots','read_side_schedule_ports']);"))
@@ -35,7 +35,7 @@ def run_checks(url,query,manifest,receipt):
             query(blocked)
         value=c.call('lng/editor',dict(context=context,tradeId=receipt['tradeId']))
         assert Decimal(value['valuation']['presentValue'])==49000
-        view=dict(mode='trades',bookIds=[],portfolioIds=[],groupBy=[],measures=[],pivotConvention=None)
+        view=dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, groupBy=[], measures=[], pivotConvention=None)
         rows=c.call('trading/blotter',dict(context={**context,'convention':'trading_workspace_v1'},view=view))['holdings']
         assert Decimal(next(p for p in rows if p['tradeId']==receipt['tradeId'])['presentValue'])==49000
     finally:

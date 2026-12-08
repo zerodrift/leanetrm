@@ -85,8 +85,7 @@ def run_checks(url, manifest, query, run_worker):
     assert Fraction(editor['valuation']['presentValue']) == expected_price * 10
     assert editor['state']['terms']['floating']['customProjection'] == reference
     blotter = client.call('trading/blotter', {'context': {**context, 'convention': 'trading_workspace_v1'},
-        'view': {'mode': 'trades', 'bookIds': [terms['bookId']], 'portfolioIds': [], 'groupBy': [],
-            'measures': [], 'pivotConvention': None}})
+        'view': {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [terms['bookId']]}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}})
     holding = next(row for row in blotter['holdings'] if row['tradeId'] == booked['tradeId'])
     assert Fraction(holding['mark']) == expected_price, 'The custom blotter mark must be an exact numeric value'
     assert Fraction(holding['presentValue']) == expected_price * 10

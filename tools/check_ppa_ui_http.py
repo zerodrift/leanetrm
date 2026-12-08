@@ -245,7 +245,7 @@ def check_unpriced_blotter(client,query,manifest,snapshot):
     assert client.call('ppa/preview',preview,expected=422)['code']=='interval_block_coverage'
     print('PASS PPA UI: explicit uncovered native delivery refuses with interval_block_coverage',flush=True)
     def blotter(bookIds):
-        view={'mode':'trades','bookIds':bookIds,'portfolioIds':[],'groupBy':[],'measures':[],'pivotConvention':None}
+        view={'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': bookIds}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}
         read=client.call('trading/workspace',{'context':{'snapshotId':snapshot,'convention':'trading_workspace_v1','knowledgeMode':'current'},
                                                'view':view,'bookingCatalog':'directory'})['blotter']
         return read,{(r['tradeId'],r['bindingId']):r for r in read['holdings']}

@@ -10,6 +10,7 @@ import type {FacilitySection} from './facilities-views.js';
 import type {ScheduleView} from './schedule-workspace.js';
 import {riskReportViews,riskViewNames,riskViews,type RiskView} from './risk-views.js';
 import type {NewProduct} from './new-trade.js';
+import type {TradeQueryV1} from './trade-query-picker.js';
 
 /**
  * What the Blotter shows of its panes and window, which its report states beside the selection (D271). A pane is open when it is the shown
@@ -21,7 +22,7 @@ export type PivotCellFocus={keys:Record<string,unknown>;measure:string};
 export type PageFocus={tradeIds:string[];pivotCell:PivotCellFocus|null};
 export type PanelReport={panelId:string;kind:string;selection:Record<string,unknown>;layout?:BlotterLayoutShown;view?:BlotterDigestView;focus?:PageFocus;businessDate?:string};
 export type PageReport={panels:PanelReport[];focusedPanelId:string};
-export type BlotterDigestView=BlotterSelection&{primaryMeasure:string|null};
+export type BlotterDigestView=BlotterSelection&{primaryMeasure:string|null;tradeQuery?:TradeQueryV1};
 export type BlotterSelection={mode:'trades'|'pivot';bookIds:string[];portfolioIds:string[];groupBy:string[];measures:string[]};
 export type TradeShown={tradeId:string;instrumentType:TradingInstrumentType;revision:number;reference:string};
 /** A new trade being entered in the Blotter's panel: of its product, or of none until the person chooses one. */

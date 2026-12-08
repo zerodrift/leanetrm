@@ -1,7 +1,8 @@
 """Which installed roles reach operating facilities and operating rights through the public routes."""
 from uuid import uuid4
+
 from exact_values import fraction
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, initial_frame, whole_scope_query
 
 FACILITIES, TRADES = 'physical/power-facilities/', 'physical/power-trades/'
 # The preview's built-in people hold one role each; every other role gets a person created for it.
@@ -116,7 +117,7 @@ def run_checks(url, query, facility_command, plan, operating):
         selected = dict(snapshotId=frame, tradeId=trade)
         directory = dict(snapshotId=frame, bookIds=[book], offset=0, limit=50)
         positions = dict(context=dict(snapshotId=frame, convention='trading_workspace_v1', knowledgeMode='current'),
-                         bookIds=[book], portfolioIds=[], offset=0, limit=64)
+                         query=whole_scope_query([book]), offset=0, limit=64)
         if 'rights' in may:
             catalog = client.call(TRADES + 'catalog', {'snapshotId': frame})
             check(role + ' is offered booking only with booking authority', catalog['canBook'] is ('booking' in may))
@@ -162,16 +163,33 @@ def run_checks(url, query, facility_command, plan, operating):
     check('the confirmations desk lists the operating right it confirms',
           any(row['trade_id'] == trade for row in client.call('desk/directory', {'snapshotId': frame})['trades']))
 
-    # A trade reader without the read capability is refused every position read over a book that holds an
-    # operating right, not only the right itself.
+    # Under D580 Decision #6, a trade reader without ReadPhysical omits operating rights on cross-product queries
+    # with an explicit queryCoverage.omittedProducts notice, and is refused 403 trade_query_product_denied on
+    # explicit operating_right selection.
     role = query("SELECT id FROM security.roles WHERE code='gas_service_admin';")
     query(f"DELETE FROM security.role_permissions WHERE(role_id,permission)=('{role}','ReadPhysical');")
     try:
         frame = become('gas_service_admin')
-        check('a trade reader without Physical read authority is refused the whole position read of that book',
-              refused('trading/positions', dict(context=dict(snapshotId=frame, convention='trading_workspace_v1',
-                      knowledgeMode='current'), bookIds=[book], portfolioIds=[], offset=0, limit=64)))
+        pos_ctx = dict(snapshotId=frame, convention='trading_workspace_v1', knowledgeMode='current')
+        omitted_read = client.call('trading/positions', dict(
+            context=pos_ctx,
+            query=dict(version=1, mode='query', scope=dict(portfolioIds=[], bookIds=[book])),
+            offset=0,
+            limit=64,
+        ))
+        omitted_codes = {item['product'] for item in omitted_read.get('queryCoverage', {}).get('omittedProducts', [])}
+        check('a trade reader without Physical read authority omits operating rights with an explicit omittedProducts notice',
+              not any(p['tradeId'] == trade for p in omitted_read['positions'])
+              and 'operating_right' in omitted_codes)
+        check('explicitly selecting operating_right without ReadPhysical is refused with 403 trade_query_product_denied',
+              client.call('trading/positions', dict(
+                  context=pos_ctx,
+                  query=dict(version=1, mode='query', scope=dict(portfolioIds=[], bookIds=[book]),
+                             filters=dict(instrumentTypes=['operating_right'])),
+                  offset=0,
+                  limit=64,
+              ), expected=403)['code'] == 'trade_query_product_denied')
     finally:
         query(f"INSERT INTO security.role_permissions VALUES('{role}','ReadPhysical');")
     print('PASS operating access HTTP: the confirmations desk lists an operating right, and a trade reader without '
-          'the read capability is refused the whole position read of its book', flush=True)
+          'ReadPhysical omits operating rights with an explicit coverage notice and is refused 403 on explicit selection', flush=True)

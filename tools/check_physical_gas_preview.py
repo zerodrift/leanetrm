@@ -66,7 +66,7 @@ def run_checks(url,query=None,manifest=None,*,extra_locations=0):
     before_booking = {**context, 'knowledgeMode':'retained', 'contextId':catalog['context']['contextId']}
     c.call('gas/composition/editor', {'context':before_booking, 'tradeId':booked['tradeId']}, expected=422)
     shared = {**context, 'convention':'trading_workspace_v1'}
-    view = {'mode':'trades', 'bookIds':[body['bookId']], 'portfolioIds':[], 'groupBy':[], 'measures':[], 'pivotConvention':None}
+    view = {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [body['bookId']]}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}
     mixed = c.call('trading/blotter', {'context':shared, 'view':view})
     held = next(h for h in mixed['holdings'] if h['tradeId']==booked['tradeId'])
     assert held['instrumentType']=='physical_gas' and Decimal(held['presentValue'])==100 and held['bindingId']==booked['instrumentId']

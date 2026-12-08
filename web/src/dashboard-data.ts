@@ -2,6 +2,7 @@ import {cloneRead,retainedKnowledge} from './read-references.js';
 import {readPositionFactsPage,type PositionFact,type PositionFacts} from './position-facts.js';
 import {readPhysicalDelivery,type PhysicalDeliveryView} from './physical-delivery.js';
 import type {DashboardMarket} from './dashboard-levels.js';
+import {emptyTradeQuery} from './trade-query-picker.js';
 
 export type DashboardApi=<T>(path:string,body?:unknown)=>Promise<T>;
 export const dashboardPageSize=12;
@@ -10,7 +11,8 @@ export function dashboardReadContext(market:DashboardMarket){
 }
 /** Subsequent pages and details retain the first page's knowledge, including its transport proof. */
 export function positionQuery(market:DashboardMarket,offset:number,first?:PositionFacts,desk?:'gas'|'crude'|'lng'){
- return {context:{...dashboardReadContext(market),...(first?retainedKnowledge(first.context):{})},bookIds:[],portfolioIds:[],offset,limit:dashboardPageSize,...(desk?{desk}:{})};
+ const context={...dashboardReadContext(market),...(first?retainedKnowledge(first.context):{})};
+ return desk?{context,bookIds:[],portfolioIds:[],offset,limit:dashboardPageSize,desk}:{context,query:emptyTradeQuery(),offset,limit:dashboardPageSize};
 }
 export function dashboardPositionPage(value:unknown,offset:number,first?:PositionFacts){
  const next=readPositionFactsPage(value,dashboardPageSize,offset);

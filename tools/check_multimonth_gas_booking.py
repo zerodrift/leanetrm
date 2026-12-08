@@ -56,9 +56,9 @@ def run_checks(url, query, manifest, run_worker):
         assert c.call('gas/composition/preview',invalid,expected=422)['code']=='gas_input'
     shared={**context,'convention':'trading_workspace_v1'}
     scope=dict(context=shared,bookIds=[],portfolioIds=[],tradeIds=[booked['tradeId']])
-    facts=c.call('trading/positions',dict(context=shared,bookIds=[],portfolioIds=[],offset=0,limit=64))
+    facts=c.call('trading/positions',dict(context=shared, query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, offset=0, limit=64))
     check_native_sources(query,manifest,booked,facts['context'])
-    blotter=c.call('trading/blotter',dict(context=shared,view=dict(mode='trades',bookIds=[],portfolioIds=[],groupBy=[],measures=[],pivotConvention=None)))
+    blotter=c.call('trading/blotter',dict(context=shared,view=dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, groupBy=[], measures=[], pivotConvention=None)))
     assert Fraction(next(p['presentValue'] for p in blotter['holdings'] if p['tradeId']==booked['tradeId']))==expected
     c.call('profile',{'profile':'risk'})
     catalog=c.call('portfolio/risk/catalog',scope)

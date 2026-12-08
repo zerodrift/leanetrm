@@ -17,7 +17,7 @@ def run_checks(url, manifest, query, *, run_worker, owned_root, run_id, psql, en
     assert len(ppas) == 5 and seed_ppas(c, manifest) == ppas
     frame = next(f for f in c.call('workspace')['frames'] if f['at'].startswith('2020-12-18T16:00:00'))
     context = dict(snapshotId=frame['id'], convention='trading_workspace_v1', knowledgeMode='current')
-    view = dict(mode='trades', bookIds=[BOOKS[1]], portfolioIds=[], groupBy=[], measures=[], pivotConvention=None, priceNumericalPolicy=None)
+    view = dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [BOOKS[1]]}}, groupBy=[], measures=[], pivotConvention=None, priceNumericalPolicy=None)
     only = c.call('trading/workspace', dict(context=context, view=view, bookingCatalog='directory', summaries=[]))
     assert len(only['blotter']['holdings']) == 5 and all(r['instrumentType'] == 'ppa' for r in only['blotter']['holdings'])
     print('PASS PPA-only directory cannot take the empty futures/swap shortcut', flush=True)

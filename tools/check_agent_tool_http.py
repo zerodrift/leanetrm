@@ -84,7 +84,11 @@ def at(text):
 
 def page_view(view):
     """A Blotter view as its page sends it, with the convention a pivot names."""
-    return without(view, 'view', *NO_TRADE) | {'pivotConvention': 'trading_blotter_totals_v1' if view['mode'] == 'pivot' else None}
+    from preview_client import whole_scope_query
+    return without(view, 'view', 'bookIds', 'portfolioIds', *NO_TRADE) | {
+        'query': whole_scope_query(view.get('bookIds') or (), view.get('portfolioIds') or ()),
+        'pivotConvention': 'trading_blotter_totals_v1' if view['mode'] == 'pivot' else None,
+    }
 
 
 def untargeted(rows):

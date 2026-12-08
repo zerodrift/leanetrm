@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using Npgsql;
 
 namespace OpenEtrm.Api;
@@ -7,6 +8,9 @@ namespace OpenEtrm.Api;
 internal sealed class GasTradeQueryContributor : ITradeQueryContributor
 {
     public static GasTradeQueryContributor Instance { get; } = new();
+
+    [ModuleInitializer]
+    internal static void RegisterModule() => TradeQueryRegistry.Default.Register(Instance);
 
     public string Module => "gas";
 

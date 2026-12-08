@@ -64,7 +64,7 @@ static class AgentToolChecks
             var view=PageReports.DigestView(withBackground)!;
             var docked=PageReports.Dispatch(withBackground)?.Call?.Arguments as TradeArguments;
             Require(call is {Operation.Id:"workspace.digest_v1",Arguments:DigestArguments{Mode:"overview"}}&&dispatched is null&&docked is null
-                &&view.BookIds.SequenceEqual([Guid.Parse(Book)])&&view.Trades.BookIds.SequenceEqual([Guid.Parse(Book)])&&view.PrimaryMeasure=="quantity"
+                &&view.BookIds.SequenceEqual([Guid.Parse(Book)])&&TradeQuery.Parse(view.Trades.Query,TradeQueryRegistry.Default.ProductCodes).Scope.BookIds.SequenceEqual([Guid.Parse(Book)])&&view.PrimaryMeasure=="quantity"
                 &&PageFocus.From(withBackground)?.TradeIds.SequenceEqual([Guid.Parse(Trade)])==true,
                 "An explicit overview retains the separate background Blotter scope and focus without reading docked product terms.");
             var digest=PageDigest.Blotter(workspace,view,Pin("current",Guid.NewGuid(),Working),1,docked,focus:PageFocus.From(withBackground));
@@ -438,7 +438,7 @@ static class AgentToolChecks
             "Navigate names a handle a read issued, with its page null");
         var pivot=AgentTools.Parse("read_trades",Json($$"""{"view":"blotter","mode":"pivot","bookIds":["{{Book}}"],"portfolioIds":[],"groupBy":["contract"],"measures":["lots"],{{NoTrade}}}"""));
         var latest=AgentTools.Parse("read_trades",Json($$"""{"view":"trade",{{NoBlotter}},"tradeId":"{{Trade}}","instrumentType":"future","revision":null}"""));
-        Require(pivot.Arguments is BlotterArguments{View:{Mode:"pivot",PivotConvention:TradingBlotter.PivotConvention}} totals&&totals.View.BookIds.Single()==Guid.Parse(Book)
+        Require(pivot.Arguments is BlotterArguments{View:{Mode:"pivot",PivotConvention:TradingBlotter.PivotConvention}} totals&&TradeQuery.Parse(totals.View.Query,TradeQueryRegistry.Default.ProductCodes).Scope.BookIds.Single()==Guid.Parse(Book)
             &&AgentTools.Parse("read_trades",Json(blotter)).Arguments is BlotterArguments{View:{Mode:"trades",PivotConvention:null}}
             &&latest.Arguments==new TradeArguments(Guid.Parse(Trade),"future",null),
             "a pivot reads under the operation's fixed totals convention, and a trade's latest revision is named explicitly as null");

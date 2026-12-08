@@ -23,10 +23,10 @@ internal interface IBlotterCalibrationRun:IBlotterProductRun,IAsyncDisposable
 internal sealed class BlotterRun(FuturesBlotterView view,ImmutableArray<FuturesBlotterView> summaries,FuturesStore.FuturesBlotterRun? futures,
     SwapStore.SwapBlotterRun? swaps,PpaBlotter.PpaBlotterRun? ppas,
     Dictionary<Guid,Dictionary<string,DealAmountFormats.Selection>> formats,Func<string,bool> sideSchedules,IBlotterProductRun? gas=null,IBlotterProductRun? crude=null,
-    IBlotterProductRun? options=null,IBlotterProductRun? lng=null,IBlotterProductRun? parkLoan=null,IBlotterProductRun? custody=null,IBlotterProductRun? transport=null,ImmutableArray<IBlotterProductRun> additional=default)
+    IBlotterProductRun? options=null,IBlotterProductRun? lng=null,IBlotterProductRun? parkLoan=null,IBlotterProductRun? custody=null,IBlotterProductRun? transport=null,ImmutableArray<IBlotterProductRun> additional=default,TradeQueryCoverage? queryCoverage=null)
 {
-    // A run of an empty directory has no products (D160).
-    internal static BlotterRun Empty(FuturesBlotterView view,ImmutableArray<FuturesBlotterView> summaries,Func<string,bool> sideSchedules)=>new(view,summaries,null,null,null,[],sideSchedules);
+    // A run of an empty directory or empty matched trade query has no products (D160, D580).
+    internal static BlotterRun Empty(FuturesBlotterView view,ImmutableArray<FuturesBlotterView> summaries,Func<string,bool> sideSchedules,TradeQueryCoverage? queryCoverage=null)=>new(view,summaries,null,null,null,[],sideSchedules,queryCoverage:queryCoverage);
 
     internal int Positions{get;}=(futures?.Positions??0)+(swaps?.Positions??0)+(ppas?.Positions??0)+(gas?.Positions??0)+(crude?.Positions??0)+(options?.Positions??0)+(lng?.Positions??0)+(parkLoan?.Positions??0)+(custody?.Positions??0)+(transport?.Positions??0)+
         (additional.IsDefault?0:additional.Sum(p=>p.Positions));
@@ -76,7 +76,7 @@ internal sealed class BlotterRun(FuturesBlotterView view,ImmutableArray<FuturesB
         List<JsonObject> all=[..rows];
         return new(TradingBlotter.Project(view,all,futures?.EvaluatedContracts??0,futures?.Totals??new JsonArray(),
             new(swaps?.Positions??0,swaps?.Valuations??0,swaps?.SupplementalMarketLoads??0,(gas as GasBlotter.GasRun)?.PreparationWork,swaps?.PreparationWork,
-                (options as FuturesOptionBlotter.OptionRun)?.PreparationWork)),TradingBlotter.Summarize(summaries,all));
+                (options as FuturesOptionBlotter.OptionRun)?.PreparationWork),queryCoverage),TradingBlotter.Summarize(summaries,all));
     }
 
     // The whole run, collected.

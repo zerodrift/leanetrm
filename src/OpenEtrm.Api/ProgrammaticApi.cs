@@ -72,8 +72,7 @@ public sealed record ApiTradingDirectoryRequest(
 public sealed record ApiTradingPositionsRequest(
     [property: JsonRequired] ApiContextInput Context,
     [property: JsonRequired] Guid CloseId,
-    [property: JsonRequired] ImmutableArray<Guid> BookIds,
-    [property: JsonRequired] ImmutableArray<Guid> PortfolioIds,
+    [property: JsonRequired] JsonElement Query,
     [property: JsonRequired] int Offset,
     [property: JsonRequired] int Limit);
 
@@ -504,10 +503,10 @@ public static class ProgrammaticApi
 
         v1.MapPost("/trading/positions", (HttpContext c, ApiTradingPositionsRequest body) =>
         {
-            RequireGuidArray(body.BookIds, "bookIds");
-            RequireGuidArray(body.PortfolioIds, "portfolioIds");
+            if (body.Query.ValueKind != JsonValueKind.Object)
+                throw new MarketDataException("trade_query_invalid", "Supply an explicit trade_query_v1 object in 'query'.");
             return ExecuteTrading(c, database, body.Context, body.CloseId, scenario: false,
-                (connection, view, ct) => tradeReads.Positions(connection, view, body.BookIds, body.PortfolioIds, body.Offset, body.Limit, ct));
+                (connection, view, ct) => tradeReads.Positions(connection, view, body.Query, body.Offset, body.Limit, ct));
         });
 
         v1.MapPost("/trading/blotter", (HttpContext c, ApiTradingBlotterRequest body) =>
@@ -708,8 +707,8 @@ public static class ProgrammaticApi
 
     private static void RequireTradingView(FuturesBlotterView? view)
     {
-        if (view is null || view.BookIds.IsDefault || view.PortfolioIds.IsDefault || view.GroupBy.IsDefault || view.Measures.IsDefault)
-            throw new MarketDataException("blotter_view", "Supply a complete blotter view with explicit bookIds, portfolioIds, groupBy and measures arrays.");
+        if (view is null || view.Query.ValueKind != JsonValueKind.Object || view.GroupBy.IsDefault || view.Measures.IsDefault)
+            throw new MarketDataException("blotter_view", "Supply a complete blotter view with an explicit trade_query_v1 query object and groupBy and measures arrays.");
     }
 
     private static void RequireRiskInputs(
@@ -944,18 +943,121 @@ public static class ProgrammaticSchema
                             ["contracts"] = EnumSchema(CurveDisplay.Live, CurveDisplay.All)
                         },
                         ["version", "contracts"]),
+                    ["TradeQueryV1"] = new JsonObject
+                    {
+                        ["oneOf"] = new JsonArray
+                        {
+                            StrictObject(
+                                new JsonObject
+                                {
+                                    ["version"] = new JsonObject
+                                    {
+                                        ["type"] = "integer",
+                                        ["const"] = TradeQuery.SchemaVersion
+                                    },
+                                    ["mode"] = EnumSchema(TradeQuery.ModeQuery),
+                                    ["scope"] = Nullable(StrictObject(
+                                        new JsonObject
+                                        {
+                                            ["portfolioIds"] = Nullable(ArrayOf(uuidSchema.DeepClone(), maxItems: TradeQuery.MaxSelectorItems)),
+                                            ["bookIds"] = Nullable(ArrayOf(uuidSchema.DeepClone(), maxItems: TradeQuery.MaxSelectorItems))
+                                        },
+                                        [])),
+                                    ["filters"] = Nullable(StrictObject(
+                                        new JsonObject
+                                        {
+                                            ["instrumentTypes"] = Nullable(ArrayOf(StringSchema(minLength: 1, maxLength: 64), minItems: 1, maxItems: TradeQuery.MaxSelectorItems)),
+                                            ["legalEntityIds"] = Nullable(ArrayOf(uuidSchema.DeepClone(), minItems: 1, maxItems: TradeQuery.MaxSelectorItems)),
+                                            ["counterpartyIds"] = Nullable(ArrayOf(uuidSchema.DeepClone(), minItems: 1, maxItems: TradeQuery.MaxSelectorItems)),
+                                            ["traderIds"] = Nullable(ArrayOf(uuidSchema.DeepClone(), minItems: 1, maxItems: TradeQuery.MaxSelectorItems)),
+                                            ["commodities"] = Nullable(StrictObject(
+                                                new JsonObject
+                                                {
+                                                    ["op"] = EnumSchema("any_in", "all_in"),
+                                                    ["codes"] = ArrayOf(new JsonObject { ["type"] = "string", ["minLength"] = 1, ["maxLength"] = 64, ["pattern"] = "^[a-z][a-z0-9_.-]{0,63}$" }, minItems: 1, maxItems: TradeQuery.MaxSelectorItems)
+                                                },
+                                                ["op", "codes"])),
+                                            ["currencies"] = Nullable(ArrayOf(new JsonObject { ["type"] = "string", ["minLength"] = 1, ["maxLength"] = 64, ["pattern"] = "^[a-z][a-z0-9_.-]{0,63}$" }, minItems: 1, maxItems: TradeQuery.MaxSelectorItems)),
+                                            ["tradeReferences"] = Nullable(new JsonObject
+                                            {
+                                                ["oneOf"] = new JsonArray
+                                                {
+                                                    StrictObject(
+                                                        new JsonObject
+                                                        {
+                                                            ["op"] = EnumSchema("in"),
+                                                            ["values"] = ArrayOf(IntSchema(1, int.MaxValue), minItems: 1, maxItems: TradeQuery.MaxTradeReferenceValues)
+                                                        },
+                                                        ["op", "values"]),
+                                                    StrictObject(
+                                                        new JsonObject
+                                                        {
+                                                            ["op"] = EnumSchema("range"),
+                                                            ["from"] = IntSchema(1, int.MaxValue),
+                                                            ["to"] = IntSchema(1, int.MaxValue)
+                                                        },
+                                                        ["op", "from", "to"])
+                                                }
+                                            }),
+                                            ["tradeDate"] = Nullable(StrictObject(
+                                                new JsonObject
+                                                {
+                                                    ["from"] = Nullable(dateSchema.DeepClone()),
+                                                    ["to"] = Nullable(dateSchema.DeepClone())
+                                                },
+                                                [])),
+                                            ["deliveryWindow"] = Nullable(StrictObject(
+                                                new JsonObject
+                                                {
+                                                    ["op"] = EnumSchema("overlaps", "contained_within", "starts_between", "ends_between"),
+                                                    ["from"] = dateSchema.DeepClone(),
+                                                    ["to"] = dateSchema.DeepClone()
+                                                },
+                                                ["op", "from", "to"])),
+                                            ["maturityWindow"] = Nullable(StrictObject(
+                                                new JsonObject
+                                                {
+                                                    ["from"] = Nullable(dateSchema.DeepClone()),
+                                                    ["to"] = Nullable(dateSchema.DeepClone())
+                                                },
+                                                [])),
+                                            ["lifecycleStatuses"] = Nullable(ArrayOf(EnumSchema("active", "terminated", "closed", "expired"), minItems: 1, maxItems: 4))
+                                        },
+                                        []))
+                                },
+                                ["version", "mode"]),
+                            StrictObject(
+                                new JsonObject
+                                {
+                                    ["version"] = new JsonObject
+                                    {
+                                        ["type"] = "integer",
+                                        ["const"] = TradeQuery.SchemaVersion
+                                    },
+                                    ["mode"] = EnumSchema(TradeQuery.ModeExplicitTrades),
+                                    ["scope"] = Nullable(StrictObject(
+                                        new JsonObject
+                                        {
+                                            ["portfolioIds"] = Nullable(ArrayOf(uuidSchema.DeepClone(), maxItems: TradeQuery.MaxSelectorItems)),
+                                            ["bookIds"] = Nullable(ArrayOf(uuidSchema.DeepClone(), maxItems: TradeQuery.MaxSelectorItems))
+                                        },
+                                        [])),
+                                    ["tradeIds"] = ArrayOf(uuidSchema.DeepClone(), minItems: 1, maxItems: TradeQuery.MaxExplicitTrades)
+                                },
+                                ["version", "mode", "tradeIds"])
+                        }
+                    },
                     ["FuturesBlotterView"] = StrictObject(
                         new JsonObject
                         {
                             ["mode"] = Nullable(StringSchema()),
-                            ["bookIds"] = ArrayOf(uuidSchema.DeepClone()),
-                            ["portfolioIds"] = ArrayOf(uuidSchema.DeepClone()),
+                            ["query"] = Ref("#/components/schemas/TradeQueryV1"),
                             ["groupBy"] = ArrayOf(StringSchema()),
                             ["measures"] = ArrayOf(StringSchema()),
                             ["pivotConvention"] = Nullable(StringSchema()),
                             ["priceNumericalPolicy"] = Nullable(StringSchema())
                         },
-                        ["bookIds", "portfolioIds", "groupBy", "measures"]),
+                        ["query", "groupBy", "measures"]),
                     ["RiskJobRun"] = StrictObject(
                         new JsonObject
                         {
@@ -1083,18 +1185,17 @@ public static class ProgrammaticSchema
                 },
                 ["/api/v1/trading/positions"] = new JsonObject
                 {
-                    ["post"] = Op("listTradingPositions", "Read paged retained booking facts for explicit books/portfolios under an explicit close and knowledge context.", ["ReadMarketData", "ReadTrades"],
+                    ["post"] = Op("listTradingPositions", "Read paged retained booking facts for a trade query under an explicit close and knowledge context.", ["ReadMarketData", "ReadTrades"],
                         StrictObject(
                             new JsonObject
                             {
                                 ["context"] = contextRef.DeepClone(),
                                 ["closeId"] = uuidSchema.DeepClone(),
-                                ["bookIds"] = ArrayOf(uuidSchema.DeepClone()),
-                                ["portfolioIds"] = ArrayOf(uuidSchema.DeepClone()),
+                                ["query"] = Ref("#/components/schemas/TradeQueryV1"),
                                 ["offset"] = IntSchema(0),
                                 ["limit"] = IntSchema(1, 64)
                             },
-                            ["context", "closeId", "bookIds", "portfolioIds", "offset", "limit"]))
+                            ["context", "closeId", "query", "offset", "limit"]))
                 },
                 ["/api/v1/trading/blotter"] = new JsonObject
                 {

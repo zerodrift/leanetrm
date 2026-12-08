@@ -164,7 +164,7 @@ def run_checks(url, query, manifest, *, run_worker):
         rf = next(f for f in rc.call('workspace')['frames'] if f['at'].startswith(DAY))
         blotter_on = rc.call('trading/blotter', {
             'context': {'snapshotId': rf['id'], 'knowledgeMode': 'current', 'convention': TRADING},
-            'view': {'mode': 'trades', 'bookIds': [book_on], 'portfolioIds': [], 'groupBy': [], 'measures': [], 'pivotConvention': None},
+            'view': {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [book_on]}}, 'groupBy': [], 'measures': [], 'pivotConvention': None},
         }, timeout=TIMEOUT)
         retained = {'snapshotId': rf['id'], 'convention': TRADING, 'knowledgeMode': 'retained', 'contextId': blotter_on['context']['contextId']}
         rc.select_inputs(blotter_on['context'])

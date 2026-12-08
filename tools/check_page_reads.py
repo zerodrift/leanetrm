@@ -80,8 +80,7 @@ def run_checks(c, check, direct_reads):
     c.call('profile', {'profile': 'trader'})
     context = {'snapshotId': frame['id'], 'convention': 'trading_workspace_v1',
                'knowledgeMode': 'current'}
-    view = {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [],
-            'measures': [], 'pivotConvention': None}
+    view = {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}
     priced = {"bookingCatalog": "priced_contracts"}
     combined = c.call("trading/workspace", {"context": context, "view": view, **priced})
     check('one workspace read binds its catalog and blotter to the same context and As of',

@@ -367,7 +367,7 @@ def composed_checks(fixture,query,manifest):
     print('PASS composed PPA: independent four-side oracle, exact replay, retained terms and capacity boundaries',flush=True)
 
     context=dict(snapshotId=fixture.frame,convention='trading_workspace_v1',knowledgeMode='current')
-    view=dict(mode='trades',bookIds=[book],portfolioIds=[],groupBy=[],measures=[],pivotConvention=None,priceNumericalPolicy=None)
+    view=dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [book]}}, groupBy=[], measures=[], pivotConvention=None, priceNumericalPolicy=None)
     workspace=fixture.client.call('trading/workspace',dict(context=context,view=view,bookingCatalog='directory',summaries=[]))
     rows=workspace['blotter']['holdings'];assert len(rows)==1 and Fraction(rows[0]['presentValue'])==expected
     retained={**context,'knowledgeMode':'retained','contextId':workspace['catalog']['context']['contextId']}

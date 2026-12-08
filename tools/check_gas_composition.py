@@ -48,11 +48,11 @@ def run_checks(
     assert reopened['terms']['physicalSides']==body['physicalSides'], (reopened['terms']['physicalSides'],body['physicalSides'])
     assert c.call('gas/composition/status',{'operationId':body['operationId']})==booked
     shared={**context,'convention':'trading_workspace_v1'}
-    facts=c.call('trading/positions',{'context':shared,'bookIds':[],'portfolioIds':[],'offset':0,'limit':64})
+    facts=c.call('trading/positions',{'context': shared, 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'offset': 0, 'limit': 64})
     fact=next(p for p in facts['positions'] if p['tradeId']==booked['tradeId'])
     assert fact['instrumentType']=='physical_gas' and fact['bindingId']==booked['instrumentId']
     assert fact['bookedQuantity'] is None and fact['bookedUnit'] is None
-    view={'mode':'trades','bookIds':[],'portfolioIds':[],'groupBy':[],'measures':[],'pivotConvention':None}
+    view={'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}
     report=c.call('trading/blotter',{'context':shared,'view':view})
     holding=next(h for h in report['holdings'] if h['tradeId']==booked['tradeId'])
     assert Decimal(holding['presentValue'])==64 and holding['quantity'] is None

@@ -2793,9 +2793,6 @@ def main():
                 from check_perspectives import run_checks as check_perspectives
 
                 check_perspectives(url, query, browsers)
-                from check_trade_queries import run_checks as check_trade_queries
-
-                check_trade_queries(url, query, browsers)
                 from check_risk_run_definitions import (
                     run_checks as check_risk_run_definitions,
                 )
@@ -2814,6 +2811,9 @@ def main():
                 check_futures_storage(query,manifest,psql,env)
                 from check_futures_amendments import run_checks as check_amendments
                 check_amendments(url,query,manifest,psql,env)
+                from check_trade_queries import run_checks as check_trade_queries
+
+                check_trade_queries(url, query, browsers)
                 adapter_fixture=temporary/'adapter-fixture.json'
                 adapter_fixture.write_text(json.dumps(workspace))
                 subprocess.run([str(dotnet),'run','--project','tests/OpenEtrm.Api.Checks','--',str(adapter_fixture)],cwd=ROOT,env=env,check=True,timeout=60)

@@ -2,7 +2,7 @@
 from collections.abc import Callable, Mapping
 from uuid import UUID, uuid4
 
-from preview_client import PreviewClient
+from preview_client import PreviewClient, whole_scope_query
 
 
 def run_checks(
@@ -32,8 +32,7 @@ def run_checks(
     }
     view = {
         "mode": "trades",
-        "bookIds": [],
-        "portfolioIds": [],
+        "query": whole_scope_query(),
         "groupBy": [],
         "measures": [],
         "pivotConvention": None,
@@ -197,35 +196,38 @@ def run_checks(
             f"INSERT INTO security.reference_catalog_scopes VALUES('{reference}','{tenant}','{workspace}','{access}');"
         )
     book = full["catalog"]["books"][0]["id"]
-    for invalid in [
-        {**view, "bookIds": [str(uuid4())]},
-        {**view, "bookIds": [book, book]},
-        {**view, "mode": "unknown"},
-        {
-            **view,
-            "mode": "pivot",
-            "groupBy": ["contract"],
-            "measures": ["lots"],
-            "pivotConvention": "unknown",
-        },
+    for invalid, expected_code in [
+        ({**view, "query": whole_scope_query([str(uuid4())])}, "trade_query_unavailable_selector"),
+        ({**view, "query": whole_scope_query([book, book])}, "trade_query_invalid"),
+        ({**view, "mode": "unknown"}, "blotter_view"),
+        (
+            {
+                **view,
+                "mode": "pivot",
+                "groupBy": ["contract"],
+                "measures": ["lots"],
+                "pivotConvention": "unknown",
+            },
+            "blotter_view",
+        ),
     ]:
         error = c.call("trading/workspace", {**request, "view": invalid}, expected=422)
         check(
             "empty directory rejects invalid view or scope",
-            error["code"] == "blotter_view",
+            error["code"] == expected_code,
         )
     error = c.call(
         "trading/workspace",
         {
             **request,
-            "view": {**view, "bookIds": [book]},
-            "summaries": [{**grouped, "bookIds": [book, book]}],
+            "view": {**view, "query": whole_scope_query([book])},
+            "summaries": [{**grouped, "query": whole_scope_query([book, book])}],
         },
         expected=422,
     )
     check(
         "empty directory rejects a summary that repeats a book its view names once",
-        error["code"] == "blotter_view",
+        error["code"] == "trade_query_invalid",
     )
     for profile in ["viewer", "admin"]:
         c.call("profile", {"profile": profile})
@@ -252,8 +254,7 @@ def run_nonempty_checks(
     frame = next(f for f in data["frames"] if f["at"].startswith("2020-12-18"))
     view = {
         "mode": "trades",
-        "bookIds": [],
-        "portfolioIds": [],
+        "query": whole_scope_query(),
         "groupBy": [],
         "measures": [],
         "pivotConvention": None,

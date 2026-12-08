@@ -15,8 +15,13 @@ internal static class IsoFtrBlotter
         ImmutableArray<Guid> books,
         ImmutableArray<Guid> portfolios,
         CancellationToken ct,
-        TradePositionSelection? position = null) =>
-        new(connection, database, frame, await IsoFtrPositions.Read(connection, database.Manifest, books, portfolios, ct, position));
+        TradePositionSelection? position = null,
+        TradeQueryResolution? query = null)
+    {
+        var trades = query?.TradeIdsFor(IsoFtrPositions.Type);
+        if (trades is { IsEmpty: true }) return new(connection, database, frame, []);
+        return new(connection, database, frame, await IsoFtrPositions.Read(connection, database.Manifest, books, portfolios, ct, position, trades: trades));
+    }
 
     private static bool IsPositionUnavailable(MarketDataException ex) => ex.Code is
         "iso_ftr_mta_missing" or

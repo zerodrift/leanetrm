@@ -122,7 +122,7 @@ def run_checks(url, manifest, query):
     risk_live=risk.call('market/live',{'snapshotId':risk_seed['id'],'policy':'selected_facts_latest_committed_corrections_v1'})
     risk_stream=Events(risk,risk_live['live']['id'])
     try:
-        view={'mode':'trades','bookIds':[],'portfolioIds':[],'groupBy':[],'measures':[],'pivotConvention':None}
+        view={'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}
         def context(update,convention='trading_workspace_v1'):
             return {'snapshotId':update['frame']['id'],'knowledgeMode':'retained','contextId':update['context']['contextId'],'convention':convention}
         first=risk_stream.next()['data']

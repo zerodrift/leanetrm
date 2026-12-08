@@ -33,11 +33,17 @@ static class TableViewChecks
 
     public static void Run()
     {
-        // Version 6 is the only version: it records whether the sidebar lists the view beside the desk grouping, grid, column split, pane arrangement and chart.
+        var emptyQuery=new Dictionary<string,object?>
+        {
+            ["version"]=1,
+            ["mode"]="query",
+            ["scope"]=new Dictionary<string,object?>{["portfolioIds"]=Array.Empty<string>(),["bookIds"]=Array.Empty<string>()}
+        };
+        // Version 7 is the only version: it stores a canonical server-side tradeQuery in place of legacy bookIds/portfolioIds.
         var layout=new Dictionary<string,object?>
         {
-            ["version"]=6,["sidebar"]=true,["name"]="My trades",["mode"]="trades",["rowGroup"]="book",
-            ["columns"]=new[]{"book","quantity","unit","priceUnit"},["bookIds"]=Array.Empty<string>(),["portfolioIds"]=Array.Empty<string>(),
+            ["version"]=7,["sidebar"]=true,["name"]="My trades",["mode"]="trades",["rowGroup"]="book",
+            ["columns"]=new[]{"book","quantity","unit","priceUnit"},["tradeQuery"]=emptyQuery,
             ["groupBy"]=Array.Empty<string>(),["measures"]=Array.Empty<string>(),["query"]="Jan",
             ["columnFilters"]=new Dictionary<string,string>{{"book","Book A"},{"quantity",">= 100.000000000000000001"}},
             ["splitBy"]=Array.Empty<string>(),
@@ -46,7 +52,21 @@ static class TableViewChecks
             ["chart"]=new {visible=true,measure="quantity",kind="bar"}
         };
         TableViews.Validate(Element(layout));
-        Console.WriteLine("PASS account layout accepts explicit presentation choices");
+        Console.WriteLine("PASS account layout v7 accepts explicit presentation choices and canonical tradeQuery");
+        var filteredQuery=new Dictionary<string,object?>
+        {
+            ["version"]=1,
+            ["mode"]="query",
+            ["scope"]=new Dictionary<string,object?>{["portfolioIds"]=Array.Empty<string>(),["bookIds"]=new[]{Guid.NewGuid().ToString("D")}},
+            ["filters"]=new Dictionary<string,object?>
+            {
+                ["instrumentTypes"]=new[]{"financial_swap","future"},
+                ["commodities"]=new Dictionary<string,object?>{["op"]="any_in",["codes"]=new[]{"power"}},
+                ["lifecycleStatuses"]=new[]{"active"}
+            }
+        };
+        TableViews.Validate(Element(With(layout,("tradeQuery",filteredQuery))));
+        Console.WriteLine("PASS account layout v7 retains filtered trade_query_v1 predicates");
         var commissionLayout=With(layout,("columns",new[]{"book","commissions","unit"}),
             ("columnFilters",new Dictionary<string,string>{{"commissions","Unpaid"}}),
             ("grid",new {order=new[]{"book","commissions","unit"},widths=new Dictionary<string,int>{{"commissions",220}},sort=new[]{new {key="commissions",direction="asc"}}}));
@@ -69,19 +89,20 @@ static class TableViewChecks
         foreach(var sidebar in new object?[]{null,"true",1})Refuses(With(layout,("sidebar",sidebar)),"a sidebar choice that is not true or false");
         Refuses(Without(layout,"sidebar"),"a layout that leaves its sidebar choice out");
         Console.WriteLine("PASS rejects a sidebar choice that is not stated as true or false");
-        // Layouts of versions 1 to 5 are refused: each as that version stored it, and as the current layout under that version.
-        var version5=Without(layout,"panes");version5["version"]=5;
+        // Layouts of versions 1 to 6 are refused: each as that version stored it, and as the current layout under that version.
+        var version6=Without(layout,"tradeQuery");version6["version"]=6;version6["bookIds"]=Array.Empty<string>();version6["portfolioIds"]=Array.Empty<string>();
+        var version5=Without(version6,"panes");version5["version"]=5;
         var version4=Without(version5,"sidebar");version4["version"]=4;
         var version3=Without(version4,"rowGroup");version3["version"]=3;
         var version2=new Dictionary<string,object?>(version3){["version"]=2,["chart"]=new {visible=true,measure="quantity"}};
         var version1=Without(version2,"splitBy","grid","chart");version1["version"]=1;
-        foreach(var (version,stored) in new[]{(1,version1),(2,version2),(3,version3),(4,version4),(5,version5)})
+        foreach(var (version,stored) in new[]{(1,version1),(2,version2),(3,version3),(4,version4),(5,version5),(6,version6)})
         {
             Refuses(stored,"a version "+version+" layout");
             Refuses(With(layout,("version",version)),"the current layout stamped as version "+version);
             Console.WriteLine("PASS rejects layouts saved by version "+version);
         }
-        foreach(var version in new object?[]{0,7,"6",null})Refuses(With(layout,("version",version)),"version "+JsonSerializer.Serialize(version));
+        foreach(var version in new object?[]{0,8,"7",null})Refuses(With(layout,("version",version)),"version "+JsonSerializer.Serialize(version));
         Console.WriteLine("PASS rejects layouts of a version this release does not know");
         // A pane arrangement is the Blotter's four panes once each, at most three splits deep, ratios 0.05 to 0.95, the grid never collapsed.
         TableViews.Validate(Element(With(layout,("panes",Panes(Split(0.3,Group("grid"),Group("summary","details","charts")),"charts","details")))));
@@ -124,7 +145,11 @@ static class TableViewChecks
         foreach(var patch in new Dictionary<string,object?>[] {
             new(){{"snapshotId",Guid.NewGuid()}}, new(){{"actorId",Guid.NewGuid()}},
             new(){{"mode","pivot"}}, new(){{"columns",new[]{"unknown"}}},
-            new(){{"bookIds",new[]{"invented"}}}, new(){{"query",new string('x',201)}},
+            new(){{"tradeQuery",new Dictionary<string,object?>{["version"]=1,["mode"]="query",["scope"]=new Dictionary<string,object?>{["bookIds"]=new[]{"invented"}}}}},
+            new(){{"tradeQuery",new Dictionary<string,object?>{["version"]=2,["mode"]="query"}}},
+            new(){{"tradeQuery",null}},
+            new(){{"bookIds",Array.Empty<string>()}},
+            new(){{"query",new string('x',201)}},
             new(){{"columnFilters",new Dictionary<string,string>{{"permission","BookTrade"}}}}
         })
         {

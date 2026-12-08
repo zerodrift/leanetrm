@@ -363,14 +363,7 @@ def run_preview_checks(url: str, query: Query) -> None:
         "knowledgeMode": "current",
     }
 
-    view = {
-        "mode": "trades",
-        "bookIds": list(BOOKS),
-        "portfolioIds": [],
-        "groupBy": [],
-        "measures": [],
-        "pivotConvention": None,
-    }
+    view = {"mode": "trades", "query": {"version": 1, "mode": "query", "scope": {"portfolioIds": [], "bookIds": list(BOOKS)}}, "groupBy": [], "measures": [], "pivotConvention": None}
     totals = {
         **view,
         "mode": "pivot",

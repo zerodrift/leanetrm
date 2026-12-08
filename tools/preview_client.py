@@ -20,6 +20,21 @@ def initial_frame(workspace, effective_on):
     return frames[0]
 
 
+def whole_scope_query(
+    book_ids: tuple[str, ...] | list[str] = (),
+    portfolio_ids: tuple[str, ...] | list[str] = (),
+) -> dict[str, object]:
+    """Build a canonical trade_query_v1 dynamic query scoped to books and/or portfolios."""
+    return {
+        "version": 1,
+        "mode": "query",
+        "scope": {
+            "portfolioIds": list(portfolio_ids),
+            "bookIds": list(book_ids),
+        },
+    }
+
+
 def _utc_instant(at):
     value = datetime.fromisoformat(at)
     if value.tzinfo is None or value.utcoffset() != timedelta(0):

@@ -49,14 +49,7 @@ RISK_WORKER_DEFINER_FUNCTIONS = (
     ("security", "read_iso_arr_clearing_evidence"),
 )
 
-TRADES_VIEW: dict[str, Any] = {
-    "mode": "trades",
-    "bookIds": [],
-    "portfolioIds": [],
-    "groupBy": [],
-    "measures": [],
-    "pivotConvention": None,
-}
+TRADES_VIEW: dict[str, Any] = {"mode": "trades", "query": {"version": 1, "mode": "query", "scope": {"portfolioIds": [], "bookIds": []}}, "groupBy": [], "measures": [], "pivotConvention": None}
 
 
 def _sha256_hex(text: str) -> str:

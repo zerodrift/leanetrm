@@ -141,7 +141,10 @@ static partial class PageReports
         if(Panel(report,panelId) is not {} panel)return null;
         if(panel.Raw.TryGetProperty("view",out var view))return BlotterDigestView.Parse(view);
         if(panel.Call?.Arguments is BlotterArguments blotter)
-            return new(blotter.View.Mode!,blotter.View.BookIds,blotter.View.PortfolioIds,blotter.View.GroupBy,blotter.View.Measures,null);
+        {
+            var parsed=TradeQuery.Parse(blotter.View.Query,TradeQueryRegistry.Default.ProductCodes);
+            return new(blotter.View.Mode!,parsed.Scope.BookIds,parsed.Scope.PortfolioIds,blotter.View.GroupBy,blotter.View.Measures,null,blotter.View.Query);
+        }
         return null;
     }
 
@@ -278,8 +281,9 @@ static partial class PageReports
             if(hasView&&call.Arguments is BlotterArguments blotter)
             {
                 var view=BlotterDigestView.Parse(digestView);var selected=blotter.View;
-                if(view.Mode!=selected.Mode||!view.BookIds.ToHashSet().SetEquals(selected.BookIds)||
-                    !view.PortfolioIds.ToHashSet().SetEquals(selected.PortfolioIds)||
+                var selectedScope=TradeQuery.Parse(selected.Query,TradeQueryRegistry.Default.ProductCodes).Scope;
+                if(view.Mode!=selected.Mode||!view.BookIds.ToHashSet().SetEquals(selectedScope.BookIds)||
+                    !view.PortfolioIds.ToHashSet().SetEquals(selectedScope.PortfolioIds)||
                     view.Mode=="pivot"&&(!view.GroupBy.SequenceEqual(selected.GroupBy)||!view.Measures.SequenceEqual(selected.Measures)))
                     throw ToolInput.Invalid();
             }

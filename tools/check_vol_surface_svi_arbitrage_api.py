@@ -182,14 +182,7 @@ def run_standalone(
                     "knowledgeMode": "current",
                     "convention": TRADING,
                 },
-                "view": {
-                    "mode": "trades",
-                    "bookIds": [book_on],
-                    "portfolioIds": [],
-                    "groupBy": [],
-                    "measures": [],
-                    "pivotConvention": None,
-                },
+                "view": {"mode": "trades", "query": {"version": 1, "mode": "query", "scope": {"portfolioIds": [], "bookIds": [book_on]}}, "groupBy": [], "measures": [], "pivotConvention": None},
             },
             timeout=TIMEOUT,
         )

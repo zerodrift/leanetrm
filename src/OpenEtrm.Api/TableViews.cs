@@ -19,7 +19,7 @@ public static class TableViews
     // How the desk groups trade rows; null is a flat list.
     private static readonly string[] RowGroups=["book","market","instrumentType"];
     // The only layout version. Layouts of an earlier version are not migrated and cannot be saved.
-    private const int Version=6;
+    private const int Version=7;
     // The Blotter's dock: these panes exactly once, splits at most three deep, ratios within the range, the positions grid never collapsed.
     private static readonly string[] Panes=["summary","grid","details","charts"];
     private const int MaxPaneDepth=3;
@@ -71,7 +71,7 @@ public static class TableViews
     {
         try
         {
-            var fields=new[]{"version","name","sidebar","mode","rowGroup","columns","bookIds","portfolioIds","groupBy","measures","query","columnFilters","splitBy","grid","panes","chart"};
+            var fields=new[]{"version","name","sidebar","mode","rowGroup","columns","tradeQuery","groupBy","measures","query","columnFilters","splitBy","grid","panes","chart"};
             if(layout.ValueKind!=JsonValueKind.Object)throw Invalid();
             if(layout.GetProperty("version").GetInt32()!=Version||layout.EnumerateObject().Count()!=fields.Length||layout.EnumerateObject().Select(p=>p.Name).Distinct().Count()!=fields.Length||layout.EnumerateObject().Any(p=>!fields.Contains(p.Name)))throw Invalid();
             var name=layout.GetProperty("name").GetString();
@@ -82,11 +82,7 @@ public static class TableViews
                 if(list.Length>allowed.Length||list.Distinct().Count()!=list.Length||list.Any(v=>!allowed.Contains(v)))throw Invalid();
                 return list;
             }
-            foreach(var key in new[]{"bookIds","portfolioIds"})
-            {
-                var ids=layout.GetProperty(key).EnumerateArray().Select(v=>v.GetString()).ToArray();
-                if(ids.Length>256||ids.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=ids.Length||ids.Any(v=>!Guid.TryParseExact(v,"D",out _)))throw Invalid();
-            }
+            _=TradeQuery.Parse(layout.GetProperty("tradeQuery"),TradeQueryRegistry.Default.ProductCodes);
             var columns=List("columns",Columns);var dimensions=List("groupBy",Dimensions);var measures=List("measures",Measures);
             var mode=layout.GetProperty("mode").GetString();
             if(layout.GetProperty("sidebar").ValueKind is not(JsonValueKind.True or JsonValueKind.False))throw Invalid();
@@ -116,6 +112,7 @@ public static class TableViews
             if(chart.GetProperty("visible").GetBoolean()&&chartMeasure=="lots"&&mode=="pivot"&&!dimensions.Contains("contract"))throw Invalid();
             if(System.Text.Encoding.UTF8.GetByteCount(layout.GetRawText())>24000)throw Invalid();
         }
+        catch(MarketDataException){throw Invalid();}
         catch(Exception e) when(e is InvalidOperationException or KeyNotFoundException or FormatException or OverflowException){throw Invalid();}
     }
 
@@ -141,6 +138,8 @@ public static class TableViews
     {
         Validate(request.Layout);
         await Lock(connection,ct);
+        var parsedQuery=TradeQuery.Parse(request.Layout.GetProperty("tradeQuery"),TradeQueryRegistry.Default.ProductCodes);
+        await TradeQueryStore.CheckSavedQueryProductPermissions(connection,parsedQuery,TradeQueryRegistry.Default,ct);
         var name=request.Layout.GetProperty("name").GetString()!;
         var existing=await Read(connection,ct);
         var prior=existing.SingleOrDefault(v=>v.GetProperty("layout").GetProperty("name").GetString()==name);

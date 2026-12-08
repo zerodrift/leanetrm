@@ -130,8 +130,7 @@ def run_benchmark(url, manifest, query, *, dotnet, api_pid, run_id, owned_root, 
     c = seeded(url, manifest, run_id, owned_root)
     frame = next(f for f in c.call('workspace')['frames'] if f['at'].startswith('2020-12-18T16:00:00'))
     context = {'snapshotId': frame['id'], 'convention': 'trading_workspace_v1', 'knowledgeMode': 'current'}
-    view = {'mode': 'trades', 'bookIds': [BOOKS[1]], 'portfolioIds': [], 'groupBy': [], 'measures': [],
-            'pivotConvention': None, 'priceNumericalPolicy': None}
+    view = {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [BOOKS[1]]}}, 'groupBy': [], 'measures': [], 'pivotConvention': None, 'priceNumericalPolicy': None}
     standard = measure(c, retained(c, context, view), api_pid)
     print('BLOTTER_STREAM_STANDARD='+json.dumps({**standard['p50'], 'framesByProduct': standard['framesByProduct']}), flush=True)
     assert standard['positions'] == 33 and standard['unvalued'] == 0, (standard['positions'], standard['unvalued'])
@@ -140,7 +139,7 @@ def run_benchmark(url, manifest, query, *, dotnet, api_pid, run_id, owned_root, 
             return None
         target = Path(owned_root)/f'blotter-browser-{name}.json'
         measured = Path(owned_root)/f'blotter-browser-{name}-result.json'
-        all_books = c.call('trading/workspace', retained(c, context, {**view, 'bookIds': []}))['blotter']
+        all_books = c.call('trading/workspace', retained(c, context, {**view, 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}}))['blotter']
         assert all_books['unvaluedPositions'] == 0, 'Every browser benchmark position must be valued.'
         held = all_books['holdings']
         target.write_text(json.dumps({'suite':'business_browser_v1','url':url,'runId':run_id,
@@ -162,7 +161,7 @@ def run_benchmark(url, manifest, query, *, dotnet, api_pid, run_id, owned_root, 
     start, end = (instant(midnight(day, config['zone'])) for day in (LONG_FROM, LONG_TO))
     # A twenty-year durable booking can outlast one client attempt; the same operation is resumed, never repeated.
     booked, _ = fixture.book_resuming(terms(manifest, 60, LONG_FROM, LONG_TO), start, end, book=LONG_BOOK)
-    long_view = {**view, 'bookIds': [BOOKS[1], LONG_BOOK]}
+    long_view = {**view, 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [BOOKS[1], LONG_BOOK]}}}
     body = retained(c, context, long_view)
     long = measure(c, body, api_pid)
     print('BLOTTER_STREAM_LONG_PPA='+json.dumps({**long['p50'], 'framesByProduct': long['framesByProduct']}), flush=True)
@@ -179,12 +178,12 @@ def run_benchmark(url, manifest, query, *, dotnet, api_pid, run_id, owned_root, 
         fixture.book_resuming(selected, many_start, many_end, book=BOOKS[0])
     # The last contract is booked again at another quantity: its unit price must be reused.
     fixture.book_resuming(selected, many_start, many_end, book=BOOKS[0], quantity='20')
-    many = measure(c, retained(c, context, {**view, 'bookIds':[BOOKS[0]]}), api_pid)
+    many = measure(c, retained(c, context, {**view, 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [BOOKS[0]]}}}), api_pid)
     assert many['uniqueContracts']['ppa'] == MANY_CONTRACTS and many['evaluatedWork']['ppaBindings'] == MANY_CONTRACTS+1
     assert many['unvalued'] == 0
     print('BLOTTER_STREAM_MANY_PPA='+json.dumps(many['p50']), flush=True)
     many_browser = browser_load('many')
-    combined = measure(c, retained(c, context, {**view, 'bookIds': []}), api_pid)
+    combined = measure(c, retained(c, context, {**view, 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}}), api_pid)
     assert combined['unvalued'] == 0
     print('BLOTTER_STREAM_COMBINED='+json.dumps(combined['p50']), flush=True)
 

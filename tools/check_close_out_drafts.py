@@ -35,7 +35,7 @@ def run_checks(url,query,dotnet,owned_root,environment):
     futures_context={'snapshotId':booking['id'],'convention':'contract_lot_execution_pnl_v2','knowledgeMode':'current'}
     swap_context={**futures_context,'convention':SWAP_CONVENTION}
     def blotter(frame):
-        view={'mode':'trades','bookIds':[],'portfolioIds':[],'groupBy':[],'measures':[],'pivotConvention':None}
+        view={'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}
         return {(h['tradeId']):h for h in client.call('trading/blotter',{'context':{**futures_context,'snapshotId':frame['id'],'convention':'trading_workspace_v1'},'view':view})['holdings']}
 
     catalog=client.call('futures/catalog',futures_context)
@@ -198,7 +198,7 @@ def run_checks(url,query,dotnet,owned_root,environment):
     finally:
         client.call('profile',{'profile':'trader'})
     # The daily swap's separate bundle has no frame at the February close: the whole Blotter read there refuses, naming the missing frame.
-    view={'mode':'trades','bookIds':[],'portfolioIds':[],'groupBy':[],'measures':[],'pivotConvention':None}
+    view={'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}
     missing=client.call('trading/blotter',{'context':{**futures_context,'snapshotId':february['id'],'convention':'trading_workspace_v1'},'view':view},expected=422)
     assert (missing['code'],missing['message'])==('market_inputs','A required source is absent from the exact input matrix.'),missing
     print('PASS close-out draft HTTP: the trading read route returns the same reviewed terms twice, refuses with its structured reason and requires current trading authority first',flush=True)

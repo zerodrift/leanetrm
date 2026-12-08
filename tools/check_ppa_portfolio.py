@@ -10,10 +10,10 @@ import time
 from pathlib import Path
 import subprocess
 from uuid import uuid4
-from preview_client import PreviewClient
+from preview_client import PreviewClient, whole_scope_query
 from preview_fixture import trade_booking, futures_brokers
 
-TRADES = {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [], 'measures': [], 'pivotConvention': None}
+TRADES = {'mode': 'trades', 'query': whole_scope_query(), 'groupBy': [], 'measures': [], 'pivotConvention': None}
 MONEY_BY_BOOK = {**TRADES, 'mode': 'pivot', 'groupBy': ['book'], 'measures': ['presentValue', 'executionPnl', 'tradeCount'],
                  'pivotConvention': 'trading_blotter_money_totals_v1'}
 
@@ -26,9 +26,9 @@ def check(name, condition, detail=None):
 def check_blotter(client, query, catalog, frame, book, future, ppa, bundle):
     """The Blotter lists the other-version PPA unvalued, values the rest, and leaves the PPA out of valuation totals."""
     context = {'snapshotId': frame['id'], 'convention': 'trading_workspace_v1', 'knowledgeMode': 'current'}
-    scoped = {**TRADES, 'bookIds': [book]}
+    scoped = {**TRADES, 'query': whole_scope_query([book])}
     read = client.call('trading/workspace', {'context': context, 'view': scoped, 'bookingCatalog': 'directory',
-                                             'summaries': [{**MONEY_BY_BOOK, 'bookIds': [book]}]})
+                                             'summaries': [{**MONEY_BY_BOOK, 'query': whole_scope_query([book])}]})
     rows = {r['tradeId']: r for r in read['blotter']['holdings']}
     check('a book holding a PPA booked under other versions than the close still reads', set(rows) == {future, ppa}, sorted(rows))
     held = json.loads(query(f"SELECT json_build_object('bindingId',binding_id,'quantity',quantity::text,'revision',revision::text) "

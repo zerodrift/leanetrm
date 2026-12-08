@@ -11,7 +11,7 @@ def run_checks(client,frames):
     for forecast_day,next_day in (('2020-12-16','2020-12-17'),('2020-12-17','2020-12-18')):
         frame=next(f for f in frames if f['at'].startswith(forecast_day+'T16'))
         following=next(f for f in frames if f['at'].startswith(next_day+'T16'))
-        held=client.call('trading/blotter',{'context':scope_context(frame),'view':{'mode':'trades','bookIds':[],'portfolioIds':[],'groupBy':[],'measures':[],'pivotConvention':None}})
+        held=client.call('trading/blotter',{'context':scope_context(frame),'view':{'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}})
         trade=next(h for h in held['holdings'] if h['instrumentType']=='future')
         scope={'context':{**scope_context(frame),'knowledgeMode':'retained','contextId':held['context']['contextId']},'bookIds':[trade['bookId']],'portfolioIds':[],'tradeIds':[trade['tradeId']]}
         config=client.call('portfolio/risk/catalog',scope)

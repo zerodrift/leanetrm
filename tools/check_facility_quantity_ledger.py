@@ -434,7 +434,7 @@ def run_checks(url, query, manifest):
                   'convention': 'trading_workspace_v1'}
     offset, fact = 0, None
     while fact is None:
-        positions = client.call('trading/positions', dict(context=inspection, bookIds=[], portfolioIds=[], offset=offset, limit=64))['positions']
+        positions = client.call('trading/positions', dict(context=inspection, query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, offset=offset, limit=64))['positions']
         assert positions, 'The booked facility target must be discoverable without valuation'
         fact = next((p for p in positions if p['tradeId'] == trades[0]['tradeId']), None)
         offset += 64

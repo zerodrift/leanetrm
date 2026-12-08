@@ -100,9 +100,11 @@ The redesign fails, even if it renders, if any of these happen:
   defaults, exact decimal strings are the values, synthetic data, TDD.
 - The constraints of blotter-desk.md stay, including D162 close selection,
   D190/D191 page reporting and the page-performance target (architecture §8).
-- Saved views: `BlotterView` in `web/src/blotter-layout.ts` (version 6) is
-  saved to the account through `table-views/blotter`. Earlier versions are
-  never migrated; they are listed by name and saved again (existing rule).
+- Saved views: `BlotterView` in `web/src/blotter-layout.ts` (version 7, bumped
+  from version 6 by D580 Phase 2 to store the canonical server-side
+  `tradeQuery` instead of standalone `bookIds`/`portfolioIds`) is saved to the
+  account through `table-views/blotter`. Earlier versions (v1–v6) are never
+  silently migrated; they are listed by name and saved again (D541).
 - Reuse before writing new code: the dock model and dock drawing
   (`curve-dock-model.ts`, `curve-dock.ts`), the context-menu module
   (`context-menu.ts`), the position panel (`position-panel.ts`) and the

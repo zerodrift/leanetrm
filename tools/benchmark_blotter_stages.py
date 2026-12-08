@@ -89,7 +89,7 @@ def measured(url, manifest, query, *, dotnet, api_pid, run_id, owned_root, outpu
     expected = seed_gas(c, frame)
     print('BLOTTER_STAGE seeded 63 synthetic positions', flush=True)
     context = dict(snapshotId=frame['id'], convention='trading_workspace_v1', knowledgeMode='current')
-    view = dict(mode='trades', bookIds=[], portfolioIds=[], groupBy=[], measures=[], pivotConvention=None, priceNumericalPolicy=None)
+    view = dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, groupBy=[], measures=[], pivotConvention=None, priceNumericalPolicy=None)
     body = retained(c, context, view)
     result = measure(c, body, api_pid)
     print('BLOTTER_STAGE workspace/stream parity and samples complete: '+json.dumps(result['p50']), flush=True)

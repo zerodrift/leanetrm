@@ -5,7 +5,7 @@ const posts=new Set([
  '/api/async-reads/channels','/api/async-reads/cancel','/api/market/context','/api/market/current',
  '/api/market/closes/history','/api/market/dates','/api/market/last-closes','/api/evaluate','/api/history','/api/market/curve-shapes','/api/market/input-curve-shapes',
  '/api/trading/directory','/api/trading/positions','/api/trading/freshness','/api/trading/changes','/api/trading/workspace',
- '/api/trading/workspace/stream','/api/trading/blotter','/api/trade-formats/read',
+ '/api/trading/workspace/stream','/api/trading/blotter','/api/trading/query/catalog','/api/trading/query/preview','/api/trade-formats/read',
  '/api/futures/catalog','/api/futures/editor','/api/futures/price',
  '/api/swaps/catalog','/api/swaps/editor','/api/swaps/price','/api/swaps/observation-options',
  '/api/options/catalog','/api/options/listings','/api/options/strategy/setup','/api/options/strategy/analyze',

@@ -278,7 +278,7 @@ def run_checks(url, query, manifest):
     assert quoted['curve'] == source['curve'] and quoted['definitionRevisionId'] == source['definitionRevisionId']
     from native_read_transport import select_context_inputs
     quote_inputs=c.call('trading/positions',dict(context=dict(snapshotId=frame['id'],convention='trading_workspace_v1',
-        knowledgeMode='retained',contextId=quoted['contextId']),bookIds=[],portfolioIds=[],offset=0,limit=1))['context']
+        knowledgeMode='retained',contextId=quoted['contextId']), query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, offset=0, limit=1))['context']
     assert quote_inputs['contextId']==quoted['contextId']
     query(runtime(select_context_inputs(catalog_id,quote_inputs)))
     for context, expected in ((before,'0'),(quoted['contextId'],'1')):
@@ -350,10 +350,10 @@ def run_booking_checks(url, query, manifest, *, run_worker):
     assert reopened['terms']['crudeSetupId'] == assignment['crudeSetupId'] and Decimal(reopened['valuation']['presentValue']) == 2000
     assert {k: reopened['valuation'][k] for k in ('pricingSource', 'priceUnit', 'profileName')} == {k: before[k] for k in ('pricingSource', 'priceUnit', 'profileName')}
     shared = {**context, 'convention': 'trading_workspace_v1'}
-    positions = c.call('trading/positions', {'context': shared, 'bookIds': [], 'portfolioIds': [], 'offset': 0, 'limit': 64})
+    positions = c.call('trading/positions', {'context': shared, 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'offset': 0, 'limit': 64})
     position = next(p for p in positions['positions'] if p['tradeId'] == booked['tradeId'])
     assert position['instrumentType'] == 'physical_crude'
-    blotter = c.call('trading/blotter', {'context': shared, 'view': {'mode': 'trades', 'bookIds': [body['bookId']], 'portfolioIds': [], 'groupBy': [], 'measures': [], 'pivotConvention': None}})
+    blotter = c.call('trading/blotter', {'context': shared, 'view': {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [body['bookId']]}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}})
     assert next(p for p in blotter['holdings'] if p['tradeId'] == booked['tradeId'])['grade'] == 'Synthetic delivery grade'
     assert query(f"SELECT s.economic_identity::jsonb->>'contract' FROM trading.crude_memberships m JOIN trading.sides s ON(s.catalog_id,s.id)=(m.catalog_id,m.side_id) WHERE m.catalog_id='{manifest['catalogId']}' AND m.instrument_id='{booked['instrumentId']}' AND m.slot=0;") == 'physical_crude_side_v3'
     # Native and queued risk must use one original factor for the old and mapped holdings.
@@ -426,7 +426,7 @@ def run_booking_checks(url, query, manifest, *, run_worker):
     refused = c.call('crude/operations/read', {'context': context, 'tradeId': booked['tradeId']}, expected=422)
     assert refused['code'] == 'crude_mapped_lifecycle'
     b_context = {**shared, 'snapshotId': selected}
-    b_blotter = c.call('trading/blotter', {'context': b_context, 'view': {'mode':'trades','bookIds':[body['bookId']],'portfolioIds':[],'groupBy':[],'measures':[],'pivotConvention':None}})
+    b_blotter = c.call('trading/blotter', {'context': b_context, 'view': {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [body['bookId']]}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}})
     b_retained = {**b_context, 'knowledgeMode': 'retained', 'contextId': b_blotter['context']['contextId']}
     c.call('profile', {'profile': 'risk'})
     c.select_inputs(b_blotter['context'])

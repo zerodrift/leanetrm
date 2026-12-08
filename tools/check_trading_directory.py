@@ -79,10 +79,10 @@ def run_checks(
         "convention": "trading_workspace_v1",
         "knowledgeMode": "current",
     }
+    from preview_client import whole_scope_query
     view = {
         "mode": "trades",
-        "bookIds": [],
-        "portfolioIds": [],
+        "query": whole_scope_query(),
         "groupBy": [],
         "measures": [],
         "pivotConvention": None,

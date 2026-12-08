@@ -36,15 +36,7 @@ def check_hidden_head_elsewhere(
             f"ALTER TABLE {table} DISABLE TRIGGER USER;{sql}ALTER TABLE {table} ENABLE TRIGGER USER;"
         )
 
-    view = {
-        "mode": "trades",
-        "bookIds": [earlier],
-        "portfolioIds": [],
-        "groupBy": [],
-        "measures": [],
-        "pivotConvention": None,
-        "priceNumericalPolicy": None,
-    }
+    view = {"mode": "trades", "query": {"version": 1, "mode": "query", "scope": {"portfolioIds": [], "bookIds": [earlier]}}, "groupBy": [], "measures": [], "pivotConvention": None, "priceNumericalPolicy": None}
     query(
         f"INSERT INTO trading.books VALUES('{catalog}','{earlier}','d0000000-0000-0000-0000-000000000001','Synthetic earlier gas book',1,'2020-01-01T00:00:00Z');"
     )
@@ -169,7 +161,7 @@ def run_checks(url,query,manifest,run_worker):
     # Denying the exact latest binding cannot expose a previously visible revision.
     query(f"CREATE POLICY synthetic_amend_head_hidden ON trading.gas_instruments AS RESTRICTIVE FOR SELECT TO openetrm_runtime USING(instrument_id<>'{successor['instrumentId']}');")
     try:
-        assert c.call('trading/positions',dict(context=shared,bookIds=[],portfolioIds=[],offset=0,limit=64),expected=422)['code']=='position_facts'
+        assert c.call('trading/positions',dict(context=shared, query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, offset=0, limit=64),expected=422)['code']=='position_facts'
         c.call('tickets/trade',dict(context=context,tradeId=trade,bindingId=successor['instrumentId'],revision=3),expected=422)
         c.call('profile',dict(profile='risk'))
         c.call('portfolio/risk/catalog',scope,expected=422)

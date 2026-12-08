@@ -3,11 +3,12 @@
 import {parseArrangement,type Arrangement} from './dock-model.js';
 import type {GridLayout} from './data-grid.js';
 import {adjustDirections,type AdjustDirection} from './position-actions.js';
-import {blotterColumns,blotterDockRules,blotterPanes,columnsFitMode,quoteUnitsShown,rowGroups,validColumnFilters,validIds,validSort,validPositionKey,validViewName,type BlotterView,type RowGroup} from './blotter-layout.js';
+import {blotterColumns,blotterDockRules,blotterPanes,columnsFitMode,quoteUnitsShown,rowGroups,validColumnFilters,validSort,validPositionKey,validViewName,type BlotterView,type RowGroup} from './blotter-layout.js';
+import {parseTradeQueryV1,type TradeQueryV1} from './trade-query-picker.js';
 
 export type BlotterPane=typeof blotterPanes[number];
 export type BlotterOperation=
-  |{kind:'selectView';name:string}|{kind:'chooseScope';bookIds:string[];portfolioIds:string[]}|{kind:'groupRows';rowGroup:RowGroup}
+  |{kind:'selectView';name:string}|{kind:'setTradeQuery';query:TradeQueryV1}|{kind:'groupRows';rowGroup:RowGroup}
   |{kind:'sort';sort:GridLayout['sort']}|{kind:'filter';query:string;columns:Record<string,string>}|{kind:'chooseColumns';columns:string[]}
   |{kind:'selectPosition';key:string|null}|{kind:'details';open:boolean}|{kind:'arrange';panes:Arrangement}
   |{kind:'collapsePane';pane:BlotterPane;collapsed:boolean}|{kind:'resetLayout'}|{kind:'popOut'}|{kind:'bringBack'}
@@ -40,9 +41,9 @@ export function readBlotterOperation(value:unknown):BlotterOperation{
     case 'selectView':exactly(v,'name');
       if(!validViewName(v.name))throw refuse('a view name is 1 to 60 characters');
       return {kind:v.kind,name:v.name.trim()};
-    case 'chooseScope':exactly(v,'bookIds','portfolioIds');
-      if(!validIds(v.bookIds)||!validIds(v.portfolioIds))throw refuse('books and portfolios are unique identifiers');
-      return {kind:v.kind,bookIds:[...v.bookIds],portfolioIds:[...v.portfolioIds]};
+    case 'setTradeQuery':exactly(v,'query');
+      try{return {kind:v.kind,query:parseTradeQueryV1(v.query)};}
+      catch(error){throw refuse(error instanceof Error?error.message:'the trade query is not valid');}
     case 'groupRows':exactly(v,'rowGroup');
       if(v.rowGroup!==null&&!rowGroups.includes(v.rowGroup as never))throw refuse('that row grouping is not offered');
       return {kind:v.kind,rowGroup:v.rowGroup as RowGroup};

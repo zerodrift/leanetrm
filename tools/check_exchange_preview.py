@@ -83,7 +83,7 @@ def run_checks(url,query=None,manifest=None):
     c.call('trade-formats/save',{**request,'role':'fixed'},expected=422)
     c.call('trade-formats/save',{**request,'format':{**policy,'money':19}},expected=422)
     again=c.call('trade-formats/read',{'context':context,'tradeId':trade});assert next(r for r in again['roles'] if r['role']=='trade')['format']==policy
-    blotter=c.call('trading/blotter',{'context':{**context,'convention':'trading_workspace_v1'},'view':{'mode':'trades','bookIds':[],'portfolioIds':[],'groupBy':[],'measures':[],'pivotConvention':None}})
+    blotter=c.call('trading/blotter',{'context':{**context,'convention':'trading_workspace_v1'},'view':{'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}})
     assert next(h for h in blotter['holdings'] if h['tradeId']==trade)['amountFormat']==policy
     assert all(h['amountFormat']!=policy for h in blotter['holdings'] if h['tradeId']!=trade)
     c.call('profile',{'profile':'risk'});c.call('trade-formats/save',{**request,'expectedRevision':1},expected=403)

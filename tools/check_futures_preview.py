@@ -91,17 +91,18 @@ def run_checks(Client, check):
     admin.call('admin/update', {'operationId': str(uuid4()), 'id': member['id'], 'expectedVersion': disabled['version'], 'name': member['name'], 'enabled': True, 'roles': ['trader']})
     check('restored trading authority sees the unchanged committed obligations', len(other.call('futures/holdings', {**view, 'snapshotId': other_frame['id']})['holdings']) == 4)
 
-    trade_view={'mode':'trades','bookIds':[],'portfolioIds':[],'groupBy':[],'measures':[],'pivotConvention':None}
+    from preview_client import whole_scope_query
+    trade_view={'mode':'trades','query':whole_scope_query(),'groupBy':[],'measures':[],'pivotConvention':None}
     report=lambda selected:trader.call('futures/blotter',{'context':view,'view':selected})
     check('blotter reads individual trades with explicit portfolio and exact context',len(report(trade_view)['holdings'])==4 and all(r['portfolioId'] for r in report(trade_view)['holdings']))
-    a=report({**trade_view,'bookIds':[catalog['books'][0]['id']]})
+    a=report({**trade_view,'query':whole_scope_query([catalog['books'][0]['id']])})
     check('book selection scopes trade rows and backend book totals',len(a['holdings'])==3 and len(a['totals'])==1 and a['totals'][0]['executionPnl']=='10')
     pivot={**trade_view,'mode':'pivot','groupBy':['book','contract'],'measures':['tradeCount','lots','quantity','executionPnl'],'pivotConvention':'futures_blotter_totals_v1'}
     result=report(pivot)
     check('pivot reconciles to exact trade totals without averaging execution prices',len(result['groups'])==2 and sorted(r['quantity'] for r in result['groups'])==['-40','160'] and sorted(r['executionPnl'] for r in result['groups'])==['10','4'])
-    for patch in [{'groupBy':[]},{'groupBy':['book','book']},{'groupBy':['book'],'measures':['lots']},{'measures':['averagePrice']},{'bookIds':[str(uuid4())]},{'portfolioIds':[str(uuid4())]},{'pivotConvention':None}]:
+    for patch, expected_code in [({'groupBy':[]},'blotter_view'),({'groupBy':['book','book']},'blotter_view'),({'groupBy':['book'],'measures':['lots']},'blotter_view'),({'measures':['averagePrice']},'blotter_view'),({'query':whole_scope_query([str(uuid4())])},'trade_query_unavailable_selector'),({'query':whole_scope_query(portfolio_ids=[str(uuid4())])},'trade_query_unavailable_selector'),({'pivotConvention':None},'blotter_view')]:
         error=trader.call('futures/blotter',{'context':view,'view':{**pivot,**patch}},expected=422)
-        check('ambiguous unsupported or unavailable blotter choices reject',error['code']=='blotter_view')
+        check('ambiguous unsupported or unavailable blotter choices reject',error['code']==expected_code)
     viewer.call('futures/blotter',{'context':{**view,'snapshotId':viewer_frame['id']},'view':trade_view},expected=403)
     check('saved layout and report schema cannot confer trading read authority')
     trader.call('market/context',{'effectiveOn':'2020-12-18','knownAt':context['knownAt'],'mode':'at','selection':'latest_correction'})

@@ -40,8 +40,7 @@ def _raw(client, origin, csrf, path, body=None, encoding=None, headers=None, tls
 
 
 def _checks(raw, frame, check):
-    view = {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [],
-            'measures': [], 'pivotConvention': None}
+    view = {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}
     current = {'snapshotId': frame['id'], 'convention': 'trading_workspace_v1', 'knowledgeMode': 'current'}
     body = {'context': current, 'view': view, 'bookingCatalog': 'priced_contracts'}
     status, _, first = raw('trading/workspace', body, 'identity')

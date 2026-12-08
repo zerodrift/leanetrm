@@ -36,7 +36,7 @@ static class BlotterPrefetchChecks
         public async ValueTask DisposeAsync(){if(work is not null)await work.DisposeAsync();Joined=true;}
     }
     private static BlotterRun Run(IBlotterProductRun gas,IBlotterProductRun options)=>
-        new(new("trades",[],[],[],[],null),[],null,null,null,[],_=>false,gas:gas,options:options);
+        new(new("trades",TradeQuery.EmptyQueryElement,[],[],null),[],null,null,null,[],_=>false,gas:gas,options:options);
 
     internal static async Task Check()
     {
@@ -69,7 +69,7 @@ static class BlotterPrefetchChecks
         options=new(_=>7);gas=new(_=>Task.CompletedTask);
         await foreach(var _ in Run(gas,options).Units(ct,false)){}
         Require(options.Starts==0,"one-processor execution keeps option work at its original stage");
-        var emptyView=new FuturesBlotterView("trades",[],[],[],[],null);
+        var emptyView=new FuturesBlotterView("trades",TradeQuery.EmptyQueryElement,[],[],null);
         var emptyReport=await BlotterRun.Empty(emptyView,[],_=>false).Collect(ct);
         var zeroProducts=await new BlotterRun(emptyView,[],null,null,null,[],_=>false,
             gas:new GasBlotter.GasRun(null!,null!,null!,[]),

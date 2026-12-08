@@ -280,7 +280,7 @@ def check_running_amendment(c,w,context,body,composed,currency,query):
     assert remaining(closing)==expected and closing['settlement']['version']==opening['settlement']['version']
     assert [d['id'] for d in closing['settlement']['determinations']]==[settled['determinationId']]
     held=next(h for h in c.call('trading/blotter',dict(context={**at,'convention':'trading_workspace_v1'},
-        view=dict(mode='trades',bookIds=[],portfolioIds=[],groupBy=[],measures=[],pivotConvention=None)))['holdings'] if h['tradeId']==trade)
+        view=dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, groupBy=[], measures=[], pivotConvention=None)))['holdings'] if h['tradeId']==trade)
     assert held['presentValue']==closing['valuation']['remainingValue'] and Fraction(held['presentValue'])==sum(expected.values()),held
     again=c.call('swaps/settlement/preview',{**january,'expectedRevision':2})
     assert again['previousTotal']==settled['total'] and not again['inputsChanged']
@@ -388,7 +388,7 @@ def run_checks(url,query=None,manifest=None,*,run_worker):
     # Exact retained instruments support quantity scaling; a second position must
     # not rebuild its graph or repeat its unit valuation within this read.
     report_request=dict(context={**context,'convention':'trading_workspace_v1'},
-        view=dict(mode='trades',bookIds=[body['bookId']],portfolioIds=[],groupBy=[],measures=[],pivotConvention=None),bookingCatalog='directory')
+        view=dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [body['bookId']]}}, groupBy=[], measures=[], pivotConvention=None),bookingCatalog='directory')
     before_shared=c.call('trading/workspace',report_request)
     doubled=deepcopy(body);doubled['operationId']=str(uuid4())
     for side in (doubled['scheduled']['first'],doubled['scheduled']['second']):
@@ -504,7 +504,7 @@ def run_checks(url,query=None,manifest=None,*,run_worker):
     assert Decimal(preview(reversed_body)['presentValue'])==-expected
     mixed_prices=deepcopy(body);mixed_prices['operationId']=str(uuid4());mixed_prices['scheduled']['first']['periods'][1]['fixed']['price']='4';mixed_prices['scheduled']['second']['periods'][1]['floating']['curve']='local_gas'
     mixed_saved=c.call('swaps/book',mixed_prices)
-    report=c.call('trading/blotter',dict(context={**context,'convention':'trading_workspace_v1'},view=dict(mode='trades',bookIds=[],portfolioIds=[],groupBy=[],measures=[],pivotConvention=None)))
+    report=c.call('trading/blotter',dict(context={**context,'convention':'trading_workspace_v1'},view=dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, groupBy=[], measures=[], pivotConvention=None)))
     uniform=next(row for row in report['holdings'] if row['tradeId']==saved['tradeId'])
     assert uniform['fixedPrice']=='3',uniform
     reported=next(r for r in report['holdings'] if r['tradeId']==mixed_saved['tradeId'])
@@ -707,7 +707,7 @@ def run_checks(url,query=None,manifest=None,*,run_worker):
         if old['membershipOrdinal']==1 and old['ordinal']==0:continue
         assert old['remainingValue']==new['remainingValue']
     assert F(lifecycle['valuation']['remainingValue'])+F(lifecycle['valuation']['netCash'])-F(initial_lifecycle['valuation']['remainingValue'])==F('-1/300')
-    blotter=c.call('trading/blotter',dict(context={**settlement_context,'convention':'trading_workspace_v1'},view=dict(mode='trades',bookIds=[],portfolioIds=[],groupBy=[],measures=[],pivotConvention=None)))
+    blotter=c.call('trading/blotter',dict(context={**settlement_context,'convention':'trading_workspace_v1'},view=dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, groupBy=[], measures=[], pivotConvention=None)))
     settled=next(h for h in blotter['holdings'] if h['tradeId']==thirds_saved['tradeId'])
     assert settled['presentValue']==lifecycle['valuation']['remainingValue']
     print('PASS settlement-aware HTTP and blotter: paid January excluded once, later months unchanged, currency rounding conserved')

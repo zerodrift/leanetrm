@@ -44,7 +44,7 @@ internal static class AsyncReadContractChecks
         foreach(var(operation,body)in new(string,object)[]{
             ("curve.evaluate.v1",new{snapshotId=snapshot,curve="synthetic"}),("curve.history.v1",new{snapshotId=snapshot,curve="synthetic"}),
             ("curve.shapes.v1",new{snapshotId=snapshot,curves=new[]{"synthetic"}}),
-            ("trading.directory.v1",context),("trading.freshness.v1",context),("trading.positions.v1",new{context,bookIds=Array.Empty<Guid>(),portfolioIds=Array.Empty<Guid>(),offset=0,limit=64}),
+            ("trading.directory.v1",context),("trading.freshness.v1",context),("trading.positions.v1",new{context,query=TradeQuery.EmptyQueryElement,offset=0,limit=64}),
             ("trading.workspace.v1",new{context}),("trading.blotter.v1",new{context}),("futures.editor.v1",new{context,tradeId=Guid.NewGuid()}),
             ("swaps.editor.v1",new{context,tradeId=Guid.NewGuid()}),("options.strategy.analyze.v1",OptionStrategyRequestChecks.Request()),
             ("portfolio.risk.scope.v1",new{context}),("portfolio.risk.catalog.v1",new{context}),

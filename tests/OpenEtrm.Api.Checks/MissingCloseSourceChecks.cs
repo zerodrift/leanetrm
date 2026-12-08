@@ -48,14 +48,14 @@ internal static class MissingCloseSourceChecks
         if(position.GetProperty("holdings").GetArrayLength()!=1||emptyTotal.GetProperty("executionPnl").ValueKind!=JsonValueKind.Null||
             emptyTotal.GetProperty("unvaluedPositions").GetInt32()!=1)
             throw new Exception("An entirely unvalued selected position became zero or disappeared.");
-        var pivot=Json(await store.Blotter(connection,data,frame,new("pivot",[],[],["market","contract"],
+        var pivot=Json(await store.Blotter(connection,data,frame,new("pivot",TradeQuery.EmptyQueryElement,["market","contract"],
             ["tradeCount","lots","quantity","executionPnl"],FuturesBlotter.Implementation),default));
         var unvalued=pivot.GetProperty("groups").EnumerateArray().Single(g=>g.GetProperty("market").GetString()==absent.GetProperty("curve").GetString());
         if(unvalued.GetProperty("executionPnl").ValueKind!=JsonValueKind.Null||unvalued.GetProperty("unvaluedPositions").GetInt32()!=1||
             unvalued.GetProperty("lots").GetString()!=absent.GetProperty("lots").GetString()||
             unvalued.GetProperty("quantity").GetString()!=absent.GetProperty("quantity").GetString())
             throw new Exception("An omitted-source pivot lost booked quantities or presented an unvalued amount as zero.");
-        var stream=await store.BlotterRun(connection,data,frame,new("trades",[],[],[],[],null),default);
+        var stream=await store.BlotterRun(connection,data,frame,new("trades",TradeQuery.EmptyQueryElement,[],[],null),default);
         var streamed=0;var unavailable=0;
         await foreach(var unit in stream.Units(default))
         foreach(var row in unit){streamed++;if(row["unavailableReason"]?.GetValue<string>()=="market_inputs_missing")unavailable++;}

@@ -12,7 +12,7 @@ def run_checks(url, receipt, *, run_worker):
     c.call('profile', {'profile': 'trader'})
     frame = initial_frame(c.call('workspace'), '2020-12-18')
     context = dict(snapshotId=frame['id'], convention='trading_workspace_v1', knowledgeMode='current')
-    positions = c.call('trading/positions', dict(context=context, bookIds=[], portfolioIds=[], offset=0, limit=64))
+    positions = c.call('trading/positions', dict(context=context, query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, offset=0, limit=64))
     crude = next(p for p in positions['positions'] if p['tradeId'] == receipt['tradeId'])
     book = crude['bookId']
 
@@ -36,7 +36,7 @@ def run_checks(url, receipt, *, run_worker):
             'quantityBasis': 'period_total_equal_days', 'quantity': '1000', 'link': None, 'calendarPolicy':side_calendar_policy(reference,delivery=True,observation=False,payment=False)}],
         'cashSides': [cash('cash', 'consideration', '3'), cash('fee', 'fee', '0.1')]})
 
-    view = dict(mode='trades', bookIds=[book], portfolioIds=[], groupBy=[], measures=[], pivotConvention=None)
+    view = dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [book]}}, groupBy=[], measures=[], pivotConvention=None)
     blotter = c.call('trading/blotter', dict(context=context, view=view))
     held = {row['tradeId']: row for row in blotter['holdings']}
     assert {receipt['tradeId'], future['tradeId'], gas['tradeId']} <= held.keys()

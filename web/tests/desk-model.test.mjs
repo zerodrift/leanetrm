@@ -122,14 +122,14 @@ test('the desk refuses summaries it did not ask for, under another convention, o
  assert.throws(()=>summaryTiles(counted),{message:'The Blotter returned an invalid count of positions it cannot value.'});
 });
 test('the desk asks for its four summaries of the view it reads, in order, under the conventions its figures need',()=>{
- const books=['d1000000-0000-0000-0000-00000000000a'];
- const views=deskSummaryViews(books,[]);
+ const query={version:1,mode:'query',scope:{portfolioIds:[],bookIds:['d1000000-0000-0000-0000-00000000000a']}};
+ const views=deskSummaryViews(query);
  assert.deepEqual(views.map(v=>[v.groupBy,v.measures,v.pivotConvention]),[
   [['instrumentType'],['presentValue','executionPnl','tradeCount'],'trading_blotter_money_totals_v1'],
   [['book'],['presentValue','executionPnl','tradeCount'],'trading_blotter_money_totals_v1'],
   [['commodity','instrumentType'],['tradeCount','quantity'],'trading_blotter_totals_v1'],
   [['commodity','market'],['presentValue','executionPnl','quantity','tradeCount'],'trading_blotter_totals_v1']]);
- assert.ok(views.every(v=>v.mode==='pivot'&&v.priceNumericalPolicy===null&&JSON.stringify(v.bookIds)===JSON.stringify(books)&&v.portfolioIds.length===0));
+ assert.ok(views.every(v=>v.mode==='pivot'&&v.priceNumericalPolicy===null&&JSON.stringify(v.query)===JSON.stringify(query)));
 });
 
 test('swap direction and futures lots read in words, and a position without them is refused',()=>{

@@ -7,8 +7,7 @@ from uuid import UUID, uuid4
 def run_checks(client, context, view, expected, query, earlier, owned_root):
     root = Path(owned_root)
     assert (root / '.openetrm-preview').is_file() and (root / 'data/postmaster.pid').is_file()
-    facts = client.call('trading/positions', dict(context=context, bookIds=view['bookIds'],
-                       portfolioIds=view['portfolioIds'], offset=0, limit=64))
+    facts = client.call('trading/positions', dict(context=context, query=view['query'], offset=0, limit=64))
     selected = {**context, 'knowledgeMode': 'retained', 'contextId': facts['context']['contextId']}
 
     def request(row):
@@ -58,7 +57,7 @@ def run_checks(client, context, view, expected, query, earlier, owned_root):
         client.call('profile', {'profile': 'risk'})
         client.select_inputs(facts['context'])
         try:
-            risk = client.call('portfolio/risk/catalog', dict(context=selected, bookIds=view['bookIds'], portfolioIds=[]), expected=422)
+            risk = client.call('portfolio/risk/catalog', dict(context=selected, bookIds=view['query']['scope']['bookIds'], portfolioIds=[]), expected=422)
             assert risk['code'] == 'pilot_close_inputs' and risk['affectedBindings'], risk
             assert {binding['reason'] for binding in risk['affectedBindings']} == {code}, risk
         finally:
@@ -66,7 +65,7 @@ def run_checks(client, context, view, expected, query, earlier, owned_root):
             client.select_inputs(facts['context'])
 
     def report(code, affected):
-        summary = dict(mode='pivot', bookIds=view['bookIds'], portfolioIds=[], groupBy=['instrumentType'],
+        summary = dict(mode='pivot', query=view['query'], groupBy=['instrumentType'],
                        measures=['presentValue', 'executionPnl', 'tradeCount'], pivotConvention='trading_blotter_money_totals_v1')
         read = client.call('trading/workspace', dict(context=selected, view=view, bookingCatalog='directory', summaries=[summary]))
         actual = read['blotter']['holdings']

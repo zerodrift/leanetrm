@@ -94,8 +94,8 @@ The live, machine-readable OpenAPI 3.1.0 contract (including `x-required-permiss
 | `POST /api/v1/curves/shapes` | `ReadMarketData` | Reads contract price shapes for 1–64 distinct curves at `closeId` and `context`. |
 | `POST /api/v1/curves/history` | `ReadMarketData` | Reads contract or rate-tenor history across visible in-force closes under an explicit `revisionPolicy` (`exact_snapshot_pins_v1` or `as_known_at_cutoff_v1`). |
 | `POST /api/v1/trading/directory` | `ReadMarketData`, `ReadTrades` | Reads visible books, portfolios and trade parties at `closeId` and `context`. |
-| `POST /api/v1/trading/positions` | `ReadMarketData`, `ReadTrades` | Reads paged retained booking facts (`bookIds`, `portfolioIds`, explicit `offset >= 0`, `limit` 1–64). |
-| `POST /api/v1/trading/blotter` | `ReadMarketData`, `ReadTrades` | Evaluates the trading blotter (`view`) with exact pricing and measures. |
+| `POST /api/v1/trading/positions` | `ReadMarketData`, `ReadTrades` | Reads paged retained booking facts filtered by strict `TradeQueryV1` `query` (`oneOf` `query` or `explicit_trades`, explicit `offset >= 0`, `limit` 1–64), returning `queryCoverage` including Decision #6 `omittedProducts`. |
+| `POST /api/v1/trading/blotter` | `ReadMarketData`, `ReadTrades` | Evaluates the trading blotter (`view`, carrying strict `TradeQueryV1` `query`) with exact pre-valuation narrowing, pricing, measures and `queryCoverage`. |
 | `POST /api/v1/trading/swaps/read` | `ReadMarketData`, `ReadTrades` | Reads swap state, valuation and visible revision history (`tradeId`, optional `revision`). |
 | `POST /api/v1/trading/futures/read` | `ReadMarketData`, `ReadTrades` | Reads futures state, valuation and visible revision history (`tradeId`, optional `revision`). |
 | `POST /api/v1/risk/catalog` | `ReadMarketData`, `ReadTrades`, `RunScenario` | Returns available risk factors, scenario targets, pricing policies and limits for a portfolio scope. |

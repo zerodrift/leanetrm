@@ -843,7 +843,7 @@ def valuation_checks(c,query,manifest,frame,context,body,load,refresh):
     loaded=load({**deepcopy(body),'operationId':str(uuid4())});trade=loaded['tradeId'];old=loaded['instrumentId']
     refresh()
     def held():
-        view=dict(mode='trades',bookIds=[],portfolioIds=[],groupBy=[],measures=[],pivotConvention=None)
+        view=dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, groupBy=[], measures=[], pivotConvention=None)
         found=[h for h in c.call('trading/blotter',dict(context={**working,'convention':'trading_workspace_v1'},view=view))['holdings'] if h['tradeId']==trade]
         assert all(h['measure']=='gas_lifecycle_value_v1' and h['unavailableReason'] is None for h in found),found
         return {h['bindingId']:tuple(Fraction(h[name]) for name in('presentValue','unrealized','realizedUnsettled')) for h in found}

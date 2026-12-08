@@ -175,8 +175,8 @@
       "stage": "capture",
       "status": "built",
       "title": "Blotter Workbench, Desk Perspectives & Page Assistant",
-      "built": "Filterable/pivotable Blotter with docked trade details, cross-month Side schedules, account-owned Desk Perspectives (Phase 1), panel-scoped Page Assistant (Phase 2A, D562), registered Dashboard widgets and docking (D569), workspace issue reporting (D568), ticket-filling walkthroughs (OpenAI, Anthropic, Google, xAI, Meta), and reusable server-side Trade Query Builder backend & saved-query store across all 21 products (D580 Phase 1, PR branch).",
-      "gap": "Multi-pane composed docks and shared workspace templates (Phases 2B-3), Trade Query Builder Blotter/Risk/P&L UI cutover (D580 Phases 2-4) and sandboxed browser/Python assistant tools are in flight.",
+      "built": "Filterable/pivotable Blotter with docked trade details, cross-month Side schedules, account-owned Desk Perspectives (Phase 1), panel-scoped Page Assistant (Phase 2A, D562), registered Dashboard widgets and docking (D569), workspace issue reporting (D568), ticket-filling walkthroughs (OpenAI, Anthropic, Google, xAI, Meta), and reusable server-side Trade Query Builder across all 21 products with Blotter pre-valuation narrowing, saved queries, BlotterView v7, and /api/v1/trading/* parity (D580 Phases 1-2, PR branches).",
+      "gap": "Multi-pane composed docks and shared workspace templates (Phases 2B-3), Trade Query Builder Risk/P&L/Margin and Settlements cutover (D580 Phases 3-4) and sandboxed browser/Python assistant tools are in flight.",
       "doc": "docs/assistant-workspace.md"
     },
     {

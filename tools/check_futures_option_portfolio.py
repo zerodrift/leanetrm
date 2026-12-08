@@ -122,7 +122,7 @@ def run_checks(url, query, manifest, *, run_worker):
           len(named) == 1 and named[0].startswith('TR-'), (exercised, linked))
 
     def blotter(context):
-        view = dict(mode='trades', bookIds=[book], portfolioIds=[], groupBy=[], measures=[], pivotConvention=None)
+        view = dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [book]}}, groupBy=[], measures=[], pivotConvention=None)
         return c.call('trading/blotter', dict(context={**context, 'convention': TRADING}, view=view), timeout=TIMEOUT)
     started = time.monotonic()
     read = blotter(current)
@@ -187,8 +187,7 @@ def run_checks(url, query, manifest, *, run_worker):
               == ('pending', quantity, 'USD', PAYMENT_DATE, None)
               and abs(Fraction(premium['presentValue']) - quantity * factor) <= abs(quantity) * Fraction(1, 10**15),
               (premium['presentValue'], float(quantity * factor)))
-    pivot = c.call('trading/blotter', dict(context={**current, 'convention': TRADING}, view=dict(mode='pivot', bookIds=[book], portfolioIds=[],
-                   groupBy=['instrumentType'], measures=['quantity'], pivotConvention='trading_blotter_totals_v1')), timeout=TIMEOUT)['groups']
+    pivot = c.call('trading/blotter', dict(context={**current, 'convention': TRADING}, view=dict(mode='pivot', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [book]}}, groupBy=['instrumentType'], measures=['quantity'], pivotConvention='trading_blotter_totals_v1')), timeout=TIMEOUT)['groups']
     option_groups = [g for g in pivot if g['instrumentType'] == 'futures_option']
     check('option lots and premium cash total by their own units, so no futures-option quantity is blank',
           option_groups and all(g['quantity'] is not None for g in option_groups) and any(g['unit'] == 'USD' for g in option_groups), option_groups)
@@ -199,7 +198,7 @@ def run_checks(url, query, manifest, *, run_worker):
           and (option_row('lo')['openLots'], option_row('lo')['linkedFuturesTradeIds']) == ('-1', [assigned['futuresTradeId']])
           and any(r['tradeId'] == assigned['futuresTradeId'] and r['lots'] == '1' for r in read['holdings']),
           (linked['openLots'], linked['lifecycleState'], linked['linkedFuturesTradeIds']))
-    positions = c.call('trading/positions', dict(context={**current, 'convention': TRADING}, bookIds=[book], portfolioIds=[], offset=0, limit=64))
+    positions = c.call('trading/positions', dict(context={**current, 'convention': TRADING}, query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [book]}}, offset=0, limit=64))
     check('the position facts list each option and premium binding of the book, which no longer refuses option trades',
           {(held[k][0]['tradeId'], held[k][0][f]) for k in held for f in ('optionInstrumentId', 'premiumInstrumentId')} <=
           {(p['tradeId'], p['bindingId']) for p in positions['positions'] if p['instrumentType'] == 'futures_option'}, positions['total'])
@@ -402,8 +401,7 @@ def run_checks(url, query, manifest, *, run_worker):
 
     # Premium cash on and after its payment date is settled: shown with its amount and date, worth nothing further, never left out.
     c.call('profile', {'profile': 'trader'})
-    other = c.call('trading/blotter', dict(context={**current, 'convention': TRADING}, view=dict(mode='trades', bookIds=[other_book], portfolioIds=[],
-                   groupBy=[], measures=[], pivotConvention=None)), timeout=TIMEOUT)
+    other = c.call('trading/blotter', dict(context={**current, 'convention': TRADING}, view=dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [other_book]}}, groupBy=[], measures=[], pivotConvention=None)), timeout=TIMEOUT)
     settled = next(r for r in other['holdings'] if r['tradeId'] == paid['tradeId'] and r['bindingId'] == paid['premiumInstrumentId'])
     paid_cash = -Fraction(booked_premium(query, manifest, paid['tradeId'])) * Fraction(lapsing['multiplier'])
     check('premium cash paid before the close is settled: its amount and payment date, a zero value under the measure that excludes settled cash',
@@ -426,8 +424,7 @@ def run_checks(url, query, manifest, *, run_worker):
     # At the first close that premium is still pending and its payment date lies before the curve's first pillar (Oct 19 at 4%
     # simple ACT/365F). D359 anchors the curve at t_0 with factor 1, so the day's factor is the sixth root of the pillar's.
     c.call('profile', {'profile': 'trader'})
-    early = c.call('trading/blotter', dict(context={**booking, 'convention': TRADING}, view=dict(mode='trades', bookIds=[other_book], portfolioIds=[],
-                   groupBy=[], measures=[], pivotConvention=None)), timeout=TIMEOUT)
+    early = c.call('trading/blotter', dict(context={**booking, 'convention': TRADING}, view=dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [other_book]}}, groupBy=[], measures=[], pivotConvention=None)), timeout=TIMEOUT)
     early_rows = {r['bindingId']: r for r in early['holdings'] if r['tradeId'] == paid['tradeId']}
     pending, covered_option = early_rows[paid['premiumInstrumentId']], early_rows[paid['optionInstrumentId']]
     with localcontext() as exact_context:
@@ -452,8 +449,7 @@ def run_checks(url, query, manifest, *, run_worker):
     query(f"ALTER TABLE trading.currency_discount_defaults DISABLE TRIGGER USER;DELETE FROM trading.currency_discount_defaults WHERE catalog_id='{manifest['catalogId']}';"
           "ALTER TABLE trading.currency_discount_defaults ENABLE TRIGGER USER;")
     try:
-        undiscounted = c.call('trading/blotter', dict(context={**current, 'convention': TRADING}, view=dict(mode='trades', bookIds=[book], portfolioIds=[],
-                              groupBy=[], measures=[], pivotConvention=None)), expected=422, timeout=TIMEOUT)
+        undiscounted = c.call('trading/blotter', dict(context={**current, 'convention': TRADING}, view=dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [book]}}, groupBy=[], measures=[], pivotConvention=None)), expected=422, timeout=TIMEOUT)
     finally:
         query("ALTER TABLE trading.currency_discount_defaults DISABLE TRIGGER USER;INSERT INTO trading.currency_discount_defaults "
               "SELECT * FROM json_populate_recordset(NULL::trading.currency_discount_defaults,'" + defaults.replace("'", "''") + "'::json);"

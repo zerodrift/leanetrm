@@ -72,7 +72,8 @@ def run_checks(url, query, psql, environment, manifest):
     working=c.call('workspace/catalog')
     frame = initial_frame(working, '2020-12-18')
     current = {'snapshotId': frame['id'], 'convention': 'trading_workspace_v1', 'knowledgeMode': 'current'}
-    view = {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [], 'measures': [], 'pivotConvention': None}
+    from preview_client import whole_scope_query
+    view = {'mode': 'trades', 'query': whole_scope_query(), 'groupBy': [], 'measures': [], 'pivotConvention': None}
     blotter = c.call('trading/blotter', {'context': current, 'view': view})
     context = {**current, 'knowledgeMode': 'retained', 'contextId': blotter['context']['contextId']}
     scope = {'context': context, 'bookIds': [], 'portfolioIds': []}
@@ -151,7 +152,7 @@ def run_checks(url, query, psql, environment, manifest):
         ('curve.history.v1','history',{'snapshotId':frame['id'],'curve':'local_power','contractId':curve_points[0]['contractId'],'revisionPolicy':'exact_snapshot_pins_v1'}),
         ('curve.shapes.v1','market/curve-shapes',{'snapshotId':frame['id'],'curves':['future','local_power'],'contractDisplay':curve['contractDisplay']}),
         ('trading.directory.v1','trading/directory',context),
-        ('trading.positions.v1','trading/positions',{'context':context,'bookIds':[],'portfolioIds':[],'offset':0,'limit':64}),
+        ('trading.positions.v1','trading/positions',{'context':context,'query':whole_scope_query(),'offset':0,'limit':64}),
         ('futures.editor.v1','futures/editor',{'context':{**context,'convention':working['futuresConvention']},'tradeId':held['tradeId'],'revision':int(held['revision'])}),
         ('swaps.editor.v1','swaps/editor',{'context':{**context,'convention':'independent_side_financial_swap_v2'},'tradeId':swap['tradeId'],'revision':int(swap['revision'])}),
         ('trading.workspace.v1','trading/workspace',{'context':context,'view':view,'summaries':[],'bookingCatalog':'directory'}),

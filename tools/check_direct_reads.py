@@ -51,14 +51,7 @@ def trade_view(c: PreviewClient) -> dict[str, object]:
     c.call("profile", {"profile": TRADER})
     full = c.call("workspace")
     frame = initial_frame(full, "2020-12-18")
-    report = {
-        "mode": "trades",
-        "bookIds": [],
-        "portfolioIds": [],
-        "groupBy": [],
-        "measures": [],
-        "pivotConvention": None,
-    }
+    report = {"mode": "trades", "query": {"version": 1, "mode": "query", "scope": {"portfolioIds": [], "bookIds": []}}, "groupBy": [], "measures": [], "pivotConvention": None}
     pivot = {
         **report,
         "mode": "pivot",

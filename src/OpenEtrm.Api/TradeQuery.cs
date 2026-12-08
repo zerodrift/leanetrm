@@ -181,13 +181,60 @@ public sealed record TradeQueryPreviewRow(
     string? MaturityDate,
     string LifecycleStatus);
 
+public sealed record TradeQueryCoverage(
+    string PredicateDigest,
+    string ResolvedSetSha256,
+    bool IsWholeBookScope,
+    int TotalMatchedTrades,
+    ImmutableDictionary<string, int> ByProduct,
+    ImmutableArray<OmittedTradeQueryProduct> OmittedProducts);
+
 public sealed record TradeQueryResolution(
     ParsedTradeQuery Query,
     ImmutableArray<Guid> ResolvedBookIds,
     ImmutableArray<TradeQueryCandidate> MatchedTrades,
     ImmutableDictionary<string, int> ByProduct,
     ImmutableArray<OmittedTradeQueryProduct> OmittedProducts,
-    string ResolvedSetSha256);
+    string ResolvedSetSha256)
+{
+    private ImmutableDictionary<string, ImmutableHashSet<Guid>>? _tradeIdsByProduct;
+    private ImmutableHashSet<Guid>? _allTradeIds;
+
+    private ImmutableDictionary<string, ImmutableHashSet<Guid>> TradeIdsByProduct =>
+        _tradeIdsByProduct ??= MatchedTrades
+            .GroupBy(t => t.Product, StringComparer.Ordinal)
+            .ToImmutableDictionary(
+                g => g.Key,
+                g => g.Select(t => t.TradeId).ToImmutableHashSet(),
+                StringComparer.Ordinal);
+
+    public ImmutableHashSet<Guid> AllTradeIds =>
+        _allTradeIds ??= MatchedTrades.Select(t => t.TradeId).ToImmutableHashSet();
+
+    public ImmutableHashSet<Guid> TradeIdsFor(string product) =>
+        TradeIdsByProduct.TryGetValue(product, out var ids) ? ids : ImmutableHashSet<Guid>.Empty;
+
+    public ImmutableHashSet<Guid> TradeIdsFor(params ReadOnlySpan<string> products)
+    {
+        ImmutableHashSet<Guid>.Builder? builder = null;
+        foreach (var product in products)
+        {
+            if (!TradeIdsByProduct.TryGetValue(product, out var ids) || ids.IsEmpty)
+                continue;
+            builder ??= ImmutableHashSet.CreateBuilder<Guid>();
+            builder.UnionWith(ids);
+        }
+        return builder?.ToImmutable() ?? ImmutableHashSet<Guid>.Empty;
+    }
+
+    public TradeQueryCoverage ToCoverage() => new(
+        Query.PredicateDigest,
+        ResolvedSetSha256,
+        Query.IsWholeBookScope,
+        MatchedTrades.Length,
+        ByProduct,
+        OmittedProducts);
+}
 
 public static partial class TradeQuery
 {
@@ -202,6 +249,26 @@ public static partial class TradeQuery
     public const int MaxTradeReferenceValues = 256;
     public const int MaxExplicitTrades = 100_000;
     public const int MaxPreviewLimit = 100;
+
+    private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
+
+    public static readonly JsonElement EmptyQueryElement = JsonSerializer.SerializeToElement(
+        new { version = SchemaVersion, mode = ModeQuery, scope = new { portfolioIds = Array.Empty<Guid>(), bookIds = Array.Empty<Guid>() } },
+        Web);
+
+    public static JsonElement WholeScope(ImmutableArray<Guid> bookIds, ImmutableArray<Guid> portfolioIds) =>
+        JsonSerializer.SerializeToElement(
+            new
+            {
+                version = SchemaVersion,
+                mode = ModeQuery,
+                scope = new
+                {
+                    portfolioIds = portfolioIds.IsDefault ? Array.Empty<Guid>() : portfolioIds.ToArray(),
+                    bookIds = bookIds.IsDefault ? Array.Empty<Guid>() : bookIds.ToArray(),
+                },
+            },
+            Web);
 
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
@@ -247,11 +314,23 @@ public static partial class TradeQuery
 
     public static MarketDataException Invalid(string message) => new("trade_query_invalid", message);
 
+    private static string SelectorKindLabel(string kind) => kind switch
+    {
+        "legal_entity" => "legal entity",
+        "counterparty" => "counterparty",
+        "book" => "book",
+        "portfolio" => "portfolio",
+        "trader" => "trader",
+        "commodity" => "commodity",
+        "currency" => "currency",
+        _ => "filter selection"
+    };
+
     public static MarketDataException UnavailableSelector(string kind, string value) =>
-        new("trade_query_unavailable_selector", $"Selected {kind} '{value}' is unavailable in this workspace context.");
+        new("trade_query_unavailable_selector", $"A selected {SelectorKindLabel(kind)} is unavailable in this workspace context.");
 
     public static MarketDataException UnavailableTrade(Guid tradeId) =>
-        new("trade_query_unavailable_trade", $"Selected trade '{tradeId:D}' is unavailable in this scope and context.");
+        new("trade_query_unavailable_trade", "A selected trade is unavailable in this scope and context.");
 
     public static void AssertNoDuplicateObjectKeys(string rawJson)
     {
@@ -967,6 +1046,13 @@ public sealed class TradeQueryRegistry
                 }
                 next.Add(c);
             }
+            next.Sort((a, b) =>
+            {
+                var aCore = string.Equals(a.Module, "core", StringComparison.Ordinal);
+                var bCore = string.Equals(b.Module, "core", StringComparison.Ordinal);
+                if (aCore != bCore) return aCore ? -1 : 1;
+                return StringComparer.Ordinal.Compare(a.Module, b.Module);
+            });
             _contributors = next.ToImmutable();
             _products = prodMap.ToImmutable();
             _productCodes = [.. _products.Keys];

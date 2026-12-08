@@ -1,5 +1,6 @@
 import {tradingInstrumentTypes,type TradingInstrumentType} from './trading-instrument-types.js';
 import type {Holding} from './desk-model.js';
+import type {TradeQueryCoverage} from './trade-query-picker.js';
 
 // Booked facts are a separate read from valuation. The Blotter can show their bounded first page while values are pending;
 // the complete priced response must still describe the same booked bindings.
@@ -7,7 +8,7 @@ export type FactsContext={contextId:string;effectiveOn:string;knownAt:string};
 export type PositionFact={tradeId:string;bindingId:string;revision:number;tradeReference:string;bookId:string;book:string;
   instrumentType:TradingInstrumentType;marketLabel:string|null;deliveryFrom:string|null;deliveryTo:string|null;
   bookedQuantity:string|null;bookedUnit:string|null};
-export type PositionFacts={context:FactsContext;asOf:string;positions:PositionFact[];total:number;nextOffset:number|null};
+export type PositionFacts={context:FactsContext;asOf:string;positions:PositionFact[];total:number;nextOffset:number|null;queryCoverage?:TradeQueryCoverage};
 const invalid='The position facts returned an inconsistent page. Refresh the Blotter.';
 const changed='The booked positions changed while values were loading. Refresh the Blotter to read them together.';
 const key=(position:{tradeId:string;bindingId:string})=>JSON.stringify([position.tradeId,position.bindingId]);

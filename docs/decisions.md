@@ -15476,10 +15476,14 @@ Rejected:
 
 Status: Phase 0 and Phase 1 implemented on PR branch
 `feat/trade-query-builder-phase1` (2026-12-08, rebased 2026-12-09 onto `master`
-`39943aa` and renumbered from D573 to D580); Phases 2–4 (Blotter/UI cutover,
-Risk/P&L/Margin cutover, Settlements/Assistant/Programmatic API) remain on
-stacked branches or planned; review, merge, and deployment qualification remain
-separate. See [trade-query.md](trade-query.md).
+`39943aa` and renumbered from D573 to D580); Phase 2 (Blotter across all 21
+products including `iso_virtual`, `TradePositionFacts`,
+`/api/v1/trading/{positions,blotter}`, `BlotterView` v6 → v7, shared GUI Trade
+Query builder, and D558 `trade-query-blotter` flow) implemented on PR branch
+`feat/trade-query-builder-phase2` (2026-12-08, rebased 2026-12-09); Phases 3–4
+(Risk/P&L/Margin cutover and Settlements/Assistant/workspace-shared queries)
+follow on stacked branches or remain planned; review, merge, and deployment
+qualification remain separate. See [trade-query.md](trade-query.md).
 
 ### Why
 
@@ -15528,15 +15532,20 @@ instrument type, trade date, delivery overlap, maturity window, lifecycle status
   Unavailable book, portfolio, party, trader, commodity, or trade selectors refuse
   explicitly (`trade_query_unavailable_selector` / `trade_query_unavailable_trade`)
   without leaking unauthorized names or widening scope. In cross-product queries
-  where the caller lacks `ReadGasOwnedHoldings` or `ReadGasOperations`,
-  unauthorized gas service families (`physical_gas_park_loan`,
-  `physical_gas_park_custody`) are omitted with an explicit structured
-  `omittedProducts` coverage notice; explicitly naming an unauthorized product
+  where the caller lacks `ReadPhysical`, `ReadGasOwnedHoldings`, or
+  `ReadGasOperations`, unauthorized product families (`operating_right`,
+  `physical_gas_park_loan`, `physical_gas_park_custody`) are omitted with an
+  explicit structured `omittedProducts` coverage notice (also surfaced in the
+  Blotter UI and `PageDigest.Blotter`); explicitly naming an unauthorized product
   in `instrumentTypes` refuses with HTTP 403 (`trade_query_product_denied`).
 - **Explicit P&L two-endpoint policy and single D541 cutover (Owner Decisions #3, #7, #8).**
   Phase 1 ships account-owned saved queries and core query preview/catalog APIs
   (workspace-shared read-only queries deferred to Phase 4). Phase 2 performs a
-  single D541 cutover on Blotter (`BlotterView` v6 → v7) and shared UI picker;
+  single D541 cutover replacing standalone `bookIds`/`portfolioIds` on Blotter
+  (`TradingBlotter`, all product `*Blotter.Run` pipelines, `TradePositionFacts`,
+  `/api/v1/trading/{positions,blotter}`, and `BlotterView` v6 → v7; earlier v1–v6
+  saved Blotter views are listed by name as earlier formats and re-saved, never
+  silently migrated) with the shared `web/src/trade-query-picker.ts` builder.
   Phase 3 performs a single D541 cutover on Risk/P&L/Margin requiring an explicit
   `endpointQueryPolicy` (`"union_with_reclassified"` or `"closing_membership"`) on
   dynamic P&L queries, retaining read-only replay of pre-cutover `risk.jobs` and

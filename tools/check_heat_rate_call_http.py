@@ -224,7 +224,7 @@ def run_checks(client, query, manifest, *, run_worker: Callable[[], object] | No
     short = client.call('heat-rate-calls/get', dict(context=context, tradeId=written['tradeId']), timeout=60)['position']
     assert short['direction'] == 'sell' and Fraction(short['presentValue']) == -Fraction(revalued['presentValue']), short
     workspace = dict(snapshotId=frame, convention='trading_workspace_v1', knowledgeMode='current')
-    facts = client.call('trading/positions', dict(context=workspace, bookIds=[command['bookId'], book_b], portfolioIds=[], offset=0, limit=64), timeout=60)['positions']
+    facts = client.call('trading/positions', dict(context=workspace, query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [command['bookId'], book_b]}}, offset=0, limit=64), timeout=60)['positions']
     listed = {p['tradeId']: (p['instrumentType'], p['bookedQuantity'], p['bindingId']) for p in facts}
     assert listed[saved['tradeId']] == ('heat_rate_call', '50', saved['bindingId']), listed
     assert listed[written['tradeId']] == ('heat_rate_call', '-50', written['bindingId']), listed
@@ -233,7 +233,7 @@ def run_checks(client, query, manifest, *, run_worker: Callable[[], object] | No
         instrumentType='heat_rate_call'), timeout=60)['holding']
     assert holding['presentValue'] == revalued['presentValue'] and holding['fixedPrice'] == '3' and holding['unavailableReason'] is None, holding
     assert holding['instrumentId'] == saved['instrumentId'] and holding['bindingId'] == saved['bindingId'], holding
-    blotter_all = client.call('trading/blotter', dict(context=workspace, view=dict(mode='trades', bookIds=[command['bookId'], book_b], portfolioIds=[], groupBy=[], measures=[], pivotConvention=None)), timeout=60)['holdings']
+    blotter_all = client.call('trading/blotter', dict(context=workspace, view=dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [command['bookId'], book_b]}}, groupBy=[], measures=[], pivotConvention=None)), timeout=60)['holdings']
     hrc_blotter = {h['tradeId']: h for h in blotter_all if h['instrumentType'] == 'heat_rate_call'}
     assert Fraction(hrc_blotter[saved['tradeId']]['presentValue']) == Fraction(revalued['presentValue']), hrc_blotter
     assert Fraction(hrc_blotter[written['tradeId']]['presentValue']) == -Fraction(revalued['presentValue']), hrc_blotter

@@ -66,7 +66,7 @@ def run_checks(url,client=None):
     old=c.call('swaps/editor',{'context':context,'tradeId':booked['tradeId'],'revision':1})
     check('rule amendments append history without rewriting old schedules',amended['revision']==2 and old['state']['terms']['fixed']['paymentSchedule']==lag and not old['canAmend'])
     c.call('swaps/book',{**other,'operationId':str(uuid4()),'quantity':'200', 'bookId':catalog['books'][1]['id']})
-    report=c.call('trading/blotter',{'context':{**context,'convention':'trading_workspace_v1'},'view':{'mode':'trades','bookIds':[],'portfolioIds':[],'groupBy':[],'measures':[],'pivotConvention':None}})
+    report=c.call('trading/blotter',{'context':{**context,'convention':'trading_workspace_v1'},'view':{'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}})
     holdings=[h for h in report['holdings'] if h['instrumentType']=='financial_swap']
     unique={h['instrumentId'] for h in holdings}
     check('request-local valuation work follows unique immutable swap inputs rather than trade rows',len(unique)<len(holdings) and report['work']['swapValuations']==len(unique) and report['work']['swapTrades']==len(holdings) and report['work']['supplementalMarketLoads']<=1)

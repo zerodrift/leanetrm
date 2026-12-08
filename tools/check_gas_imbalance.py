@@ -578,7 +578,7 @@ def run_checks(url, query, manifest, run_worker, admin_load):
             # The Blotter must preserve the same policy when preparing multiple started bindings together.
             # Kept cash is 300 x 3 + 200 x 3.10 = 1520; neither successor day has an assessed cash amount.
             holdings = c.call('trading/blotter', dict(context={**after, 'convention': 'trading_workspace_v1'},
-                view={**VIEW, 'bookIds': [book]}))['holdings']
+                view={**VIEW, 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [book]}}}))['holdings']
             assert len(holdings) == 2 and all(row['tradeId'] == trade_id for row in holdings), (len(holdings), sorted({row['tradeId'] for row in holdings}))
             assert held['instrumentId'] != amended['instrumentId'], holdings
             assert all(row['unavailableReason'] is None and row['measure'] == 'gas_lifecycle_value_v1' for row in holdings), holdings

@@ -2173,12 +2173,7 @@ api.MapPost("/perspectives/delete",(HttpContext c,DeletePerspectiveRequest body)
     database.WithIdentity(Profile(session),null,async(connection,ct)=>Results.Ok(await Perspectives.Delete(connection,body,ct)),c.RequestAborted)));
 api.MapPost("/perspectives/select",(HttpContext c,SelectPerspectiveRequest body)=>Locked(c,session=>
     database.WithIdentity(Profile(session),null,async(connection,ct)=>Results.Ok(await Perspectives.Select(connection,body,ct)),c.RequestAborted)));
-TradeQueryRegistry.Default.Register(
-    CoreTradeQueryContributor.Instance,
-    PowerTradeQueryContributor.Instance,
-    GasTradeQueryContributor.Instance,
-    CrudeTradeQueryContributor.Instance,
-    LngTradeQueryContributor.Instance);
+// D570 trade-query contributors self-register deterministically via [ModuleInitializer].
 api.MapGet("/trading/queries/catalog",(Func<HttpContext,Task<IResult>>)(c=>Locked(c,session=>
     database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>Results.Ok(await TradeQueryStore.SavedCatalog(connection,TradeQueryRegistry.Default,ct)),c.RequestAborted))));
 api.MapPost("/trading/queries/save",(HttpContext c,SaveTradeQueryRequest body)=>Locked(c,session=>{
@@ -4078,7 +4073,7 @@ ReadPlan Plan(PreviewSession session,ReadInput input)
         Func<NpgsqlConnection,TradingView,CancellationToken,Task<object>> operation=input.Body switch
         {
             FuturesReadRequest=>tradeReads.Directory,
-            TradingPositionsRequest body=>(connection,view,ct)=>tradeReads.Positions(connection,view,body.BookIds,body.PortfolioIds,body.Offset,body.Limit,ct),
+            TradingPositionsRequest body=>(connection,view,ct)=>tradeReads.Positions(connection,view,body.Query,body.Offset,body.Limit,ct),
             TradingWorkspaceRequest body=>(connection,view,ct)=>tradeReads.Workspace(connection,view,body.View,
                 body.Summaries.IsDefault?[]:body.Summaries,directory,ct,body.ReportingFx,body.FxValuation),
             FuturesBlotterRequest body=>(connection,view,ct)=>tradeReads.Blotter(connection,view,body.View,ct,body.ReportingFx,body.FxValuation),

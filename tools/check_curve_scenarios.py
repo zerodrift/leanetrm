@@ -13,14 +13,7 @@ def run_checks(url: str, run_worker: Callable[[], object] | None = None) -> None
     client.bootstrap()
     client.call("profile", {"profile": "risk"})
     frame = initial_frame(client.call("workspace"), "2020-12-18")
-    view = {
-        "mode": "trades",
-        "bookIds": [],
-        "portfolioIds": [],
-        "groupBy": [],
-        "measures": [],
-        "pivotConvention": None,
-    }
+    view = {"mode": "trades", "query": {"version": 1, "mode": "query", "scope": {"portfolioIds": [], "bookIds": []}}, "groupBy": [], "measures": [], "pivotConvention": None}
     current = {
         "snapshotId": frame["id"],
         "convention": "trading_workspace_v1",

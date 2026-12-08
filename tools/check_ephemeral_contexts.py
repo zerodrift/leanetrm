@@ -90,7 +90,7 @@ def run_checks(url,query,manifest,browser=None,run_worker=None):
     tab=open_tab(account)
     frame=initial_frame(tab.call('workspace'),'2020-12-18')
     selector={'snapshotId':frame['id'],'convention':'trading_workspace_v1','knowledgeMode':'current'}
-    request={'context':selector,'view':{'mode':'trades','bookIds':[],'portfolioIds':[],'groupBy':[],'measures':[],'pivotConvention':None},'bookingCatalog':'directory','summaries':[]}
+    request={'context':selector,'view':{'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None},'bookingCatalog':'directory','summaries':[]}
     first=tab.call('trading/workspace',request);proof=tab.last_read_references.copy();context=first['catalog']['context']
     assert context==first['blotter']['context']
     exact=request | {'context':selector | {'knowledgeMode':'retained','contextId':context['contextId']}}

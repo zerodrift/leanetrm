@@ -140,7 +140,7 @@ def run_checks(c, context, view, workspace_rows, original_context, query, psql, 
     def body(selected=None, catalog='directory', summaries=(), at=None):
         return {'context': at or retained, 'view': selected or view, 'bookingCatalog': catalog, 'summaries': list(summaries)}
     def positions(at):
-        return c.call('trading/positions', {'context': at, 'bookIds': view['bookIds'], 'portfolioIds': view['portfolioIds'], 'offset': 0, 'limit': 1})['total']
+        return c.call('trading/positions', {'context': at, 'query': view['query'], 'offset': 0, 'limit': 1})['total']
 
     working = s.read({'context': context, 'view': view, 'bookingCatalog': 'directory', 'summaries': []})
     start = working[0]
@@ -258,7 +258,7 @@ def run_checks(c, context, view, workspace_rows, original_context, query, psql, 
     def read_while_valuing():
         reader = Reader(c, body(), s)
         waiting(reader)
-        page = c.call('trading/positions', {'context': retained, 'bookIds': view['bookIds'], 'portfolioIds': view['portfolioIds'], 'offset': 0, 'limit': 1}, timeout=5)
+        page = c.call('trading/positions', {'context': retained, 'query': view['query'], 'offset': 0, 'limit': 1}, timeout=5)
         assert page['total'] == len(workspace_rows) and not reader.done and lock_waiters(query, PPA_VALUES) != '', page['total']
         return reader
     frames = [f for _, f in blocked(read_while_valuing).finish()]
@@ -314,7 +314,7 @@ def run_checks(c, context, view, workspace_rows, original_context, query, psql, 
 def run_valuation_status_checks(c, frame):
     """D220 at a close that cannot value every position: the stream sends the same unvalued rows and totals as the workspace."""
     s = Streams(c)
-    view = {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [], 'measures': [], 'pivotConvention': None, 'priceNumericalPolicy': None}
+    view = {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None, 'priceNumericalPolicy': None}
     current = {'snapshotId': frame['id'], 'convention': CONVENTION, 'knowledgeMode': 'current'}
     start = s.read({'context': current, 'view': view, 'bookingCatalog': 'directory', 'summaries': []})[0]
     request = {'context': {**current, 'knowledgeMode': 'retained', 'contextId': start['context']['contextId']}, 'view': view,
@@ -339,7 +339,7 @@ def run_hosted_checks(session, principal, query, psql, environment, frame):
     Sign-out revokes under the security epoch, so it waits for the read's transaction; a session reaching its end does
     not. Here it ends while the read waits on a lock before start, so the refusal is the check before start, an ordinary
     HTTP 403. The same check runs before every rows frame."""
-    view = {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [], 'measures': [], 'pivotConvention': None, 'priceNumericalPolicy': None}
+    view = {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None, 'priceNumericalPolicy': None}
     request = {'context': {'snapshotId': frame['id'], 'convention': CONVENTION, 'knowledgeMode': 'current'}, 'view': view,
                'bookingCatalog': 'directory', 'summaries': []}
     digest = query(f"SELECT token_digest FROM security.hosted_sessions WHERE principal_id='{principal}' AND revoked_at IS NULL "

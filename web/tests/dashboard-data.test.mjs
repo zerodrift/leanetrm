@@ -11,6 +11,9 @@ test('paging pins the first response knowledge and proof, keeping the selected f
  assert.equal(query.context.snapshotId,'selected-close');assert.equal(query.context.knowledgeMode,'retained');assert.equal(query.context.contextId,contextId);
  assert.deepEqual(JSON.parse(readReferenceHeaders(query)['X-OpenETRM-Read-References']),{[contextId]:'certificate'});
  assert.equal(query.desk,'gas');assert.equal(query.limit,12);assert.deepEqual(query.bookIds,[]);
+ const trading=positionQuery(market,0);
+ assert.deepEqual(trading.query,{version:1,mode:'query',scope:{portfolioIds:[],bookIds:[]}});
+ assert.equal('bookIds' in trading,false);
 });
 test('changed pages cannot be mixed with an earlier total or cutoff',()=>{
  const next={...first,positions:[{...fact,tradeId:'next'}],nextOffset:null};

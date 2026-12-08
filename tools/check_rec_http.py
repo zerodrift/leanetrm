@@ -75,7 +75,7 @@ def run_checks(client, query, manifest):
     assert Fraction(blotter_saved['presentValue']) == -600 and Fraction(blotter_reused['presentValue']) == -400, (blotter_saved, blotter_reused)
     assert blotter_saved['instrumentId'] == saved['instrumentId'] and blotter_reused['instrumentId'] == saved['instrumentId']
     assert blotter_saved['bindingId'] == saved['bindingId'] and blotter_reused['bindingId'] == reused['bindingId']
-    blotter_all = client.call('trading/blotter', dict(context=workspace, view=dict(mode='trades', bookIds=[book['id'], book_b['id']], portfolioIds=[], groupBy=[], measures=[], pivotConvention=None)), timeout=60)['holdings']
+    blotter_all = client.call('trading/blotter', dict(context=workspace, view=dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [book['id'], book_b['id']]}}, groupBy=[], measures=[], pivotConvention=None)), timeout=60)['holdings']
     rec_blotter = {h['tradeId']: h for h in blotter_all if h['instrumentType'] == 'rec_forward'}
     assert Fraction(rec_blotter[saved['tradeId']]['presentValue']) == -600 and Fraction(rec_blotter[reused['tradeId']]['presentValue']) == -400, rec_blotter
     client.call('profile', {'profile': 'risk'})

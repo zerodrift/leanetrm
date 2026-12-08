@@ -38,7 +38,7 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
  };
  internal static void ValidateView(FuturesBlotterView view)
  {
-  if(view is null||view.Mode is not("trades" or "pivot")||view.GroupBy.IsDefault||view.Measures.IsDefault||
+  if(view is null||view.Mode is not("trades" or "pivot")||view.Query.ValueKind!=JsonValueKind.Object||view.GroupBy.IsDefault||view.Measures.IsDefault||
    view.GroupBy.Distinct().Count()!=view.GroupBy.Length||view.Measures.Distinct().Count()!=view.Measures.Length||
    view.GroupBy.Any(d=>d is not("portfolio" or "book" or "market" or "contract" or "instrumentType" or "commodity"))||
    view.Measures.Any(m=>m is not("tradeCount" or "lots" or "quantity" or "executionPnl" or "presentValue")&&!PriceMeasures.ContainsKey(m))||
@@ -47,8 +47,9 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
     (view.GroupBy.IsEmpty||view.Measures.IsEmpty||view.PivotConvention is not(PivotConvention or MoneyTotalsConvention)||
      view.PivotConvention==MoneyTotalsConvention&&view.Measures.Any(m=>m is not("presentValue" or "executionPnl" or "tradeCount"))||
      view.Measures.Contains("lots")&&!view.GroupBy.Contains("contract"))))throw Invalid();
+  _=TradeQuery.Parse(view.Query,TradeQueryRegistry.Default.ProductCodes);
  }
- // A summary groups the rows its request's own view reads, so it is a pivot of exactly that view's books and portfolios.
+ // A summary groups the rows its request's own view reads, so it is a pivot of exactly that view's canonical TradeQuery.
  private static void ValidateSummaries(FuturesBlotterView view,ImmutableArray<FuturesBlotterView> summaries)
  {
   if(summaries.IsDefault||summaries.Length>MaximumSummaries)throw Invalid();
@@ -58,12 +59,17 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
    if(summary.Mode!="pivot"||!SameScope(summary,view))throw Invalid();
   }
  }
- // Each view names its books and its portfolios once, as the Blotter requires, and they are the same ones.
- private static bool SameScope(FuturesBlotterView first,FuturesBlotterView second)
+ // Both views parse cleanly and resolve to the exact same canonical trade_query_v1 predicate digest.
+ internal static bool SameScope(FuturesBlotterView first,FuturesBlotterView second)
  {
-  static bool SameOnce(ImmutableArray<Guid> a,ImmutableArray<Guid> b)=>
-   !a.IsDefault&&!b.IsDefault&&a.Distinct().Count()==a.Length&&b.Distinct().Count()==b.Length&&a.ToHashSet().SetEquals(b);
-  return SameOnce(first.BookIds,second.BookIds)&&SameOnce(first.PortfolioIds,second.PortfolioIds);
+  if(first.Query.ValueKind!=JsonValueKind.Object||second.Query.ValueKind!=JsonValueKind.Object)return false;
+  try
+  {
+   var a=TradeQuery.Parse(first.Query,TradeQueryRegistry.Default.ProductCodes);
+   var b=TradeQuery.Parse(second.Query,TradeQueryRegistry.Default.ProductCodes);
+   return string.Equals(a.PredicateDigest,b.PredicateDigest,StringComparison.Ordinal);
+  }
+  catch(MarketDataException){return false;}
  }
  // The caller has already bound the exact certified market and trading cut.
  internal async Task<BlotterRun?> ReadEmptyDirectory(NpgsqlConnection connection,InputFrame frame,FuturesBlotterView view,ImmutableArray<FuturesBlotterView> summaries,CancellationToken ct)
@@ -83,7 +89,7 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
        OR EXISTS(SELECT 1 FROM trading.lng_trade_revisions WHERE catalog_id=$1)
        OR EXISTS(SELECT 1 FROM trading.crude_trade_revisions WHERE catalog_id=$1)
        OR EXISTS(SELECT 1 FROM trading.futures_option_trade_revisions WHERE catalog_id=$1)
-       OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.operating_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
+       OR (security.has_permission('ReadPhysical') AND EXISTS(SELECT 1 FROM jsonb_array_elements(security.operating_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL))))
        OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.rec_forward_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
        OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.heat_rate_call_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
        OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.gas_storage_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
@@ -96,41 +102,48 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
   var hasRevisions=(bool)(await command.ExecuteScalarAsync(ct)??throw new PreviewDeniedException());
   if(hasRevisions)return null;
   ValidateView(view);ValidateSummaries(view,summaries);
-  var books=await futures.Books(connection,ct);
-  BookScope.Validate(books,view.BookIds,view.PortfolioIds);
+  using var directory=BookScope.Share(connection);
+  var parsed=TradeQuery.Parse(view.Query,TradeQueryRegistry.Default.ProductCodes);
+  var resolution=await TradeQueryStore.Resolve(connection,manifest.CatalogId,parsed,TradeQueryRegistry.Default,ct);
   await MarketBundle.RequireObservationPins(connection,source,frame.ObservationIds,ct);
-  return BlotterRun.Empty(view,summaries,sideSchedules);
+  return BlotterRun.Empty(view,summaries,sideSchedules,resolution.ToCoverage());
  }
  public async Task<BlotterRead> Read(NpgsqlConnection connection,PreviewData data,InputFrame frame,FuturesBlotterView view,ImmutableArray<FuturesBlotterView> summaries,CancellationToken ct,FxValuationSelection? fxValuation=null)
   =>await (await Begin(connection,data,frame,view,summaries,ct,fxValuation)).Collect(ct);
- // A view's valuation run: each product's positions in scope, read before any is valued.
+ // A view's valuation run: resolves TradeQuery once, then hydrates and values only matched trades across active products.
  internal async Task<BlotterRun> Begin(NpgsqlConnection connection,PreviewData data,InputFrame frame,FuturesBlotterView view,ImmutableArray<FuturesBlotterView> summaries,CancellationToken ct,FxValuationSelection? fxValuation=null)
  {
   ValidateView(view);ValidateSummaries(view,summaries);
   // Every product's positions are selected from the one book directory this bound read lists.
   using var directory=BookScope.Share(connection);
+  var parsed=TradeQuery.Parse(view.Query,TradeQueryRegistry.Default.ProductCodes);
+  var resolution=await TradeQueryStore.Resolve(connection,manifest.CatalogId,parsed,TradeQueryRegistry.Default,ct);
+  var coverage=resolution.ToCoverage();
+  if(resolution.MatchedTrades.IsEmpty)return BlotterRun.Empty(view,summaries,sideSchedules,coverage);
+  var bookIds=parsed.Scope.BookIds;
+  var portfolioIds=parsed.Scope.PortfolioIds;
   var tradeView=view with {Mode="trades",GroupBy=[],Measures=[],PivotConvention=null,PriceNumericalPolicy=null};
-  var futuresRun=await futures.BlotterRun(connection,data,frame,tradeView,ct);
-  var swapRun=await swaps.BlotterRun(connection,data,frame,view.BookIds,view.PortfolioIds,ct);
-  var ppaRun=await PpaBlotter.Run(connection,database,data,frame,view.BookIds,view.PortfolioIds,ct);
-  var gasRun=await GasBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var parkLoanRun=await GasParkLoanBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var custodyRun=await GasParkCustodyBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var transportRun=await GasTransportFinancialBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var crudeRun=await CrudeBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var lngRun=await LngBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var optionRun=await FuturesOptionBlotter.Run(connection,database,data,frame,view.BookIds,view.PortfolioIds,ct);
-  var operatingRun=await OperatingBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var recRun=await RecBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var heatRateCallRun=await HeatRateCallBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var gasStorageRun=await GasStorageBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var isoFtrRun=await IsoFtrBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var fxRun=await FxTradeBlotter.Run(connection,database,data,frame,view.BookIds,view.PortfolioIds,fxValuation,ct);
-  var isoFtrOptionRun=await IsoFtrOptionBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var isoArrRun=await IsoArrBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var isoVirtualRun=await IsoVirtualBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
+  var futuresRun=await futures.BlotterRun(connection,data,frame,tradeView,ct,resolution);
+  var swapRun=await swaps.BlotterRun(connection,data,frame,bookIds,portfolioIds,ct,query:resolution);
+  var ppaRun=await PpaBlotter.Run(connection,database,data,frame,bookIds,portfolioIds,ct,query:resolution);
+  var gasRun=await GasBlotter.Run(connection,database,frame,bookIds,portfolioIds,ct,query:resolution);
+  var parkLoanRun=await GasParkLoanBlotter.Run(connection,database,frame,bookIds,portfolioIds,ct,query:resolution);
+  var custodyRun=await GasParkCustodyBlotter.Run(connection,database,frame,bookIds,portfolioIds,ct,query:resolution);
+  var transportRun=await GasTransportFinancialBlotter.Run(connection,database,frame,bookIds,portfolioIds,ct,query:resolution);
+  var crudeRun=await CrudeBlotter.Run(connection,database,frame,bookIds,portfolioIds,ct,query:resolution);
+  var lngRun=await LngBlotter.Run(connection,database,frame,bookIds,portfolioIds,ct,query:resolution);
+  var optionRun=await FuturesOptionBlotter.Run(connection,database,data,frame,bookIds,portfolioIds,ct,query:resolution);
+  var operatingRun=await OperatingBlotter.Run(connection,database,frame,bookIds,portfolioIds,ct,query:resolution);
+  var recRun=await RecBlotter.Run(connection,database,frame,bookIds,portfolioIds,ct,query:resolution);
+  var heatRateCallRun=await HeatRateCallBlotter.Run(connection,database,frame,bookIds,portfolioIds,ct,query:resolution);
+  var gasStorageRun=await GasStorageBlotter.Run(connection,database,frame,bookIds,portfolioIds,ct,query:resolution);
+  var isoFtrRun=await IsoFtrBlotter.Run(connection,database,frame,bookIds,portfolioIds,ct,query:resolution);
+  var fxRun=await FxTradeBlotter.Run(connection,database,data,frame,bookIds,portfolioIds,fxValuation,ct,query:resolution);
+  var isoFtrOptionRun=await IsoFtrOptionBlotter.Run(connection,database,frame,bookIds,portfolioIds,ct,query:resolution);
+  var isoArrRun=await IsoArrBlotter.Run(connection,database,frame,bookIds,portfolioIds,ct,query:resolution);
+  var isoVirtualRun=await IsoVirtualBlotter.Run(connection,database,frame,bookIds,portfolioIds,ct,query:resolution);
   var formats=await DealAmountFormats.All(connection,manifest.CatalogId,ct);
-  return new(view,summaries,futuresRun,swapRun,ppaRun,formats,sideSchedules,gasRun,crudeRun,optionRun,lngRun,parkLoanRun,custodyRun,transportRun,[operatingRun,recRun,heatRateCallRun,gasStorageRun,isoFtrRun,fxRun,isoFtrOptionRun,isoArrRun,isoVirtualRun]);
+  return new(view,summaries,futuresRun,swapRun,ppaRun,formats,sideSchedules,gasRun,crudeRun,optionRun,lngRun,parkLoanRun,custodyRun,transportRun,[operatingRun,recRun,heatRateCallRun,gasStorageRun,isoFtrRun,fxRun,isoFtrOptionRun,isoArrRun,isoVirtualRun],coverage);
  }
  // The report of a view and, grouped from the same valuation, each requested summary in request order.
  public sealed record BlotterRead(object Blotter,ImmutableArray<Summary> Summaries);
@@ -141,7 +154,8 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
   [..summaries.Select(summary=>new Summary(summary,Groups(summary,rows)))];
  internal sealed record Work(int SwapTrades,int SwapValuations,int SupplementalMarketLoads,GasPreparationWork? GasPreparation=null,SwapPreparationWork? SwapPreparation=null,OptionPreparationWork? Options=null);
  private sealed record Report(FuturesBlotterView View,string PivotNumericalPolicy,List<JsonObject> Groups,
-  List<JsonObject> Holdings,int EvaluatedContracts,JsonNode? Totals,Work Work,bool HasSwaps,string Convention,int UnvaluedPositions,object Commissions);
+  List<JsonObject> Holdings,int EvaluatedContracts,JsonNode? Totals,Work Work,bool HasSwaps,string Convention,int UnvaluedPositions,object Commissions,
+  [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] TradeQueryCoverage? QueryCoverage=null);
  // D220: valuation measures add only positions the selected close values; booked facts count every position.
  private static bool Valuation(string measure)=>measure is "presentValue" or "executionPnl"||PriceMeasures.TryGetValue(measure,out var price)&&price.Field=="mark";
  private static string? Text(JsonObject row,string key)=>row[key]?.GetValue<string>();
@@ -161,9 +175,9 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
  private static object? PricePartition(JsonObject row)=>PriceDenomination(row) is {} unit?new{unit.Currency,unit.Quantity,multiplier=unit.Multiplier.ToString()}:null;
  private static bool Valued(JsonObject row)=>row["unavailableReason"] is null;
  private static int Unvalued(IEnumerable<JsonObject> selected)=>selected.Where(r=>!Valued(r)).Select(r=>Text(r,"tradeId")).Distinct().Count();
- internal static object Project(FuturesBlotterView view,List<JsonObject> rows,int evaluatedContracts,JsonNode? totals,Work work)=>
+ internal static object Project(FuturesBlotterView view,List<JsonObject> rows,int evaluatedContracts,JsonNode? totals,Work work,TradeQueryCoverage? queryCoverage=null)=>
   new Report(view,"typed_partitioned_trade_totals_v1",view.Mode=="pivot"?Groups(view,rows):[],rows,evaluatedContracts,totals,work,
-   rows.Any(r=>Text(r,"instrumentType")=="financial_swap"),Convention,Unvalued(rows),CommissionLines.Totals(rows,Json));
+   rows.Any(r=>Text(r,"instrumentType")=="financial_swap"),Convention,Unvalued(rows),CommissionLines.Totals(rows,Json),queryCoverage);
  internal static List<JsonObject> Groups(FuturesBlotterView view,List<JsonObject> rows)
  {
   var groups=new List<JsonObject>();

@@ -9,7 +9,7 @@ def run_checks(url, receipt, *, run_worker, query, manifest, expected_base=49000
     c=PreviewClient(url);c.bootstrap();c.call('profile',{'profile':'trader'})
     frame=initial_frame(c.call('workspace'),'2020-12-18')
     context={'snapshotId':frame['id'],'convention':'trading_workspace_v1','knowledgeMode':'current'}
-    positions=c.call('trading/positions',dict(context=context,bookIds=[],portfolioIds=[],offset=0,limit=64))
+    positions=c.call('trading/positions',dict(context=context, query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, offset=0, limit=64))
     cargo=next(p for p in positions['positions'] if p['tradeId']==receipt['tradeId'])
     assert cargo['instrumentType']=='physical_lng'
     book=cargo['bookId']
@@ -17,7 +17,7 @@ def run_checks(url, receipt, *, run_worker, query, manifest, expected_base=49000
     catalog=c.call('futures/catalog',futures_context)
     contract=next(p for p in catalog['contracts'] if p['curve']=='future')
     future=c.call('futures/book',{**futures_context,**trade_booking(),**futures_brokers(trade_booking()),'operationId':str(uuid4()),'bookId':book,'curve':contract['curve'],'contractId':contract['id'],'definitionRevisionId':contract['definitionRevisionId'],'lots':'1','executionPrice':contract['mark']})
-    view=dict(mode='trades',bookIds=[book],portfolioIds=[],groupBy=[],measures=[],pivotConvention=None)
+    view=dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [book]}}, groupBy=[], measures=[], pivotConvention=None)
     blotter=c.call('trading/blotter',dict(context=context,view=view))
     row=next(p for p in blotter['holdings'] if p['tradeId']==receipt['tradeId'])
     assert row['measure']=='lng_contractual_present_value' and Fraction(row['presentValue'])==expected_base

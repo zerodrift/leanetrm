@@ -11,8 +11,12 @@ namespace OpenEtrm.Api;
 internal static class HeatRateCallBlotter
 {
     internal static async Task<OptionRun> Run(NpgsqlConnection connection,PreviewDatabase database,InputFrame frame,
-        ImmutableArray<Guid> books,ImmutableArray<Guid> portfolios,CancellationToken ct,TradePositionSelection? position=null)=>
-        new(connection,database,frame,await HeatRateCallPositions.Read(connection,database.Manifest,books,portfolios,ct,position));
+        ImmutableArray<Guid> books,ImmutableArray<Guid> portfolios,CancellationToken ct,TradePositionSelection? position=null,TradeQueryResolution? query=null)
+    {
+        var trades=query?.TradeIdsFor(HeatRateCallPositions.Type);
+        if(trades is {IsEmpty:true})return new(connection,database,frame,[]);
+        return new(connection,database,frame,await HeatRateCallPositions.Read(connection,database.Manifest,books,portfolios,ct,position,trades:trades));
+    }
     internal sealed class OptionRun(NpgsqlConnection connection,PreviewDatabase database,InputFrame frame,ImmutableArray<HeatRateCallPosition> positions):IBlotterProductRun
     {
         public int Positions=>positions.Length;

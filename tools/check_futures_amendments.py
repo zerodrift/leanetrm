@@ -53,7 +53,7 @@ def run_checks(url, query, manifest, psql, environment):
     check('prior knowledge and earlier effective views retain revision one', details(1, retained)['state']['lots'] == '1' and details(None, {**context, 'snapshotId': earlier['id']})['state']['revision'] == 1)
     old = details(1)
     check('superseded trade revisions are read only', old['state']['revision'] == 1 and not old['canAmend'])
-    rows = c.call('futures/blotter', {'context': context, 'view': {'mode': 'trades', 'bookIds': [book_a], 'portfolioIds': [], 'groupBy': [], 'measures': [], 'pivotConvention': None}})['holdings']
+    rows = c.call('futures/blotter', {'context': context, 'view': {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [book_a]}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}})['holdings']
     check('moving a trade to another book cannot revive its original book state', not any(h['tradeId'] == trade['tradeId'] for h in rows))
     stale = c.call('futures/amend', {**change, 'operationId': str(uuid4()), 'lots': '3'}, expected=409)
     check('stale revision cannot fork trade history', stale['code'] == 'futures_revision_conflict')

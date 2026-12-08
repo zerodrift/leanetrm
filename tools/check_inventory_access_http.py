@@ -90,9 +90,12 @@ def run_checks(url, query, manifest):
     certificate = {}    # the account and destination Contracts administration saves; the others are refused the same requests
     lifecycle = {}      # the last lifecycle context a trade reader read, reused by a role that reads none
 
-    def positions(frame):
+    def positions(frame, filters=None):
+        q = dict(version=1, mode='query', scope=dict(portfolioIds=[], bookIds=[book]))
+        if filters is not None:
+            q['filters'] = filters
         return dict(context=dict(snapshotId=frame, convention='trading_workspace_v1', knowledgeMode='current'),
-                    bookIds=[book], portfolioIds=[], offset=0, limit=64)
+                    query=q, offset=0, limit=64)
 
     def receipt(owner):
         return dict(context=dates, requestId=str(uuid4()), ownerId=owner, accountId=certificate['account']['accountId'],
@@ -208,19 +211,25 @@ def run_checks(url, query, manifest):
             capability(role, frame, may)
         print(f"PASS inventory access HTTP: {role} holds exactly {', '.join(sorted(may)) or 'no REC inventory or owned gas access'}", flush=True)
 
-    # A trade-reading role an installation added by hand lacks the owned gas read until it is granted. Its holders are
-    # refused every position read over a book that holds a park and loan agreement, not only the agreement itself.
-    # The read is taken from an installed role for this and put back afterwards.
+    # Under D580 Decision #6, a trade-reading role lacking ReadGasOwnedHoldings omits park-and-loan agreements on
+    # cross-product queries with an explicit queryCoverage.omittedProducts notice (zero leakage), and refuses with
+    # HTTP 403 trade_query_product_denied when physical_gas_park_loan is explicitly selected.
     role = query("SELECT id FROM security.roles WHERE code='credit_officer';")
     query(f"DELETE FROM security.role_permissions WHERE(role_id,permission)=('{role}','ReadGasOwnedHoldings');")
     try:
         frame = become('credit_officer')
-        check('a trade reader without the owned gas read is refused the whole positions read of a book that holds a park and loan agreement',
-              refused('trading/positions', positions(frame), code='gas_owned_denied'))
+        omitted_read = client.call('trading/positions', positions(frame))
+        omitted_codes = {item['product'] for item in omitted_read.get('queryCoverage', {}).get('omittedProducts', [])}
+        check('a trade reader without the owned gas read omits park and loan agreements with an explicit omittedProducts notice',
+              not any(p['tradeId'] == agreement['tradeId'] for p in omitted_read['positions'])
+              and 'physical_gas_park_loan' in omitted_codes)
+        check('explicitly selecting physical_gas_park_loan without ReadGasOwnedHoldings is refused with 403 trade_query_product_denied',
+              refused('trading/positions', positions(frame, filters=dict(instrumentTypes=['physical_gas_park_loan'])),
+                      code='trade_query_product_denied'))
     finally:
         query(f"INSERT INTO security.role_permissions VALUES('{role}','ReadGasOwnedHoldings');")
     frame = become('credit_officer')
     check('the same person reads that book once the role holds the read',
           any(p['tradeId'] == agreement['tradeId'] for p in client.call('trading/positions', positions(frame))['positions']))
-    print('PASS inventory access HTTP: a trade reader without the owned gas read is refused the whole positions read of a '
-          'book that holds a park and loan agreement, and reads it once the role holds the read', flush=True)
+    print('PASS inventory access HTTP: a trade reader without the owned gas read omits park and loan agreements with an '
+          'explicit coverage notice, is refused 403 on explicit product selection, and reads them once restored', flush=True)

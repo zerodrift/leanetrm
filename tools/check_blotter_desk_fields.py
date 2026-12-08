@@ -19,14 +19,14 @@ from collections.abc import Callable, Mapping
 from fractions import Fraction
 import json
 from uuid import uuid4
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, initial_frame, whole_scope_query
 from preview_fixture import trade_booking
 from seed_preview_positions import BOOKS
 from seed_preview_swaps import FIXED_COEFFICIENT
 
 SWAP_CONVENTION = 'independent_side_financial_swap_v2'
 TOTALS, MONEY_TOTALS = 'trading_blotter_totals_v1', 'trading_blotter_money_totals_v1'
-TRADES = {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [], 'measures': [], 'pivotConvention': None}
+TRADES = {'mode': 'trades', 'query': whole_scope_query(), 'groupBy': [], 'measures': [], 'pivotConvention': None}
 BY_COMMODITY = {**TRADES, 'mode': 'pivot', 'groupBy': ['commodity'], 'measures': ['tradeCount', 'quantity'],
                 'pivotConvention': TOTALS}
 # What the desk shows from one valuation: tile totals, tile splits and book group headers, the position mix, and the
@@ -232,29 +232,30 @@ def check_summaries(c, check, context):
           all(desk['blotter'][f] == plain['blotter'][f] for f in ('holdings', 'totals', 'work', 'evaluatedContracts', 'unvaluedPositions')))
 
     scope = [BOOKS[0]]
-    book_a = {**request, 'view': {**TRADES, 'bookIds': scope}}
-    narrowed = c.call('trading/workspace', {**book_a, 'summaries': [{**s, 'bookIds': scope} for s in DESK_SUMMARIES]})
-    own = [c.call('trading/blotter', {'context': context, 'view': {**s, 'bookIds': scope}}) for s in DESK_SUMMARIES]
+    book_a = {**request, 'view': {**TRADES, 'query': whole_scope_query(scope)}}
+    narrowed = c.call('trading/workspace', {**book_a, 'summaries': [{**s, 'query': whole_scope_query(scope)} for s in DESK_SUMMARIES]})
+    own = [c.call('trading/blotter', {'context': context, 'view': {**s, 'query': whole_scope_query(scope)}}) for s in DESK_SUMMARIES]
     check('summaries of a read scoped to one book are that book\'s groups, read on their own',
           {r['bookId'] for r in narrowed['blotter']['holdings']} == set(scope)
           and [s['groups'] for s in narrowed['summaries']] == [r['groups'] for r in own] and narrowed['summaries'] != desk['summaries'])
 
-    def refused(name, summaries, view=TRADES):
+    def refused(name, summaries, view=TRADES, code='blotter_view'):
         error = c.call('trading/workspace', {**request, 'view': view, 'summaries': summaries}, expected=422)
-        check(name, error['code'] == 'blotter_view')
+        check(name, error['code'] == code)
     refused('a fifth summary is refused', [*DESK_SUMMARIES, DESK_SUMMARIES[1]])
     refused('a summary that is not a pivot is refused', [TRADES])
     refused('a summary grouped by an unsupported dimension is refused', [{**DESK_SUMMARIES[0], 'groupBy': ['trader']}])
     refused('a summary without a pivot convention is refused', [{**DESK_SUMMARIES[0], 'pivotConvention': None}])
     refused('a summary of an unknown pivot convention is refused', [{**DESK_SUMMARIES[0], 'pivotConvention': MONEY_TOTALS+'_v2'}])
-    refused('a summary of other books than its read is refused', [{**DESK_SUMMARIES[0], 'bookIds': scope}])
-    refused('a summary of other portfolios than its read is refused', [{**DESK_SUMMARIES[0], 'portfolioIds': [str(uuid4())]}])
+    refused('a summary of other books than its read is refused', [{**DESK_SUMMARIES[0], 'query': whole_scope_query(scope)}])
+    refused('a summary of other portfolios than its read is refused', [{**DESK_SUMMARIES[0], 'query': whole_scope_query(portfolio_ids=[str(uuid4())])}])
     refused('a summary does not widen a read scoped to one book', [DESK_SUMMARIES[0]], book_a['view'])
     portfolio = plain['catalog']['books'][0]['portfolio_id']
     refused('a summary that repeats a book its read names once is refused, as the Blotter refuses a repeated book',
-            [{**DESK_SUMMARIES[0], 'bookIds': scope*2}], book_a['view'])
+            [{**DESK_SUMMARIES[0], 'query': whole_scope_query(scope*2)}], book_a['view'], code='trade_query_invalid')
     refused('a summary that repeats a portfolio its read names once is refused, as the Blotter refuses a repeated portfolio',
-            [{**DESK_SUMMARIES[0], 'portfolioIds': [portfolio]*2}], {**TRADES, 'portfolioIds': [portfolio]})
+            [{**DESK_SUMMARIES[0], 'query': whole_scope_query(portfolio_ids=[portfolio]*2)}],
+            {**TRADES, 'query': whole_scope_query(portfolio_ids=[portfolio])}, code='trade_query_invalid')
 
     # Money totals (D223) are summaries like any other: they take the same limits and add no valuation.
     mixed = c.call('trading/workspace', {**request, 'summaries': MIXED_SUMMARIES})
@@ -266,15 +267,16 @@ def check_summaries(c, check, context):
           all(mixed['blotter'][f] == plain['blotter'][f] for f in ('holdings', 'totals', 'work', 'evaluatedContracts', 'unvaluedPositions')))
     check('a money pivot is also the view of a workspace read, with the groups it gives on its own',
           c.call('trading/workspace', {**request, 'view': MIXED_SUMMARIES[0]})['blotter']['groups'] == mixed_alone[0]['groups'])
-    narrowed_mix = c.call('trading/workspace', {**book_a, 'summaries': [{**s, 'bookIds': scope} for s in MIXED_SUMMARIES]})
+    narrowed_mix = c.call('trading/workspace', {**book_a, 'summaries': [{**s, 'query': whole_scope_query(scope)} for s in MIXED_SUMMARIES]})
     check('summaries of both conventions of a read scoped to one book are that book\'s groups, read on their own',
           [s['groups'] for s in narrowed_mix['summaries']]
-          == [c.call('trading/blotter', {'context': context, 'view': {**s, 'bookIds': scope}})['groups'] for s in MIXED_SUMMARIES]
+          == [c.call('trading/blotter', {'context': context, 'view': {**s, 'query': whole_scope_query(scope)}})['groups'] for s in MIXED_SUMMARIES]
           and narrowed_mix['summaries'] != mixed['summaries'])
     refused('a fifth summary is refused whichever convention it takes', [*MIXED_SUMMARIES, money_view('market')])
-    refused('a money summary of other books than its read is refused', [{**MIXED_SUMMARIES[0], 'bookIds': scope}])
-    refused('a money summary of other portfolios than its read is refused', [{**MIXED_SUMMARIES[0], 'portfolioIds': [str(uuid4())]}])
-    refused('a money summary that repeats a book its read names once is refused', [{**MIXED_SUMMARIES[0], 'bookIds': scope*2}], book_a['view'])
+    refused('a money summary of other books than its read is refused', [{**MIXED_SUMMARIES[0], 'query': whole_scope_query(scope)}])
+    refused('a money summary of other portfolios than its read is refused', [{**MIXED_SUMMARIES[0], 'query': whole_scope_query(portfolio_ids=[str(uuid4())])}])
+    refused('a money summary that repeats a book its read names once is refused',
+            [{**MIXED_SUMMARIES[0], 'query': whole_scope_query(scope*2)}], book_a['view'], code='trade_query_invalid')
 
 
 def check_historical_summaries(c, check):

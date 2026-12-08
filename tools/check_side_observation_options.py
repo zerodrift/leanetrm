@@ -6,8 +6,7 @@ from preview_client import PreviewClient
 def run_checks(client, context, catalog, manifest):
     endpoint = 'swaps/observation-options'
     before = client.call('trading/blotter', {'context': {**context, 'convention': 'trading_workspace_v1'},
-                         'view': {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [],
-                                  'measures': [], 'pivotConvention': None}})
+                         'view': {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}})
     available = client.call(endpoint, {'context': context})
     curve_first = client.call(endpoint, {'context': context, 'curve': 'base_forward'})
     assert {(mode['resetFrequency'], mode['averagingMethod']) for mode in curve_first['samplings']} == {('monthly', 'none')}
@@ -53,8 +52,7 @@ def run_checks(client, context, catalog, manifest):
     assert replay['observations'] == observed['observations']
     print('PASS observation options: exact holiday calendar, missing and cross-version calendar refusal, and retained-context replay', flush=True)
     after = client.call('trading/blotter', {'context': {**context, 'convention': 'trading_workspace_v1'},
-                        'view': {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [],
-                                 'measures': [], 'pivotConvention': None}})
+                        'view': {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}})
     assert before['holdings'] == after['holdings'], 'An authoring query must not persist a trade.'
     denied = PreviewClient(client.url)
     denied.bootstrap()

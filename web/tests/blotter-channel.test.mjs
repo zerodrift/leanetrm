@@ -6,13 +6,15 @@ import {newBlotterView} from '../dist/blotter-layout.js';
 const S='session-a';
 const selection={mode:'trades',bookIds:[],portfolioIds:[],groupBy:[],measures:[]};
 const futures={page:'futures',risk:false,trade:null,entry:null,lens:'values',view:selection,pane:{details:false,charts:true},poppedOut:false};
+const bookId='10000000-0000-4000-8000-000000000001';
+const port1='20000000-0000-4000-8000-000000000001',port2='20000000-0000-4000-8000-000000000002';
 const valid={
  context:{kind:'context',context:{snapshotId:'snap-1',knowledgeMode:'current',contextId:null,profile:'p1'}},
  view:{kind:'view',instance:'w1',view:newBlotterView()},
  opened:{kind:'opened',instance:'w1'},closed:{kind:'closed',instance:'w1'},
  ended:{kind:'ended',reason:'signed_out'},
  pageReport:{kind:'pageReport',instance:'w1',state:futures,edits:false,requests:false},
- askAbout:{kind:'askAbout',instance:'w1',key:'t1:b1',bookIds:['b1'],portfolioIds:[]},
+ askAbout:{kind:'askAbout',instance:'w1',key:'t1:b1',query:{version:1,mode:'query',scope:{portfolioIds:[],bookIds:[bookId]}}},
 };
 const msg=(kind,extra={})=>({v:1,session:S,...valid[kind],...extra});
 
@@ -39,8 +41,8 @@ test('a report says apart whether the pop-out holds unsaved edits and unconfirme
  for(const bad of [undefined,'yes',1,null]){assert.throws(()=>readBlotterMessage(msg('pageReport',{edits:bad}),S),String(bad));assert.throws(()=>readBlotterMessage(msg('pageReport',{requests:bad}),S),String(bad));}
  const {edits,...silent}=msg('pageReport');assert.throws(()=>readBlotterMessage(silent,S));
  assert.throws(()=>readBlotterMessage(msg('pageReport',{unsaved:false}),S));
- assert.deepEqual(readBlotterMessage(msg('askAbout',{bookIds:[],portfolioIds:['p1','p2']}),S).portfolioIds,['p1','p2']);
- for(const scope of [{bookIds:'b1'},{portfolioIds:[1]},{bookIds:undefined}])assert.throws(()=>readBlotterMessage(msg('askAbout',scope),S),JSON.stringify(scope));
+ assert.deepEqual(readBlotterMessage(msg('askAbout',{query:{version:1,mode:'query',scope:{portfolioIds:[port1,port2],bookIds:[]}}}),S).query.scope.portfolioIds,[port1,port2]);
+ for(const scope of [{query:{version:2,mode:'query'}},{query:{version:1,mode:'query',scope:{portfolioIds:['bad'],bookIds:[]}}},{query:undefined}])assert.throws(()=>readBlotterMessage(msg('askAbout',scope),S),JSON.stringify(scope));
 });
 test('extra fields are refused at every level',()=>{
  for(const kind of Object.keys(valid))assert.throws(()=>readBlotterMessage(msg(kind,{figures:'1'}),S),kind);

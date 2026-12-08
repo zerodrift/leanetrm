@@ -15,11 +15,12 @@ def run_checks(client, query, manifest, trade):
     assert original['fixed'] is not None
     old_book = original['bookId']
     new_book = next(b['id'] for b in catalog['books'] if b['id'] != old_book)
-    view = {'mode': 'trades', 'portfolioIds': [], 'groupBy': [], 'measures': [], 'pivotConvention': None}
+    from preview_client import whole_scope_query
+    view = {'mode': 'trades', 'groupBy': [], 'measures': [], 'pivotConvention': None}
     shared = {**context, 'convention': 'trading_workspace_v1'}
 
     def report(book):
-        request = {'context': shared, 'view': {**view, 'bookIds': [book]}, 'bookingCatalog': 'directory'}
+        request = {'context': shared, 'view': {**view, 'query': whole_scope_query([book])}, 'bookingCatalog': 'directory'}
         captured = client.call('trading/workspace', request)
         request['context'] = {**shared, 'knowledgeMode': 'retained', 'contextId': captured['catalog']['context']['contextId']}
         return request, client.call('trading/workspace', request)

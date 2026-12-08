@@ -287,7 +287,7 @@ def check_ticket_operations(c,context,cat,description,body,view,query,manifest):
     refused('tickets/book',{**request,'context':{**context,'convention':'trading_workspace_v1'},'operationId':str(uuid4())},'valuation_convention')
     shared={**context,'convention':'trading_workspace_v1'}
     def fact_for(trade_id,offset=0):
-        page=c.call('trading/positions',{'context':shared,'bookIds':[],'portfolioIds':[],'offset':offset,'limit':64})['positions']
+        page=c.call('trading/positions',{'context': shared, 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'offset': offset, 'limit': 64})['positions']
         assert page,trade_id
         return next((f for f in page if f['tradeId']==trade_id),None) or fact_for(trade_id,offset+64)
     fact=fact_for(booked['tradeId'])

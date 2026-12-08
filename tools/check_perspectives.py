@@ -54,7 +54,7 @@ def _definition(
 
 def _blotter_layout(name: str) -> dict[str, object]:
     return {
-        "version": 6,
+        "version": 7,
         "name": name,
         "sidebar": True,
         "mode": "trades",
@@ -69,8 +69,11 @@ def _blotter_layout(name: str) -> dict[str, object]:
             "presentValue",
             "currency",
         ],
-        "bookIds": [],
-        "portfolioIds": [],
+        "tradeQuery": {
+            "version": 1,
+            "mode": "query",
+            "scope": {"portfolioIds": [], "bookIds": []},
+        },
         "groupBy": [],
         "measures": ["presentValue"],
         "query": "",

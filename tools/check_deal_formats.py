@@ -5,7 +5,7 @@ def run_checks(url):
     c=PreviewClient(url);c.bootstrap();c.call('profile',{'profile':'trader'});w=c.call('workspace')
     frame=next(f for f in w['frames'] if f['at'].startswith('2020-12-18'))
     context={'snapshotId':frame['id'],'convention':'independent_side_financial_swap_v2','knowledgeMode':'current'}
-    view={'mode':'trades','bookIds':[],'portfolioIds':[],'groupBy':[],'measures':[],'pivotConvention':None}
+    view={'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}
     report=c.call('trading/blotter',{'context':{**context,'convention':'trading_workspace_v1'},'view':view})
     trade=next(h for h in report['holdings'] if h['instrumentType']=='financial_swap')['tradeId']
     assert c.call('trade-formats/read',{'context':None,'tradeId':trade},expected=422)['code']=='amount_format'

@@ -142,7 +142,7 @@ def option_checks(url,manifest,run_worker):
         'counterpartyId':catalog['counterparties'][0]['id'],'counterpartyRevision':catalog['counterparties'][0]['revision'],
         **futures_brokers({'counterpartyId':catalog['counterparties'][0]['id'],'counterpartyRevision':catalog['counterparties'][0]['revision']})})
     c.call('profile',{'profile':'risk'})
-    blotter=c.call('trading/blotter',{'context':{**current,'convention':'trading_workspace_v1'},'view':{'mode':'trades','bookIds':[book],'portfolioIds':[],'groupBy':[],'measures':[],'pivotConvention':None}})
+    blotter=c.call('trading/blotter',{'context':{**current,'convention':'trading_workspace_v1'},'view':{'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [book]}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}})
     scope={'context':{**current,'convention':'trading_workspace_v1','knowledgeMode':'retained','contextId':blotter['context']['contextId']},'bookIds':[book],'portfolioIds':[],'tradeIds':[trade['tradeId']]}
     risk=c.call('portfolio/risk/catalog',scope);profile=risk['monteCarlo']
     calendar=next(x['reference'] for x in risk['history']['calendars'] if x['reference']['code']=='source_business_days')

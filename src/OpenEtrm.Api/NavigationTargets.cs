@@ -111,12 +111,16 @@ static class NavigationTargets
 
     static JsonObject Market(string view,string? curve)=>new(){["view"]=view,["curve"]=curve};
 
-    static JsonObject Blotter(FuturesBlotterView view)=>new()
+    static JsonObject Blotter(FuturesBlotterView view)
     {
-        ["view"]="blotter",["mode"]=view.Mode,["bookIds"]=Strings(view.BookIds.Select(id=>id.ToString())),
-        ["portfolioIds"]=Strings(view.PortfolioIds.Select(id=>id.ToString())),["groupBy"]=Strings(view.GroupBy),["measures"]=Strings(view.Measures),
-        ["tradeId"]=null,["instrumentType"]=null,["revision"]=null
-    };
+        var parsed=TradeQuery.Parse(view.Query,TradeQueryRegistry.Default.ProductCodes);
+        return new()
+        {
+            ["view"]="blotter",["mode"]=view.Mode,["bookIds"]=Strings(parsed.Scope.BookIds.Select(id=>id.ToString())),
+            ["portfolioIds"]=Strings(parsed.Scope.PortfolioIds.Select(id=>id.ToString())),["groupBy"]=Strings(view.GroupBy),["measures"]=Strings(view.Measures),
+            ["tradeId"]=null,["instrumentType"]=null,["revision"]=null
+        };
+    }
 
     static JsonArray Strings(IEnumerable<string> values)=>new([..values.Select(value=>(JsonNode?)value)]);
 

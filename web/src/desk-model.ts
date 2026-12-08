@@ -13,6 +13,7 @@ import type {ShapePoint} from './mini-charts.js';
 import type {Booking} from './trade-annotations.js';
 import type {CommissionLine} from './execution-commissions.js';
 import {excludedPositions,valuationNote,valuationReason,type ValuationReason} from './valuation-status.js';
+import type {TradeQueryV1} from './trade-query-picker.js';
 
 export type Reference={revision:{catalogId:string;revisionId:string};code:string};
 /** A position as the trading workspace reads it. */
@@ -57,9 +58,9 @@ const desk=[
 type DeskSummary=0|1|2|3;
 const byType=0,byBook=1,mix=2,byMarket=3;
 
-/** The summaries the desk asks the workspace read for, in order, over the books and portfolios of that read. */
-export function deskSummaryViews(bookIds:readonly string[],portfolioIds:readonly string[]){
-  return desk.map(s=>({mode:'pivot' as const,bookIds:[...bookIds],portfolioIds:[...portfolioIds],groupBy:[...s.groupBy],measures:[...s.measures],pivotConvention:s.pivotConvention,priceNumericalPolicy:null}));
+/** The summaries the desk asks the workspace read for, in order, over the TradeQuery of that read. */
+export function deskSummaryViews(query:TradeQueryV1){
+  return desk.map(s=>({mode:'pivot' as const,query:structuredClone(query),groupBy:[...s.groupBy],measures:[...s.measures],pivotConvention:s.pivotConvention,priceNumericalPolicy:null}));
 }
 
 const missingSummaries='The trading workspace did not return the desk summaries. Refresh and try again.';

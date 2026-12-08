@@ -117,7 +117,7 @@ def run_benchmark(url, query, manifest, *, dotnet, api_pid):
     c.call('profile', {'profile': 'risk'})
     frame = initial_frame(c.call('workspace/catalog'), '2020-12-18')
     current = {'snapshotId': frame['id'], 'convention': 'trading_workspace_v1', 'knowledgeMode': 'current'}
-    view = {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [], 'measures': [], 'pivotConvention': None}
+    view = {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}
     blotter = c.call('trading/blotter', {'context': current, 'view': view})
     context = {**current, 'knowledgeMode': 'retained', 'contextId': blotter['context']['contextId']}
     scope = {'context': context, 'bookIds': [], 'portfolioIds': []}

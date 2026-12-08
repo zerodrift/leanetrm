@@ -15,7 +15,7 @@ def run_checks(url, manifest, query, run_worker):
     c.bootstrap(); c.call('profile', {'profile': 'risk'})
     frame = initial_frame(c.call('workspace'), '2020-12-18')
     current = {'snapshotId': frame['id'], 'convention': 'trading_workspace_v1', 'knowledgeMode': 'current'}
-    holdings = c.call('trading/blotter', {'context': current, 'view': {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [], 'measures': [], 'pivotConvention': None}})
+    holdings = c.call('trading/blotter', {'context': current, 'view': {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}})
     held = next(h for h in holdings['holdings'] if h['instrumentType'] == 'future')
     selected = c.call('market/context', {'effectiveOn': '2020-12-18', 'mode': 'current', 'selection': 'latest_correction',
         'snapshotId': frame['id'], 'frameSelectionPolicy': 'preserve_origin_or_unique_asof_frame_v1'})

@@ -307,14 +307,7 @@ def run_checks(url: str, query: Callable[[str], str], manifest: dict) -> None:
                 "knowledgeMode": "current",
                 "contextId": None,
             },
-            "view": {
-                "mode": "trades",
-                "bookIds": [book["id"]],
-                "portfolioIds": [],
-                "groupBy": [],
-                "measures": [],
-                "pivotConvention": None,
-            },
+            "view": {"mode": "trades", "query": {"version": 1, "mode": "query", "scope": {"portfolioIds": [], "bookIds": [book["id"]]}}, "groupBy": [], "measures": [], "pivotConvention": None},
         },
     )
     holding = next(h for h in blotter["holdings"] if h["tradeId"] == trade)

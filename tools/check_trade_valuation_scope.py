@@ -9,14 +9,7 @@ def run_checks(
 ) -> None:
     """Check that both booking catalogs read their required milestones and no unrelated milestone metadata."""
     c.call("profile", {"profile": "trader"})
-    view = {
-        "mode": "trades",
-        "bookIds": [],
-        "portfolioIds": [],
-        "groupBy": [],
-        "measures": [],
-        "pivotConvention": None,
-    }
+    view = {"mode": "trades", "query": {"version": 1, "mode": "query", "scope": {"portfolioIds": [], "bookIds": []}}, "groupBy": [], "measures": [], "pivotConvention": None}
     for on in [None, "2020-12-17"]:
         selected = (
             c.call(

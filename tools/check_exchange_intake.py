@@ -629,7 +629,7 @@ def run_checks(url, query, manifest):
 
     blotter = trader.call('futures/blotter', {
         'context': {'snapshotId': t_snap, 'convention': manifest['futuresConvention'], 'knowledgeMode': 'current', 'contextId': None},
-        'view': {'mode': 'trades', 'bookIds': [book_a['id']], 'portfolioIds': [], 'groupBy': [], 'measures': [], 'pivotConvention': None}
+        'view': {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [book_a['id']]}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}
     })
     by_trade = {h['tradeId']: h for h in blotter['holdings']}
     assert booked_1['tradeId'] in by_trade and by_trade[booked_1['tradeId']]['lots'] == '10' and by_trade[booked_1['tradeId']]['executionPrice'] == '3.275'

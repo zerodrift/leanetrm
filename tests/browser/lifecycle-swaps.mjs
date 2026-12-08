@@ -50,7 +50,7 @@ export async function swapLifecycleFixture(driver,name,{net=false,shared=false}=
   })()`);
  }
  await evaluate(`(async()=>{const f=window.__swapFixture,post=window.__swapPost;
-  const report=await post('trading/blotter',{context:{...f.context,convention:'trading_workspace_v1'},view:{mode:'trades',bookIds:[],portfolioIds:[],groupBy:[],measures:[],pivotConvention:null}});f.reference=report.holdings.find(h=>h.tradeId===f.tradeId).tradeReference;
+  const report=await post('trading/blotter',{context:{...f.context,convention:'trading_workspace_v1'},view:{mode:'trades',query:{version:1,mode:'query',scope:{portfolioIds:[],bookIds:[]}},groupBy:[],measures:[],pivotConvention:null}});f.reference=report.holdings.find(h=>h.tradeId===f.tradeId).tradeReference;
   window.__swapInspect=()=>post('swaps/settlement/inspect',{context:f.context,tradeId:f.tradeId,revision:null,duePolicy:'swap_due_nominal_v1',recognitionPolicy:'swap_completed_period_trading_pnl_v1'});
   window.__swapWrites=[];const send=window.fetch;window.fetch=async(input,init)=>{const path=String(input),body=init?.body?JSON.parse(init.body):null,response=await send(input,init);if(path==='/api/lifecycle/execute'){window.__swapWrites.push({body,status:response.status,outcome:response.ok?await response.clone().json():null});if(window.__loseSwapReply&&response.ok){window.__loseSwapReply=false;throw new TypeError('Synthetic reply lost after the committed lifecycle action');}}return response;};
  })()`);

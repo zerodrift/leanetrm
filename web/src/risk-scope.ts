@@ -1,3 +1,5 @@
+import {isWholeBookScope,type TradeQueryV1} from './trade-query-picker.js';
+
 /** Captured selection identity. Legacy absent tradeIds and explicit null both mean all trades. */
 export type RiskScope={bookIds:readonly string[];portfolioIds:readonly string[];tradeIds?:readonly string[]|null};
 const sameIds=(a:readonly string[],b:readonly string[])=>{const x=[...a].sort(),y=[...b].sort();return x.length===y.length&&x.every((id,i)=>id===y[i]);};
@@ -18,13 +20,25 @@ export function riskScopeSummary(scope:{portfolios:readonly string[];books:reado
 
 /**
  * The scope the Blotter's risk report asks for: the books and portfolios of the read on screen, narrowed to one trade when the person
- * asked for that trade's risk. No trade named means every trade of those books, which is stated by leaving the trades out. `held` says
- * whether the read on screen holds a trade.
+ * asked for that trade's risk, or to the matched trades of an active TradeQuery filter so risk never silently widens past the filtered
+ * blotter view. `held` says whether the read on screen holds a trade.
  */
-export function blotterRiskScope(context:Record<string,unknown>,view:{bookIds:readonly string[];portfolioIds:readonly string[]},trade:{tradeId:string;reference:string}|null,held:(tradeId:string)=>boolean){
+export function blotterRiskScope(
+  context:Record<string,unknown>,
+  view:{tradeQuery:TradeQueryV1},
+  trade:{tradeId:string;reference:string}|null,
+  held:(tradeId:string)=>boolean,
+  matchedTradeIds?:readonly string[],
+){
  // A trade the read on screen no longer holds is refused by name: its books are never asked for in its place.
  if(trade&&!held(trade.tradeId))throw Error(`Trade ${trade.reference} is no longer among the positions on screen. Choose Run risk to set up risk for the books on screen.`);
- return {context:{...context},bookIds:[...view.bookIds],portfolioIds:[...view.portfolioIds],...(trade?{tradeIds:[trade.tradeId]}:{})};
+ const {bookIds,portfolioIds}=view.tradeQuery.scope;
+ if(trade)return {context:{...context},bookIds:[...bookIds],portfolioIds:[...portfolioIds],tradeIds:[trade.tradeId]};
+ if(isWholeBookScope(view.tradeQuery))return {context:{...context},bookIds:[...bookIds],portfolioIds:[...portfolioIds]};
+ const distinct=[...new Set(matchedTradeIds??[])].sort();
+ if(!distinct.length)throw Error('No trades match the active trade query. Broaden the trade query before running risk.');
+ if(distinct.length>256)throw Error('The active trade query matches more than 256 trades. Narrow the query or clear attribute filters before running Blotter risk.');
+ return {context:{...context},bookIds:[...bookIds],portfolioIds:[...portfolioIds],tradeIds:distinct};
 }
 /** Whether a run's scope names trades and this one is not among them: such a position is not in the run, which is not the same as unvalued. */
 export const outsideRunScope=(scope:Pick<RiskScope,'tradeIds'>|undefined,tradeId:string):boolean=>scope?.tradeIds!=null&&!scope.tradeIds.includes(tradeId);

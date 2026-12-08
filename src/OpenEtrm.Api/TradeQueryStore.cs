@@ -122,10 +122,18 @@ public static class TradeQueryStore
         };
     }
 
-    public static async Task<TradeQueryResolution> Resolve(
+    public static Task<TradeQueryResolution> Resolve(
         NpgsqlConnection connection,
         Guid catalogId,
         TradingView view,
+        ParsedTradeQuery query,
+        TradeQueryRegistry registry,
+        CancellationToken ct) =>
+        Resolve(connection, catalogId, query, registry, ct);
+
+    public static async Task<TradeQueryResolution> Resolve(
+        NpgsqlConnection connection,
+        Guid catalogId,
         ParsedTradeQuery query,
         TradeQueryRegistry registry,
         CancellationToken ct)
@@ -135,6 +143,26 @@ public static class TradeQueryStore
         if (ctx.CanReadTradeParties && !await PreviewDatabase.HasPermission(connection, "ReadTradeParties", ct))
             throw new PreviewDeniedException();
         return resolution;
+    }
+
+    public static async Task CheckSavedQueryProductPermissions(
+        NpgsqlConnection connection,
+        ParsedTradeQuery query,
+        TradeQueryRegistry registry,
+        CancellationToken ct)
+    {
+        if (query.Filters?.InstrumentTypes is not { } types)
+            return;
+        var held = (await ReadPermissions(connection, ct)).ToHashSet(StringComparer.Ordinal);
+        foreach (var code in types)
+        {
+            if (registry.Products.TryGetValue(code, out var spec) && spec.ExtraPermissions.Any(perm => !held.Contains(perm)))
+            {
+                throw new MarketDataException(
+                    "trade_query_product_denied",
+                    $"Your workspace access does not permit saving a query targeting {spec.Label} trades.");
+            }
+        }
     }
 
     public static async Task<object> Preview(

@@ -9,7 +9,7 @@ from uuid import uuid4
 from lifecycle_swap_client import LifecycleSwapClient
 from preview_client import PreviewClient
 
-TRADES={'mode':'trades','bookIds':[],'portfolioIds':[],'groupBy':[],'measures':[],'pivotConvention':None}
+TRADES={'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}
 # When settlement starts, a swap's Blotter row changes only what its lifecycle now values: its PV is the remaining value, it has no
 # curve mark and so no mark minus price, and it states its settlement and lifecycle. Every other fact stays as the projection stated it.
 SETTLEMENT_VALUES={'presentValue','mark','markMinusPrice','settlement','lifecycle'}

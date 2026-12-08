@@ -18,7 +18,7 @@ def run_checks(c, query, scope, catalog, original_history, statistical, run_work
           'trader_mark','final','{at}',clock_timestamp(),{value});""")
     current = {**scope['context'], 'knowledgeMode': 'current'}
     current.pop('contextId')
-    held = c.call('trading/blotter', {'context': current, 'view': {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [], 'measures': [], 'pivotConvention': None}})
+    held = c.call('trading/blotter', {'context': current, 'view': {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}})
     scope = {**scope, 'context': {**scope['context'], 'contextId': held['context']['contextId']}}
     guided = catalog['history']['guided']
     source = {'scope': scope, 'pricingPolicy': catalog['pricingPolicy'],

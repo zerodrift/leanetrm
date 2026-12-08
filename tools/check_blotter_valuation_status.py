@@ -17,12 +17,12 @@ from uuid import UUID, uuid4, uuid5
 from check_blotter_desk_fields import DESK_SUMMARIES, MIXED_SUMMARIES, SEEDED_DIRECTION, SWAP_CONVENTION, check_held_targets, check_money_totals, exact, money_view, total, unvalued
 from check_blotter_stream import run_valuation_status_checks as run_stream_checks
 from check_portfolio_risk import financial, reconcile
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, initial_frame, whole_scope_query
 from preview_fixture import trade_booking, futures_brokers
 from seed_preview_positions import BOOKS
 
 REASONS = ('source_expired', 'missing_observation', 'index_fixing_missing')
-TRADES = {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [], 'measures': [], 'pivotConvention': None}
+TRADES = {'mode': 'trades', 'query': whole_scope_query(), 'groupBy': [], 'measures': [], 'pivotConvention': None}
 BY_BOOK = {**TRADES, 'mode': 'pivot', 'groupBy': ['book'], 'measures': ['presentValue', 'executionPnl', 'tradeCount'],
            'pivotConvention': 'trading_blotter_totals_v1'}
 BOOKED = ('instrumentType', 'bookId', 'curve', 'contractId', 'deliveryFrom', 'deliveryTo', 'lots', 'quantity', 'unit',

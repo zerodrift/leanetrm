@@ -16,8 +16,13 @@ internal static class FxTradeBlotter
         ImmutableArray<Guid> portfolios,
         FxValuationSelection? fxValuation,
         CancellationToken ct,
-        TradePositionSelection? position = null) =>
-        new(connection, database, data, frame, await FxTradePositions.Read(connection, database.Manifest, books, portfolios, ct, position), fxValuation);
+        TradePositionSelection? position = null,
+        TradeQueryResolution? query = null)
+    {
+        var trades = query?.TradeIdsFor(FxTradePositions.ForwardType, FxTradePositions.SwapType);
+        if (trades is { IsEmpty: true }) return new(connection, database, data, frame, [], fxValuation);
+        return new(connection, database, data, frame, await FxTradePositions.Read(connection, database.Manifest, books, portfolios, ct, position, trades: trades), fxValuation);
+    }
 
     internal sealed class FxRun(
         NpgsqlConnection connection,

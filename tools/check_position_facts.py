@@ -11,7 +11,7 @@ from uuid import uuid4
 def run_checks(client, context, view, expected, query, psql, environment, owned_root):
     root=Path(owned_root)
     assert (root/'.openetrm-preview').is_file() and (root/'data/postmaster.pid').is_file()
-    request=dict(context=context,bookIds=view['bookIds'],portfolioIds=view['portfolioIds'],offset=0,limit=1)
+    request=dict(context=context,query=view['query'],offset=0,limit=1)
     first=client.call('trading/positions',request)
     assert first['total']==len(expected) and len(first['positions'])==1 and first['nextOffset']==1,first
     pinned={**context,'knowledgeMode':'retained','contextId':first['context']['contextId']}
@@ -139,7 +139,7 @@ def _publication_authority(client,context,view,query,psql,environment,root):
     # This shared publication boundary needs actual priced positions, but not
     # every mixed-product valuation. Book A is the explicit futures-only fixture.
     from seed_preview_positions import BOOKS
-    view={**view,'bookIds':[BOOKS[0]],'portfolioIds':[]}
+    view={**view,'query':dict(version=1,mode='query',scope=dict(portfolioIds=[],bookIds=[BOOKS[0]]))}
     control=client.call('trading/workspace',dict(context=context,view=view,bookingCatalog='directory',summaries=[],progressive=True))
     holdings=control['blotter']['holdings']
     assert holdings and all(row['instrumentType']=='future' and row['executionPnl'] is not None for row in holdings)
@@ -226,7 +226,7 @@ def _publication_authority(client,context,view,query,psql,environment,root):
 
 
 def check_exact_position_curves(client, context, query):
-    request=dict(context=context,bookIds=[],portfolioIds=[],offset=0,limit=64)
+    request=dict(context=context,query={'version':1,'mode':'query','scope':{'portfolioIds':[],'bookIds':[]}},offset=0,limit=64)
     expected=client.call('trading/positions',request)
     unused=query("""SELECT c.code FROM market_data.curves c
       WHERE NOT EXISTS(SELECT 1 FROM trading.swap_floating_sides s WHERE

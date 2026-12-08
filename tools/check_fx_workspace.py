@@ -610,14 +610,7 @@ def run_checks(
             ],
         },
     }
-    blotter_view = {
-        "mode": "trades",
-        "bookIds": [book],
-        "portfolioIds": [],
-        "groupBy": [],
-        "measures": [],
-        "pivotConvention": None,
-    }
+    blotter_view = {"mode": "trades", "query": {"version": 1, "mode": "query", "scope": {"portfolioIds": [], "bookIds": [book]}}, "groupBy": [], "measures": [], "pivotConvention": None}
     # Pivot mode refuses reportingFx explicitly rather than silently dropping it.
     pivot_refused = trader.call(
         "trading/blotter",
@@ -1246,14 +1239,7 @@ def run_checks(
     assert Fraction(val_fx_swap["presentValue"]) == Fraction(-5000), val_fx_swap
 
     # Blotter without fxValuation -> FX positions explicitly report unavailableReason='fx_table_not_selected'.
-    blotter_view = {
-        "mode": "trades",
-        "bookIds": [book, book_b],
-        "portfolioIds": [],
-        "groupBy": [],
-        "measures": [],
-        "pivotConvention": None,
-    }
+    blotter_view = {"mode": "trades", "query": {"version": 1, "mode": "query", "scope": {"portfolioIds": [], "bookIds": [book, book_b]}}, "groupBy": [], "measures": [], "pivotConvention": None}
     blotter_no_fx = trader.call(
         "trading/blotter", {"context": base_ctx, "view": blotter_view}
     )

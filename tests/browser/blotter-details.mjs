@@ -146,12 +146,12 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
   const otherBook=await evaluate(`(()=>{const position=window.__detailsWorkspace.holdings.find(h=>h.tradeId+':'+h.bindingId===${selected});if(!position)throw Error('The selected position is absent from the refreshed workspace.');return [...document.querySelector('#blotter-books').options].find(o=>o.value&&o.value!==position.bookId)?.value??null;})()`);
   if(!otherBook)throw Error('The fixture needs a second book to read the Blotter without the selected position.');
   await evaluate(`(()=>{for(const o of document.querySelector('#blotter-books').options)o.selected=o.value===${JSON.stringify(otherBook)};})()`);
-  await click('#blotter-apply');await wait(`document.querySelector('#futures-page').dataset.pricingState==='complete'&&${idle}`);
+  await click('#blotter-scope-apply');await wait(`document.querySelector('#futures-page').dataset.pricingState==='complete'&&${idle}`);
   await check('the replacement read contains only the other book and excludes the selected binding',`window.__detailsWorkspace.holdings.every(h=>h.bookId===${JSON.stringify(otherBook)}&&h.tradeId+':'+h.bindingId!==${JSON.stringify(shown)})`);
   await wait(collapsed).catch(observed);
   await check('a new read that no longer holds the selected position collapses the details, never leaving the pane empty',`${collapsed}&&document.querySelector('#position-details').hidden`,room);
   await evaluate("(()=>{for(const o of document.querySelector('#blotter-books').options)o.selected=false;})()");
-  await click('#blotter-apply');await wait(`document.querySelector('#futures-page').dataset.pricingState==='complete'&&!!document.querySelector('#desk-positions .tabulator-row[data-row-key]')&&${idle}`);
+  await click('#blotter-scope-apply');await wait(`document.querySelector('#futures-page').dataset.pricingState==='complete'&&!!document.querySelector('#desk-positions .tabulator-row[data-row-key]')&&${idle}`);
   // Futures entry reads its own catalog, preserving the held Blotter summary and its exact context throughout that read.
   const strip="[...document.querySelectorAll('#blotter-strip .strip-item')]";
   const summary=`JSON.stringify({context:document.querySelector('#futures-page').dataset.pricingContext,state:document.querySelector('#futures-page').dataset.pricingState,items:${strip}.map(i=>[i.textContent,i.hasAttribute('data-stale'),!!i.querySelector('.strip-stale')])})`;

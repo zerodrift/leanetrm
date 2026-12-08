@@ -15,8 +15,13 @@ internal static class IsoVirtualBlotter
         ImmutableArray<Guid> books,
         ImmutableArray<Guid> portfolios,
         CancellationToken ct,
-        TradePositionSelection? position = null) =>
-        new(connection, database, frame, await IsoVirtualPositions.Read(connection, database.Manifest, books, portfolios, ct, position));
+        TradePositionSelection? position = null,
+        TradeQueryResolution? query = null)
+    {
+        var trades = query?.TradeIdsFor(IsoVirtualPositions.Type);
+        if (trades is { IsEmpty: true }) return new(connection, database, frame, []);
+        return new(connection, database, frame, await IsoVirtualPositions.Read(connection, database.Manifest, books, portfolios, ct, position, trades: trades));
+    }
 
     private static string? UnavailableReasonCode(MarketDataException ex) => ex.Code switch
     {

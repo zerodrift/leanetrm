@@ -70,7 +70,7 @@ static class AssistantDigestChecks
             !selected.Text.Contains("Selected: n3 TR-000001")||!selected.Text.Contains("executionPnl=-20.000 USD"))throw new Exception("Selected position values did not come from the server projection.");
         try{PageDigest.Blotter(workspace,view,pin,1,focus:new([Guid.Empty],null));throw new Exception("An unavailable selected identity became a partial digest.");}
         catch(ToolRefusal e) when(e.Code=="page_selection_unavailable"){}
-        var group=TradingBlotter.Groups(new("pivot",[],[],["book"],["executionPnl"],TradingBlotter.PivotConvention),workspace["blotter"]!["holdings"]!.AsArray().Select(n=>n!.DeepClone().AsObject()).ToList()).Single();
+        var group=TradingBlotter.Groups(new("pivot",TradeQuery.EmptyQueryElement,["book"],["executionPnl"],TradingBlotter.PivotConvention),workspace["blotter"]!["holdings"]!.AsArray().Select(n=>n!.DeepClone().AsObject()).ToList()).Single();
         var keys=new JsonObject();foreach(var field in new[]{"groupId","bookId","instrumentType","quantitySpecification","currencyReference"})keys[field]=group[field]!.DeepClone();
         var cell=PageDigest.Blotter(workspace,view with{Mode="pivot",GroupBy=["book"]},pin,1,focus:new([],new(keys,"executionPnl")));
         if(!cell.Text.Contains("Selected pivot:")||!cell.Text.Contains("executionPnl=20.000"))throw new Exception("Pivot identity did not resolve the server total.");
@@ -81,7 +81,7 @@ static class AssistantDigestChecks
             row["executionPrice"]="3.123456789";
             row["priceUnitReference"]=new JsonObject{["currency"]=row["currencyReference"]!.DeepClone(),["quantity"]=row["quantitySpecification"]!.DeepClone(),["multiplier"]=row["quoteMultiplier"]!.DeepClone()};
         }
-        var priceGroups=TradingBlotter.Groups(new("pivot",[],[],["book"],["executionPriceMean"],TradingBlotter.PivotConvention,OpenEtrm.MarketData.PriceStatistics.MeanPolicy),[..priceRows]);
+        var priceGroups=TradingBlotter.Groups(new("pivot",TradeQuery.EmptyQueryElement,["book"],["executionPriceMean"],TradingBlotter.PivotConvention,OpenEtrm.MarketData.PriceStatistics.MeanPolicy),[..priceRows]);
         if(priceGroups.Count!=2||priceGroups.Any(g=>g["groupId"] is null)||JsonNode.DeepEquals(priceGroups[0]["groupId"],priceGroups[1]["groupId"]))
             throw new Exception("Native pivot identities must distinguish quote-multiplier partitions without sending an amount.");
         var gas=JsonSerializer.SerializeToNode(new{head=new{trade_id=trade,revision="1",trade_reference="1"},physical=new{quantity="10",fixed_price="3.125"}})!.AsObject();
@@ -90,6 +90,25 @@ static class AssistantDigestChecks
         var swap=JsonSerializer.SerializeToNode(new{state=new{tradeId=trade,revision=1,tradeReference="TR-000001",terms=new{quantity="14",@fixed=new{fixedPrice="1.25"}}}})!.AsObject();
         var swapDigest=PageDigest.Blotter(workspace,view,pin,1,new(trade,"financial_swap",1),swap);
         if(!swapDigest.Text.Contains("quantity=14")||!swapDigest.Text.Contains("fixedPrice=1.25"))throw new Exception("Docked nested swap terms were omitted.");
+        var coveredWorkspace=new JsonObject
+        {
+            ["blotter"]=new JsonObject
+            {
+                ["holdings"]=new JsonArray(Row(1,"10")),
+                ["queryCoverage"]=JsonSerializer.SerializeToNode(new
+                {
+                    predicateDigest="instruments: future",
+                    resolvedSetSha256="abc123",
+                    isWholeBookScope=false,
+                    totalMatchedTrades=1,
+                    omittedProducts=new[]{new{product="operating_right",label="Operating rights",reason="Excluded under current access."}}
+                })
+            }
+        };
+        var coveredDigest=PageDigest.Blotter(coveredWorkspace,view,pin,1);
+        if(!coveredDigest.Text.Contains("Query: filtered trade query (instruments: future)")||
+            !coveredDigest.Text.Contains("Omitted product families (outside current permissions): Operating rights"))
+            throw new Exception("Blotter digest must disclose filtered trade query scope and omitted product families:\n"+coveredDigest.Text);
         try{PageDigest.Bounded([new string('é',2049)]);throw new Exception("Oversized UTF-8 digest was published.");}
         catch(ToolRefusal e) when(e.Code=="result_too_large"){}
         Console.WriteLine("PASS assistant digest: exact seeded lines, ordered extremes, targets and whole-result UTF-8 refusal");

@@ -6,8 +6,7 @@ from uuid import UUID, uuid4
 from preview_client import initial_frame
 
 
-VIEW = {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [],
-        'measures': [], 'pivotConvention': None}
+VIEW = {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}
 
 
 def trading_context(frame, retained=None):

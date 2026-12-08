@@ -6,13 +6,14 @@ import {readBlotterMessage,type openBlotterChannel,type BlotterMessage,type EndR
 import type {BlotterView} from './blotter-layout.js';
 import type {PageState} from './assistant-pages.js';
 import {refuse} from './blotter-operations.js';
+import type {TradeQueryV1} from './trade-query-picker.js';
 
 /** What the pop-out reads at, as the main window's header selects it: request parameters for the pop-out's own reads, never values. */
 export type BlotterContext=Extract<BlotterMessage,{kind:'context'}>['context'];
 /** What a popped-out Blotter shows, as the page reports it. */
 export type BlotterShown=Extract<PageState,{page:'futures'}>;
-/** A position the pop-out asks the assistant about, with the books and portfolios its Blotter shows. */
-export type BlotterQuestion={key:string;bookIds:string[];portfolioIds:string[]};
+/** A position the pop-out asks the assistant about, with the TradeQuery its Blotter shows. */
+export type BlotterQuestion={key:string;query:TradeQueryV1};
 /** What the pop-out holds that is not yet saved or settled: edits, and requests whose outcome is unconfirmed. */
 export type BlotterHeld={edits:boolean;requests:boolean};
 /**
@@ -67,7 +68,7 @@ export function tieMainWindow(o:{source:string;example:Example;grace:number;sess
       case 'closed':finish(t);return;
       // Only a report of a popped-out Blotter is relayed as the pop-out's.
       case 'pageReport':if(m.state.page==='futures'&&m.state.poppedOut){t.shown=m.state;t.held={edits:m.edits,requests:m.requests};o.reported();}return;
-      case 'askAbout':o.ask({key:m.key,bookIds:m.bookIds,portfolioIds:m.portfolioIds});return;
+      case 'askAbout':o.ask({key:m.key,query:m.query});return;
       case 'askInPlace':o.askInPlace?.(m.selection);return;
     }
   }
@@ -147,7 +148,7 @@ export function tiePopoutWindow(o:{session:string;instance:string;channel:OpenCh
     /** Reports what the pop-out shows, when that has changed. */
     report(state:BlotterShown,held:BlotterHeld){const next=JSON.stringify([state,held]);if(open&&next!==reported){send({kind:'pageReport',state,edits:held.edits,requests:held.requests});reported=next;}},
     askInPlace(selection:'positions'|'pivot'){send({kind:'askInPlace',selection});},
-    ask(key:string,scope:{bookIds:string[];portfolioIds:string[]}){send({kind:'askAbout',key,...scope});},
+    ask(key:string,query:TradeQueryV1){send({kind:'askAbout',key,query});},
     /** Hands back the view, when the pop-out holds one, and says it closed. */
     leave(view:BlotterView|undefined){
       if(!open)return;

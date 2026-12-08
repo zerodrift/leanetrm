@@ -174,7 +174,7 @@ static class AssistantWorkspaceChecks
     static void OmittedIds()
     {
         var context=Guid.NewGuid();
-        string Directory(string snapshot)=>"{\"context\":{"+snapshot+"\"convention\":\"trading_workspace_v1\",\"knowledgeMode\":\"retained\",\"contextId\":\""+context+"\"},\"bookIds\":[],\"portfolioIds\":[],\"offset\":0,\"limit\":100}";
+        string Directory(string snapshot)=>"{\"context\":{"+snapshot+"\"convention\":\"trading_workspace_v1\",\"knowledgeMode\":\"retained\",\"contextId\":\""+context+"\"},\"query\":{\"version\":1,\"mode\":\"query\",\"scope\":{\"portfolioIds\":[],\"bookIds\":[]}},\"offset\":0,\"limit\":100}";
         AssistantWorkspace.Canonical(System.Text.Json.Nodes.JsonNode.Parse(Directory("\"snapshotId\":\""+Guid.NewGuid()+"\",")),typeof(TradingPositionsRequest));
         try{AssistantWorkspace.Canonical(System.Text.Json.Nodes.JsonNode.Parse(Directory("")),typeof(TradingPositionsRequest));throw new Exception("A context without its frame was accepted.");}
         catch(ToolRefusal e) when(e.Code=="operation_context_mismatch"){}

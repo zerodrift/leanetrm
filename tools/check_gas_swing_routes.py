@@ -159,7 +159,7 @@ def check_portfolio_groups(trades, groups):
 
 def upgraded_book_checks(c, ctx, book, swing, companion):
     shared = {**ctx,'convention':'trading_workspace_v1'}
-    view = dict(mode='trades',bookIds=[book],portfolioIds=[],groupBy=[],measures=[],pivotConvention=None)
+    view = dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [book]}}, groupBy=[], measures=[], pivotConvention=None)
     response = c.call('trading/blotter',dict(context=shared,view=view))
     holdings = {h['tradeId']:h for h in response['holdings']}
     assert response['unvaluedPositions']==1 and holdings[companion['tradeId']]['presentValue']=='300'
@@ -210,7 +210,7 @@ def route_checks(c, query, manifest, context, template, run_worker, book, cashou
     plain['physicalSides'][0]['deliveryPoint'] = 'synthetic_swing_overlap_point'
     companion = c.call('gas/composition/book',{**plain,'operationId':str(uuid4())})
     assert c.call('gas/composition/editor',dict(context=context,tradeId=companion['tradeId']))['valuation']['presentValue']=='300'
-    view = dict(mode='trades',bookIds=[book],portfolioIds=[],groupBy=[],measures=[],pivotConvention=None)
+    view = dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [book]}}, groupBy=[], measures=[], pivotConvention=None)
 
     def shared(ctx):
         return {**ctx,'convention':'trading_workspace_v1'}

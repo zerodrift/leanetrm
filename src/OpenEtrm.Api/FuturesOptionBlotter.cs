@@ -15,9 +15,11 @@ internal sealed record OptionPreparationWork(int Sources,int PrefetchedSources,F
 internal static class FuturesOptionBlotter
 {
     internal static async Task<OptionRun> Run(NpgsqlConnection connection,PreviewDatabase database,PreviewData data,InputFrame frame,
-        ImmutableArray<Guid> books,ImmutableArray<Guid> portfolios,CancellationToken ct,TradePositionSelection? position=null)
+        ImmutableArray<Guid> books,ImmutableArray<Guid> portfolios,CancellationToken ct,TradePositionSelection? position=null,TradeQueryResolution? query=null)
     {
-        var positions=await FuturesOptionPositions.Read(connection,database.Manifest,books,portfolios,ct,position);
+        var trades=query?.TradeIdsFor(FuturesOptionPositions.Type);
+        if(trades is {IsEmpty:true})return new(connection,database,data,frame,[],ImmutableDictionary<Guid,CommissionLines.Line>.Empty);
+        var positions=await FuturesOptionPositions.Read(connection,database.Manifest,books,portfolios,ct,position,trades:trades);
         var commissions=await CommissionLines.Read(connection,database.Manifest.CatalogId,data,frame,[..positions.Select(p=>(p.Trade,p.Revision))],ct);
         return new(connection,database,data,frame,positions,commissions);
     }

@@ -10,24 +10,46 @@ namespace OpenEtrm.Api;
 
 // Presentation pointers only; no browser amounts or unsaved economic terms.
 internal sealed record BlotterDigestView(string Mode,ImmutableArray<Guid> BookIds,ImmutableArray<Guid> PortfolioIds,
-    ImmutableArray<string> GroupBy,ImmutableArray<string> Measures,string? PrimaryMeasure)
+    ImmutableArray<string> GroupBy,ImmutableArray<string> Measures,string? PrimaryMeasure,JsonElement? TradeQuery=null)
 {
     internal static readonly ImmutableArray<string> MeasureKeys=["lots","quantity","executionPnl","presentValue"];
+    internal JsonElement QueryElement=>TradeQuery??OpenEtrm.Api.TradeQuery.WholeScope(BookIds,PortfolioIds);
     internal static BlotterDigestView Parse(JsonElement json)
     {
-        var m=new ToolInput(json);m.Exactly("mode","bookIds","portfolioIds","groupBy","measures","primaryMeasure");
+        var m=new ToolInput(json);
+        if(json.ValueKind==JsonValueKind.Object&&json.TryGetProperty("tradeQuery",out var tradeQueryEl))
+            m.Exactly("mode","bookIds","portfolioIds","groupBy","measures","primaryMeasure","tradeQuery");
+        else
+        {
+            m.Exactly("mode","bookIds","portfolioIds","groupBy","measures","primaryMeasure");
+            tradeQueryEl=default;
+        }
         var mode=m.Choice("mode","trades","pivot");
         var group=m.Choices("groupBy","portfolio","book","market","contract","instrumentType","commodity");
         var measures=m.Choices("measures",["tradeCount",..MeasureKeys,..TradingBlotter.PriceMeasures.Keys]);
         if(mode=="trades"&&!group.IsEmpty||mode=="pivot"&&(group.IsEmpty||measures.IsEmpty))throw ToolInput.Invalid();
         var primary=m.Has("primaryMeasure")?m.Choice("primaryMeasure",MeasureKeys):null;
         if(primary is not null&&!measures.Contains(primary))throw ToolInput.Invalid();
-        var result=new BlotterDigestView(mode,m.Ids("bookIds"),m.Ids("portfolioIds"),group,measures,primary);
-        if(mode=="pivot")TradingBlotter.ValidateView(new(mode,result.BookIds,result.PortfolioIds,group,measures,TradingBlotter.PivotConvention,
+        var bookIds=m.Ids("bookIds");
+        var portfolioIds=m.Ids("portfolioIds");
+        JsonElement? query=null;
+        if(tradeQueryEl.ValueKind is not(JsonValueKind.Undefined or JsonValueKind.Null))
+        {
+            try
+            {
+                var parsed=OpenEtrm.Api.TradeQuery.Parse(tradeQueryEl,TradeQueryRegistry.Default.ProductCodes);
+                if(!parsed.Scope.BookIds.ToHashSet().SetEquals(bookIds)||!parsed.Scope.PortfolioIds.ToHashSet().SetEquals(portfolioIds))
+                    throw ToolInput.Invalid();
+                query=tradeQueryEl.Clone();
+            }
+            catch(OpenEtrm.MarketData.MarketDataException){throw ToolInput.Invalid();}
+        }
+        var result=new BlotterDigestView(mode,bookIds,portfolioIds,group,measures,primary,query);
+        if(mode=="pivot")TradingBlotter.ValidateView(new(mode,result.QueryElement,group,measures,TradingBlotter.PivotConvention,
             measures.Any(m=>TradingBlotter.PriceMeasures.TryGetValue(m,out var p)&&p.Statistic==OpenEtrm.MarketData.PriceStatistic.ArithmeticMean)?OpenEtrm.MarketData.PriceStatistics.MeanPolicy:null));
         return result;
     }
-    internal FuturesBlotterView Trades=>new("trades",BookIds,PortfolioIds,[],[],null);
+    internal FuturesBlotterView Trades=>new("trades",QueryElement,[],[],null);
 }
 
 internal sealed record DigestContent(string Text,ImmutableArray<NavigationTarget> Targets,int Rows);
@@ -105,6 +127,16 @@ internal static class PageDigest
         var report=workspace["blotter"]!.AsObject();
         var rows=report["holdings"]!.AsArray().Select(n=>n!.DeepClone().AsObject()).ToList();
         var lines=new List<string>{Header("blotter",pin),$"View: {view.Mode} | books: {Scope(view.BookIds)} | portfolios: {Scope(view.PortfolioIds)} | groupBy: {string.Join(',',view.GroupBy)} | measures: {string.Join(',',view.Measures)}"};
+        if(report["queryCoverage"] is JsonObject coverage)
+        {
+            if(coverage["isWholeBookScope"] is JsonValue whole&&whole.TryGetValue<bool>(out var isWhole)&&!isWhole)
+                lines.Add($"Query: filtered trade query ({Text(coverage["predicateDigest"])})");
+            if(coverage["omittedProducts"] is JsonArray omitted&&omitted.Count>0)
+            {
+                var labels=omitted.OfType<JsonObject>().Select(o=>Plain(Text(o["label"]??o["product"]))).Where(s=>s!="unavailable").Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+                if(labels.Length>0)lines.Add($"Omitted product families (outside current permissions): {string.Join(", ",labels)}");
+            }
+        }
         foreach(var type in rows.GroupBy(r=>Text(r["instrumentType"])).OrderBy(g=>g.Key,StringComparer.Ordinal))
             lines.Add($"Positions: {type.Key}={Count(type.Count())}");
         lines.Add($"Status: valued={Count(rows.Count(r=>r["unavailableReason"] is null))} | unavailable={Count(rows.Count(r=>r["unavailableReason"] is not null))} | drafts/close-out drafts: unavailable (unsaved browser state)");
@@ -125,7 +157,7 @@ internal static class PageDigest
             var measures=view.Measures;
             if(measures.IsEmpty)return;
             if(measures.Contains("lots")&&!dimensions.Contains("contract"))dimensions=[..dimensions,"contract"];
-            var summary=new FuturesBlotterView("pivot",view.BookIds,view.PortfolioIds,dimensions,measures,TradingBlotter.PivotConvention,
+            var summary=new FuturesBlotterView("pivot",view.QueryElement,dimensions,measures,TradingBlotter.PivotConvention,
                 measures.Any(m=>TradingBlotter.PriceMeasures.TryGetValue(m,out var price)&&price.Statistic==OpenEtrm.MarketData.PriceStatistic.ArithmeticMean)?OpenEtrm.MarketData.PriceStatistics.MeanPolicy:null);
             var groups=TradingBlotter.Groups(summary,rows);
             foreach(var group in groups)
@@ -140,7 +172,7 @@ internal static class PageDigest
         if(focus?.PivotCell is {} cell)
         {
             if(view.Mode!="pivot"||!view.Measures.Contains(cell.Measure))throw new ToolRefusal("page_selection_unavailable");
-            var summary=new FuturesBlotterView("pivot",view.BookIds,view.PortfolioIds,view.GroupBy,view.Measures,TradingBlotter.PivotConvention,
+            var summary=new FuturesBlotterView("pivot",view.QueryElement,view.GroupBy,view.Measures,TradingBlotter.PivotConvention,
                 view.Measures.Any(m=>TradingBlotter.PriceMeasures.TryGetValue(m,out var p)&&p.Statistic==OpenEtrm.MarketData.PriceStatistic.ArithmeticMean)?OpenEtrm.MarketData.PriceStatistics.MeanPolicy:null);
             var expected=view.GroupBy.Select(d=>d switch{"book"=>"bookId","portfolio"=>"portfolioId","contract"=>"contractId",_=>d})
                 .Concat(["groupId","instrumentType","quantitySpecification","currencyReference"]).Concat(view.GroupBy.Any(d=>d is "market" or "contract")?["definitionRevisionId"]:Array.Empty<string>()).ToHashSet();

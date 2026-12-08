@@ -119,7 +119,7 @@ def run_checks(client, query, manifest, plan, *, operating_predecessors, other_p
     assert [s['coefficient'] for s in value['valuation']['sides']]==['1','-1']
     assert all(row['evidenceId'] is None for side in value['valuation']['sides'] for row in side['rows'])
     context=dict(snapshotId=frame,convention='trading_workspace_v1',knowledgeMode='current')
-    facts=client.call('trading/positions',dict(context=context,bookIds=[request['bookId']],portfolioIds=[],offset=0,limit=64))
+    facts=client.call('trading/positions',dict(context=context, query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [request['bookId']]}}, offset=0, limit=64))
     fact=next(p for p in facts['positions'] if p['tradeId']==saved['tradeId'])
     assert fact['instrumentType']=='operating_right' and fact['bookedQuantity']=='1'
     retained_selection=dict(context,knowledgeMode='retained',contextId=facts['context']['contextId'])

@@ -14,8 +14,7 @@ def run_checks(client, query, manifest):
     frame = next(f for f in client.call('workspace/catalog')['frames']
                  if f['at'].startswith('2020-12-18T16:00:00'))
     context = {'snapshotId': frame['id'], 'convention': 'trading_workspace_v1', 'knowledgeMode': 'current'}
-    view = {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [],
-            'measures': [], 'pivotConvention': None}
+    view = {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}
     retained = client.call('trading/workspace', {'context': context, 'view': view,
                                                'bookingCatalog': 'directory'})['catalog']['context']
     catalog = str(UUID(manifest['catalogId']))

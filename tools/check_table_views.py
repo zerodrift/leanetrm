@@ -14,14 +14,19 @@ def run_checks(url, query):
     def client(profile):
         c = PreviewClient(url); c.bootstrap(); c.call('profile', {'profile': profile}); return c
     trader = client('trader'); other_browser = client('trader'); viewer = client('viewer')
-    layout = dict(version=6, name='Account view', sidebar=False, mode='trades', rowGroup='book', columns=['book','quantity','unit'],
-                  bookIds=[], portfolioIds=[], groupBy=[], measures=[], query='Jan', columnFilters={}, splitBy=[],
+    empty_query = dict(version=1, mode='query', scope=dict(portfolioIds=[], bookIds=[]))
+    layout = dict(version=7, name='Account view', sidebar=False, mode='trades', rowGroup='book', columns=['book','quantity','unit'],
+                  tradeQuery=empty_query, groupBy=[], measures=[], query='Jan', columnFilters={}, splitBy=[],
                   grid=dict(order=[], widths={}, sort=[]), panes=dict(layout=dict(kind='split', direction='column', ratio=0.06, children=[dict(kind='group', tabs=['summary'], active='summary'), dict(kind='split', direction='column', ratio=0.6, children=[dict(kind='group', tabs=['grid'], active='grid'), dict(kind='split', direction='column', ratio=0.5, children=[dict(kind='group', tabs=['details'], active='details'), dict(kind='group', tabs=['charts'], active='charts')])])]), collapsed=['details']), chart=dict(visible=False, measure='quantity', kind='bar'))
     check('account starts without saved layouts', trader.call('table-views/blotter') == [])
     saved = trader.call('table-views/blotter', {'layout': layout, 'expectedVersion': None})
     check('layout follows account into a separate browser session', other_browser.call('table-views/blotter') == [saved])
     trader.call('table-views/blotter', {'layout': {**layout, 'snapshotId': str(uuid4())}, 'expectedVersion': saved['version']}, expected=422)
-    version4 = {key: value for key, value in layout.items() if key != 'sidebar'}
+    trader.call('table-views/blotter', {'layout': {**layout, 'bookIds': []}, 'expectedVersion': saved['version']}, expected=422)
+    trader.call('table-views/blotter', {'layout': {**layout, 'tradeQuery': {'version': 2, 'mode': 'query'}}, 'expectedVersion': saved['version']}, expected=422)
+    version6 = {**{key: value for key, value in layout.items() if key != 'tradeQuery'}, 'version': 6, 'bookIds': [], 'portfolioIds': []}
+    trader.call('table-views/blotter', {'layout': version6, 'expectedVersion': None}, expected=422)
+    version4 = {key: value for key, value in version6.items() if key != 'sidebar'}
     trader.call('table-views/blotter', {'layout': {**version4, 'version': 4}, 'expectedVersion': None}, expected=422)
     earlier = {key: value for key, value in version4.items() if key != 'rowGroup'}
     trader.call('table-views/blotter', {'layout': {**earlier, 'version': 3}, 'expectedVersion': None}, expected=422)
@@ -36,19 +41,19 @@ def run_checks(url, query):
     check('a flat list keeps its null grouping through storage', flat['layout']['rowGroup'] is None and
           [v['layout']['rowGroup'] for v in other_browser.call('table-views/blotter') if v['layout']['name'] == 'Flat list'] == [None])
     trader.call('table-views/blotter/delete', {'name': 'Flat list', 'expectedVersion': flat['version']})
-    # A layout an earlier release stored cannot be written now, so the owner stores one as version 3 did: without a desk grouping.
+    # A layout an earlier release stored cannot be written now, so the owner stores one as version 6 did: with bookIds/portfolioIds.
     def store_earlier(name):
-        stored = json.dumps({**{key: value for key, value in layout.items() if key != 'rowGroup'}, 'version': 3, 'name': name})
+        stored = json.dumps({**version6, 'name': name})
         return query("INSERT INTO presentation.table_views(tenant_id,workspace_id,principal_id,table_key,name,version,layout) "
                      f"SELECT tenant_id,workspace_id,principal_id,table_key,'{name}',gen_random_uuid(),'{stored}'::jsonb "
                      "FROM presentation.table_views WHERE name='Account view' RETURNING version;")
     earlier_version = store_earlier('Earlier view')
     listed = {v['layout']['name']: v for v in other_browser.call('table-views/blotter')}
     check('a layout an earlier release stored is listed exactly as it was stored',
-          listed['Earlier view']['version'] == earlier_version and listed['Earlier view']['layout']['version'] == 3 and 'rowGroup' not in listed['Earlier view']['layout'])
+          listed['Earlier view']['version'] == earlier_version and listed['Earlier view']['layout']['version'] == 6 and 'tradeQuery' not in listed['Earlier view']['layout'])
     trader.call('table-views/blotter', {'layout': {**layout, 'name': 'Earlier view'}, 'expectedVersion': None}, expected=409)
     replaced = trader.call('table-views/blotter', {'layout': {**layout, 'name': 'Earlier view'}, 'expectedVersion': earlier_version})
-    check('saving it again under the version it was stored with replaces it', replaced['version'] != earlier_version and replaced['layout']['version'] == 6 and
+    check('saving it again under the version it was stored with replaces it', replaced['version'] != earlier_version and replaced['layout']['version'] == 7 and
           replaced in other_browser.call('table-views/blotter'))
     trader.call('table-views/blotter/delete', {'name': 'Earlier view', 'expectedVersion': replaced['version']})
     discarded_version = store_earlier('Discarded view')

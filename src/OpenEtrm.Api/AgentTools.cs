@@ -336,7 +336,7 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
                 var groupBy=members.Choices("groupBy","portfolio","book","market","contract","instrumentType","commodity");
                 var measures=members.Choices("measures","tradeCount","lots","quantity","executionPnl","presentValue");
                 if(mode=="trades"?!groupBy.IsEmpty||!measures.IsEmpty:groupBy.IsEmpty||measures.IsEmpty)throw ToolInput.Invalid();
-                return new(Operations["trades.blotter_v1"],new BlotterArguments(new(mode,members.Ids("bookIds"),members.Ids("portfolioIds"),groupBy,measures,
+                return new(Operations["trades.blotter_v1"],new BlotterArguments(new(mode,TradeQuery.WholeScope(members.Ids("bookIds"),members.Ids("portfolioIds")),groupBy,measures,
                     mode=="pivot"?TradingBlotter.PivotConvention:null)));
             case "futures_option_catalog":
                 members.Exactly("product","expiry");

@@ -12,7 +12,7 @@ from preview_client import PreviewClient, initial_frame
 
 def usd_values(client, snapshot):
     result=client.call('trading/blotter',dict(context=dict(snapshotId=snapshot,convention='trading_workspace_v1',knowledgeMode='current'),
-        view=dict(mode='trades',bookIds=['d1000000-0000-0000-0000-000000000001','d1000000-0000-0000-0000-000000000002'],portfolioIds=[],groupBy=[],measures=[],pivotConvention=None)))
+        view=dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': ['d1000000-0000-0000-0000-000000000001','d1000000-0000-0000-0000-000000000002']}}, groupBy=[], measures=[], pivotConvention=None)))
     return {r['tradeId']:tuple(r.get(k) for k in ('instrumentId','pricingBindingId','presentValue','executionPnl','currencyReference')) for r in result['holdings']}
 
 

@@ -307,7 +307,7 @@ def valuation_checks(c, query, manifest, run_worker, frame, context, body, trade
     def exact_reads():
         assert Fraction(c.call('gas/composition/editor', dict(context=working, tradeId=trade_id))['valuation']['presentValue']) == total
         assert c.call('tickets/trade', dict(context=working, tradeId=trade_id, bindingId=binding, revision=1))['measures'] == measures
-        blotter = dict(context={**working, 'convention': 'trading_workspace_v1'}, view=dict(mode='trades', bookIds=[], portfolioIds=[], groupBy=[], measures=[], pivotConvention=None))
+        blotter = dict(context={**working, 'convention': 'trading_workspace_v1'}, view=dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, groupBy=[], measures=[], pivotConvention=None))
         held = next(h for h in c.call('trading/blotter', blotter)['holdings'] if h['tradeId'] == trade_id)
         assert Fraction(held['presentValue']) == total, held
         assert len(rows(1)) == len(rows(0)) == 122
@@ -362,7 +362,7 @@ def valuation_checks(c, query, manifest, run_worker, frame, context, body, trade
     determined = final_determination(c, query, manifest, frame, context, body, load)
     # What the browser check must find on screen, from the oracle above: the figures as the page groups them, the trades by their Blotter reference.
     refs = {h['tradeId']: h['tradeReference'] for h in c.call('trading/blotter', dict(context={**working, 'convention': 'trading_workspace_v1'},
-            view=dict(mode='trades', bookIds=[], portfolioIds=[], groupBy=[], measures=[], pivotConvention=None)))['holdings']}
+            view=dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, groupBy=[], measures=[], pivotConvention=None)))['holdings']}
     grouped = lambda value: f'{Decimal(value).normalize():,f}'
     return dict(tradeId=trade_id, instrumentId=binding, tradeReference=refs[trade_id], currency=read['currency'],
                 unrealized=grouped(remaining_physical + remaining_cash), realizedUnsettled=grouped(outstanding), total=grouped(total),
@@ -390,7 +390,7 @@ def delivery_mark_checks(c, frame, context, body, publish, sources):
     [physical], [cash] = (c.call('trading/side-schedules', dict(position=position, sideSlot=slot, contribution=None, offset=0, limit=8))['page']['rows'] for slot in (0, 1))
     assert (physical['price'], Fraction(physical['presentValue']), physical['lifecycle']['coverage']) == ('3.4', 340, 'Unrealized') and 'PublishedFixing' not in physical['priceStates'], physical
     assert (cash['price'], Fraction(cash['presentValue'])) == ('3.22', -322) and 'PublishedFixing' in cash['priceStates'], cash
-    view = dict(mode='trades', bookIds=[], portfolioIds=[], groupBy=[], measures=[], pivotConvention=None)
+    view = dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, groupBy=[], measures=[], pivotConvention=None)
     held = next(h for h in c.call('trading/blotter', dict(context={**working, 'convention': 'trading_workspace_v1'}, view=view))['holdings'] if h['tradeId'] == booked['tradeId'])
     assert (held['measure'], held['presentValue'], held['unrealized'], held['realizedUnsettled']) == ('gas_lifecycle_value_v1', '18', '18', '0'), held
     print('PASS a fixed, undelivered gas day delivers at its 3.40 location mark against its 3.22 fixing: unrealized +18; with no mark it refuses', flush=True)
@@ -405,7 +405,7 @@ def expired_mark_checks(c, context, body, forward):
     booked = c.call('gas/composition/book', last)
     later = initial_frame(c.call('workspace'), EXPIRED[:10])
     working = dict(snapshotId=later['id'], convention='trading_workspace_v1', knowledgeMode='current')
-    view = dict(mode='trades', bookIds=[], portfolioIds=[], groupBy=[], measures=[], pivotConvention=None)
+    view = dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, groupBy=[], measures=[], pivotConvention=None)
     rows = {h['tradeId']: h for h in c.call('trading/blotter', dict(context=working, view=view))['holdings']}
     assert (rows[booked['tradeId']]['unavailableReason'], rows[booked['tradeId']]['presentValue'], rows[booked['tradeId']]['measure']) == \
         ('delivery_mark_final_settlement', None, 'gas_lifecycle_value_v1'), rows[booked['tradeId']]
@@ -516,7 +516,7 @@ def refusal_checks(c, query, manifest, frame, body, trade_id, binding, forward, 
           f"reference_catalog_id,reference_revision_id,currency_code,-290,'{uuid4()}',actor_id,publication_order FROM trading.gas_cash_payments WHERE id='{payment}';"
           f"INSERT INTO trading.gas_cash_payment_allocations VALUES('{catalog}','{early}',0,'{other_schedule}',{other_row},-290);COMMIT;")
     working = dict(snapshotId=frame['id'], convention='trading_workspace_v1', knowledgeMode='current')
-    view = dict(mode='trades', bookIds=[], portfolioIds=[], groupBy=[], measures=[], pivotConvention=None)
+    view = dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, groupBy=[], measures=[], pivotConvention=None)
     rows = {h['tradeId']: h for h in c.call('trading/blotter', dict(context=working, view=view))['holdings']}
     assert (rows[old['tradeId']]['unavailableReason'], rows[old['tradeId']]['presentValue']) == ('gas_delivery_lifecycle', None), rows[old['tradeId']]
     assert (rows[forward['tradeId']]['unavailableReason'], rows[forward['tradeId']]['presentValue']) == ('payment_state', None), rows[forward['tradeId']]
@@ -524,7 +524,7 @@ def refusal_checks(c, query, manifest, frame, body, trade_id, binding, forward, 
     assert (rows[forward['tradeId']]['measure'], rows[forward['tradeId']]['measureLabel']) == ('gas_lifecycle_value_v1', 'Unrealized + realized unsettled'), rows[forward['tradeId']]
     assert (rows[old['tradeId']]['measure'], rows[old['tradeId']]['measureLabel']) == ('gas_contractual_present_value', 'Contractual PV'), rows[old['tradeId']]
     # Totals never add across measure codes: each instrument-type group names its own.
-    pivot = dict(mode='pivot', bookIds=[], portfolioIds=[], groupBy=['instrumentType'], measures=['presentValue', 'tradeCount'], pivotConvention='trading_blotter_money_totals_v1')
+    pivot = dict(mode='pivot', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, groupBy=['instrumentType'], measures=['presentValue', 'tradeCount'], pivotConvention='trading_blotter_money_totals_v1')
     groups = [g for g in c.call('trading/blotter', dict(context=working, view=pivot))['groups'] if g['instrumentType'] == 'physical_gas']
     assert sorted(g['measure'] for g in groups) == ['gas_contractual_present_value', 'gas_lifecycle_value_v1'], groups
 

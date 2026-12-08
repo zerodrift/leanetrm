@@ -136,7 +136,7 @@ def run_checks(client, query, manifest):
     selected_record=client.call('gas-storage/plan',range_plan,timeout=60)
     assert selected_record['revision']==3 and client.call('gas-storage/plan',range_plan,timeout=60)==selected_record
     workspace = dict(snapshotId=frame, convention='trading_workspace_v1', knowledgeMode='current')
-    facts = client.call('trading/positions', dict(context=workspace, bookIds=[command['bookId']], portfolioIds=[], offset=0, limit=64), timeout=60)['positions']
+    facts = client.call('trading/positions', dict(context=workspace, query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [command['bookId']]}}, offset=0, limit=64), timeout=60)['positions']
     assert {p['tradeId']: (p['instrumentType'], p['bookedQuantity']) for p in facts}[saved['tradeId']] == ('gas_storage', '100000'), facts
     holding = client.call('trading/position', dict(context=workspace, tradeId=saved['tradeId'], bindingId=saved['instrumentId'], revision=1,
         instrumentType='gas_storage'), timeout=60)['holding']

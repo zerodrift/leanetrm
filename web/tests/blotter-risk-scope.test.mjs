@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {blotterRiskScope,outsideRunScope,sameRiskScope,scopeChangeNotice,tradeScopeNote} from '../dist/risk-scope.js';
 
-const view={bookIds:['b1'],portfolioIds:['p1']},context={snapshotId:'s',knowledgeMode:'current'};
+const view={tradeQuery:{version:1,mode:'query',scope:{bookIds:['b1'],portfolioIds:['p1']}}},context={snapshotId:'s',knowledgeMode:'current'};
 
 test('the Blotter asks for risk on the books on screen, and names a trade only when one was asked for',()=>{
   const held=()=>true,desk=blotterRiskScope(context,view,null,held),one=blotterRiskScope(context,view,{tradeId:'t1',reference:'TRD-7'},held);
@@ -11,6 +11,15 @@ test('the Blotter asks for risk on the books on screen, and names a trade only w
   assert.deepEqual(one,{context,bookIds:['b1'],portfolioIds:['p1'],tradeIds:['t1']});
   assert.notEqual(desk.context,context,'the scope is its own copy');
   assert.equal(sameRiskScope(desk,one),false,'a run for one trade is not the run for its books');
+});
+
+test('a filtered Blotter TradeQuery narrows risk to matched trades and refuses 0 or >256 matches without silent widening',()=>{
+  const filtered={tradeQuery:{version:1,mode:'query',scope:{bookIds:['b1'],portfolioIds:['p1']},filters:{currencies:['usd']}}};
+  const narrowed=blotterRiskScope(context,filtered,null,()=>true,['t2','t1','t2']);
+  assert.deepEqual(narrowed,{context,bookIds:['b1'],portfolioIds:['p1'],tradeIds:['t1','t2']});
+  assert.throws(()=>blotterRiskScope(context,filtered,null,()=>true,[]),/No trades match the active trade query/);
+  const tooMany=Array.from({length:257},(_,i)=>`t-${i}`);
+  assert.throws(()=>blotterRiskScope(context,filtered,null,()=>true,tooMany),/more than 256 trades/);
 });
 
 test('a position is outside a run only when the run names trades and not this one',()=>{

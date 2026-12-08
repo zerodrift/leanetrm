@@ -80,7 +80,7 @@ def run_checks(url, query, manifest, client=None):
             'curve': contract['curve'], 'contractId': contract['id'], 'definitionRevisionId': contract['definitionRevisionId'], 'lots': '-3', 'executionPrice': '3'}
 
     def blotter(frame, knowledge=None):
-        view = {'mode': 'trades', 'bookIds': [book], 'portfolioIds': [], 'groupBy': [], 'measures': [], 'pivotConvention': None}
+        view = {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [book]}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}
         at = {'snapshotId': frame['id'], 'convention': TRADING, **(knowledge or {'knowledgeMode': 'current'})}
         return c.call('trading/workspace', {'context': at, 'view': view, 'bookingCatalog': 'directory', 'summaries': []}, timeout=120)
 
@@ -226,7 +226,7 @@ def run_option_checks(url, query, manifest):
     held = c.call('options/holding', {'context': context, 'tradeId': charged['tradeId']})
     check('the option holding states its revision\'s commissions as the futures editor does: 0.5 x 2 lots = 1 payable',
           [(f['kind'], f['status'], f['amount']) for f in held['commissions']] == [('clearing_commission', 'determined', '-1')], held['commissions'])
-    view = {'mode': 'trades', 'bookIds': [book], 'portfolioIds': [], 'groupBy': [], 'measures': [], 'pivotConvention': None}
+    view = {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [book]}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}
     read = c.call('trading/blotter', {'context': {**context, 'convention': TRADING}, 'view': view}, timeout=300)
     rows = read['holdings']
     of = lambda booked, binding: next(r for r in rows if r['tradeId'] == booked['tradeId'] and r['bindingId'] == booked[binding])

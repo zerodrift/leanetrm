@@ -39,14 +39,7 @@ REGIONAL_CLOSE_SESSION = "uk_close"
 REGIONAL_CLOSE_ZONE = "Europe/London"
 REGIONAL_CLOSE_DAY = "2020-12-18"
 RISK_BUMP_SIZE = "0.1"
-BLOTTER_VIEW = {
-    "mode": "trades",
-    "bookIds": [],
-    "portfolioIds": [],
-    "groupBy": [],
-    "measures": [],
-    "pivotConvention": None,
-}
+BLOTTER_VIEW = {"mode": "trades", "query": {"version": 1, "mode": "query", "scope": {"portfolioIds": [], "bookIds": []}}, "groupBy": [], "measures": [], "pivotConvention": None}
 
 
 def _git_text(root: Path, *args: str) -> str:

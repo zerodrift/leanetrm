@@ -61,6 +61,16 @@ loads 23- and 24-hour operating days from each market clock, books a 25-hour
 PJM fall-back virtual supply strip with its DART determination, stages a
 cleared virtual demand award file and books it atomically.
 
+The Blotter server-side trade query flow (`trade-query-blotter`, D580 Phase 2)
+reuses `tests/browser/trade-query-blotter-flow.mjs` from both the browser
+acceptance suite (`tests/browser/run.mjs --trade-query-blotter` and
+`tablesAndBlotter`) and `tests/browser/record-trade-query-blotter.mjs`. Against
+seeded synthetic futures across two books, it opens the Blotter Trade query
+builder, previews server-resolved matches, applies filters with removable query
+chips, saves a named Trade Query (`D238`) and a `BlotterView` v7 layout, clears
+and reloads the saved query, refreshes the browser to verify server-side
+restoration, and cleans up its saved items.
+
 ## Record a flow
 
 Use the same stock PostgreSQL 19, pinned .NET and Node versions, and installed

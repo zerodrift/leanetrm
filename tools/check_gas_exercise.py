@@ -577,7 +577,7 @@ def check_contract_delivery_conflict(c,risk,context,shared,call,batch,plain,seco
                   day=second_day,kind='scheduled',status='provisional',quantity='9000',evidence='Synthetic scheduled delivery',expectedPreviousId=None)
     fact=c.call('gas/quantities/record',{**evidence,'operationId':str(uuid4())})
     assert editor(before_fact)['valuation']['presentValue']==str(present)
-    view=dict(mode='trades',bookIds=[call['bookId']],portfolioIds=[],groupBy=[],measures=[],pivotConvention=None)
+    view=dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [call['bookId']]}}, groupBy=[], measures=[], pivotConvention=None)
     holdings={h['tradeId']:h for h in c.call('trading/blotter',dict(context=shared,view=view))['holdings']}
     assert holdings[saved['tradeId']]['unavailableReason']=='exercise_conflict' and holdings[plain['tradeId']]['presentValue'] is not None
     repair=c.call('tickets/trade',dict(context=context,tradeId=saved['tradeId'],bindingId=saved['instrumentId'],revision=1))
@@ -737,7 +737,7 @@ def worked_routes(c,query,manifest,context,call,base,run_worker,browse):
     def shared(ctx):
         return {**ctx,'convention':'trading_workspace_v1'}
     def blotter(ctx):
-        view=dict(mode='trades',bookIds=[book],portfolioIds=[],groupBy=[],measures=[],pivotConvention=None)
+        view=dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [book]}}, groupBy=[], measures=[], pivotConvention=None)
         return {h['tradeId']:h for h in c.call('trading/blotter',dict(context=shared(ctx),view=view))['holdings']}
     def projections(terms,trade,ctx):
         preview=c.call('gas/composition/preview',{**terms,'snapshotId':ctx['snapshotId'],'previewTradeId':trade['tradeId'],'knowledgeMode':ctx['knowledgeMode'],

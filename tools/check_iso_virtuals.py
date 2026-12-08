@@ -46,8 +46,7 @@ RISK_WORKER_DEFINER_FUNCTIONS = (
 
 TRADES_VIEW: dict[str, Any] = {
     "mode": "trades",
-    "bookIds": [],
-    "portfolioIds": [],
+    "query": {"version": 1, "mode": "query"},
     "groupBy": [],
     "measures": [],
     "pivotConvention": None,

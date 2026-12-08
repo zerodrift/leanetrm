@@ -11,7 +11,7 @@ def run_checks(url, manifest, query):
     c = PreviewClient(url); c.bootstrap(); c.call('profile', {'profile': 'risk'})
     working = c.call('workspace'); frame = initial_frame(working, '2020-12-18')
     current = {'snapshotId': frame['id'], 'convention': 'trading_workspace_v1', 'knowledgeMode': 'current'}
-    holdings = c.call('trading/blotter', {'context': current, 'view': {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [], 'measures': [], 'pivotConvention': None}})
+    holdings = c.call('trading/blotter', {'context': current, 'view': {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}})
     held = next(h for h in holdings['holdings'] if h['instrumentType'] == 'future')
     context = {**current, 'knowledgeMode': 'retained', 'contextId': holdings['context']['contextId']}
     scope = {'context': context, 'bookIds': [held['bookId']], 'portfolioIds': [], 'tradeIds': [held['tradeId']]}
@@ -78,7 +78,7 @@ def run_checks(url, manifest, query):
     correction = editor.call('corrections', {'snapshotId': old_frame['id'], 'observationId': original['observation']['id'],
                                            'value': format(Decimal(original['value']) + Decimal('0.25'), 'f')})
     assert c.call('portfolio/risk/history', result['request'])['manifest'] == history, 'Future knowledge cannot alter the earlier captured history'
-    newer = c.call('trading/blotter', {'context': current, 'view': {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [], 'measures': [], 'pivotConvention': None}})
+    newer = c.call('trading/blotter', {'context': current, 'view': {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}})
     next_request = {**request, 'scope': {**scope, 'context': {**context, 'contextId': newer['context']['contextId']}}}
     latest = c.call('portfolio/risk/history', next_request)
     latest_mark = latest['manifest']['samples'][0]['from']['marks'][0]
@@ -106,7 +106,7 @@ def run_checks(url, manifest, query):
         SELECT catalog_id,gen_random_uuid(),definition_revision_id,series_id,reference_catalog_id,reference_revision_id,source_code,
           repeat('unused_source_metadata_',3000),'1',role,publication_state,'2020-12-16 16:01:00+00',clock_timestamp(),value,NULL
         FROM market_data.observations WHERE catalog_id='{manifest['catalogId']}' AND id='{anchor['id']}';""")
-    large_context = c.call('trading/blotter', {'context': current, 'view': {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [], 'measures': [], 'pivotConvention': None}})['context']
+    large_context = c.call('trading/blotter', {'context': current, 'view': {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}})['context']
     bounded = c.call('portfolio/risk/history', {**request, 'scope': {**scope, 'context': {**context, 'contextId': large_context['contextId']}}})
     assert bounded['coverage']['available'] and len(json.dumps(bounded)) < 50000
     assert 'unused_source_metadata_' not in json.dumps(bounded)

@@ -49,7 +49,7 @@ def run_checks(client, manifest, query, run_worker, frame, mixed, daily_graph, p
     assert len([r for r in whole_ticket['schedule']['rows'] if r['level']=='day'])==59
     print('PASS one whole-term physical Side uses a mixed daily/monthly published curve and reopens all59days without a curve-driven Side split',flush=True)
     shared={**context,'convention':'trading_workspace_v1'}
-    facts=client.call('trading/positions',{'context':shared,'bookIds':[book],'portfolioIds':[],'offset':0,'limit':64})
+    facts=client.call('trading/positions',{'context': shared, 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [book]}}, 'offset': 0, 'limit': 64})
     selected=next(p for p in facts['positions'] if p['tradeId']==booked['tradeId'])
     ticket=client.call('tickets/trade',{'context':context,'tradeId':selected['tradeId'],'bindingId':selected['bindingId'],'revision':selected['revision']})
     draft=ticket['draft']

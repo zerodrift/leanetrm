@@ -55,14 +55,14 @@ def run_checks(url, query, manifest):
     assert not any(row['tradeId']==booked['tradeId'] for row in c.call('crude/directory',prior)['trades']), 'A context captured before booking cannot see a later publication'
     c.call('crude/editor',{'context':prior,'tradeId':booked['tradeId']},expected=422)
     shared={**context,'convention':'trading_workspace_v1'}
-    positions={'context':shared,'bookIds':[],'portfolioIds':[],'offset':0,'limit':64}
+    positions={'context': shared, 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'offset': 0, 'limit': 64}
     facts=c.call('trading/positions',positions)
     fact=next(row for row in facts['positions'] if row['tradeId']==booked['tradeId'])
     assert fact['instrumentType']=='physical_crude' and fact['bindingId']==booked['instrumentId']
     assert fact['bookedQuantity']=='1000' and fact['bookedUnit']==assignment['quantityUnit']
     oldfacts=c.call('trading/positions',{**positions,'context':{**prior,'convention':'trading_workspace_v1'}})
     assert not any(row['tradeId']==booked['tradeId'] for row in oldfacts['positions'])
-    view={'mode':'trades','bookIds':[],'portfolioIds':[],'groupBy':[],'measures':[],'pivotConvention':None}
+    view={'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}
     mixed=c.call('trading/blotter',{'context':shared,'view':view})
     holding=next(row for row in mixed['holdings'] if row['tradeId']==booked['tradeId'])
     assert holding['instrumentType']=='physical_crude' and holding['measure']=='crude_contractual_present_value'
@@ -79,7 +79,7 @@ def run_checks(url, query, manifest):
     assert terms['profileName']=='Fixed standard volume at 60°F · zero tolerance · undiscounted', terms.get('profileName')
     c.call('trading/position',{**exact,'revision':2},expected=422)
     other=next(book['id'] for book in catalog['books'] if book['id']!=body['bookId'])
-    assert c.call('trading/positions',{**positions,'bookIds':[other]})['positions']==[]
+    assert c.call('trading/positions',{**positions, 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [other]}}})['positions']==[]
     c.call('profile',{'profile':'risk'})
     risk=c.call('portfolio/risk/catalog',{'context':shared,'bookIds':[],'portfolioIds':[]})
     assert any(measure['measure']=='crude_contractual_present_value' for measure in risk['measures'])

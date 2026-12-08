@@ -6,7 +6,7 @@ import {defaultBlotterArrangement} from '../dist/blotter-layout.js';
 const pos='71000000-0000-4000-8000-000000000009:72000000-0000-4000-8000-000000000008',book='d1000000-0000-4000-8000-000000000001',portfolio='d2000000-0000-4000-8000-000000000002';
 const examples={
   selectView:{kind:'selectView',name:'Trade rows'},
-  chooseScope:{kind:'chooseScope',bookIds:[book],portfolioIds:[portfolio]},
+  setTradeQuery:{kind:'setTradeQuery',query:{version:1,mode:'query',scope:{portfolioIds:[portfolio],bookIds:[book]}}},
   groupRows:{kind:'groupRows',rowGroup:'market'},
   sort:{kind:'sort',sort:[{key:'quantity',direction:'desc'}]},
   filter:{kind:'filter',query:'power',columns:{market:'east'}},
@@ -38,7 +38,7 @@ test('an operation that is not exactly one of the kinds is refused',()=>{
     {kind:'sort',sort:[{key:'quantity',direction:'asc'},{key:'quantity',direction:'desc'}]},{kind:'sort',sort:[{key:'quantity',direction:'asc',x:1}]},
     {kind:'filter',query:1,columns:{}},{kind:'filter',query:'',columns:{market:1}},{kind:'filter',query:'x'.repeat(201),columns:{}},{kind:'filter',query:'',columns:[]},
     {kind:'chooseColumns',columns:['nonsense']},{kind:'chooseColumns',columns:['book','book']},{kind:'chooseColumns',columns:'book'},
-    {kind:'chooseScope',bookIds:['x'],portfolioIds:[]},{kind:'chooseScope',bookIds:[book,book],portfolioIds:[]},{kind:'chooseScope',bookIds:[book]},
+    {kind:'chooseScope',bookIds:[book],portfolioIds:[]},{kind:'setTradeQuery',query:{version:2,mode:'query'}},{kind:'setTradeQuery',query:{version:1,mode:'query',scope:{bookIds:['x'],portfolioIds:[]}}},{kind:'setTradeQuery'},
     {kind:'selectView',name:''},{kind:'selectView',name:'   '},{kind:'selectView',name:'x'.repeat(61)},{kind:'selectPosition',key:'t1:b1'},{kind:'amend',key:'t1:b1'},{kind:'draftCloseOut',key:pos+':x'},{kind:'selectPosition',key:''},{kind:'selectView',name:3},
     {kind:'arrange',panes:{layout:{kind:'group',tabs:['summary'],active:'summary'},collapsed:[]}},
     {kind:'arrange',panes:{...defaultBlotterArrangement(),collapsed:['grid']}},{kind:'arrange'}];

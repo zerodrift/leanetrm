@@ -270,6 +270,43 @@ static class TradeQueryChecks
         if (explicitQ.TradeIdSet is null || !explicitQ.TradeIdSet.Contains(bookA) || !explicitQ.TradeIdSet.Contains(bookB))
             throw new Exception("explicit_trades parsed query must populate O(1) TradeIdSet.");
 
-        Console.WriteLine("PASS trade-queries: D570 21-product modular registry, trade_query_v1 strict validation, canonical digest, multi-commodity & delivery matching, and Decision #6 permission guards");
+        // Phase 2: WholeScope helper, per-product TradeIdsFor lookup, and TradeQueryCoverage projection.
+        var wholeEl = TradeQuery.WholeScope([bookB, bookA], [bookA]);
+        var parsedWhole = TradeQuery.Parse(wholeEl, allowed);
+        if (!parsedWhole.IsWholeBookScope
+            || !parsedWhole.Scope.BookIds.SequenceEqual(new[] { bookA, bookB }.OrderBy(x => x))
+            || !parsedWhole.Scope.PortfolioIds.SequenceEqual([bookA]))
+            throw new Exception("TradeQuery.WholeScope must emit a canonical whole-book trade_query_v1 element.");
+
+        var emptyEl = TradeQuery.EmptyQueryElement;
+        var parsedEmpty = TradeQuery.Parse(emptyEl, allowed);
+        if (!parsedEmpty.IsWholeBookScope || !parsedEmpty.Scope.BookIds.IsEmpty || !parsedEmpty.Scope.PortfolioIds.IsEmpty)
+            throw new Exception("TradeQuery.EmptyQueryElement must represent an unconstrained whole-book query.");
+
+        var syntheticResolution = new TradeQueryResolution(
+            parsedWhole,
+            [bookA, bookB],
+            [
+                new(bookA, 1, bookA, "future", 101, new(2026, 1, 5), null, null, null, ["natural_gas"], ["usd"], new(2026, 2, 1), new(2026, 2, 28), new(2026, 2, 28), "active"),
+                new(bookB, 2, bookB, "financial_swap", 102, new(2026, 1, 6), null, null, null, ["power"], ["usd"], new(2026, 3, 1), new(2026, 3, 31), new(2026, 3, 31), "active"),
+            ],
+            new Dictionary<string, int>(StringComparer.Ordinal) { ["future"] = 1, ["financial_swap"] = 1 }.ToImmutableDictionary(StringComparer.Ordinal),
+            [new("operating_right", "Operating right", "Requires physical read access.")],
+            "abc123");
+        if (!syntheticResolution.TradeIdsFor("future").SetEquals([bookA])
+            || !syntheticResolution.TradeIdsFor("financial_swap", "heat_rate").SetEquals([bookB])
+            || !syntheticResolution.TradeIdsFor("ppa").IsEmpty
+            || !syntheticResolution.AllTradeIds.SetEquals([bookA, bookB]))
+            throw new Exception("TradeQueryResolution.TradeIdsFor must partition matched trade IDs per product cleanly.");
+
+        var coverage = syntheticResolution.ToCoverage();
+        if (coverage.PredicateDigest != parsedWhole.PredicateDigest
+            || coverage.ResolvedSetSha256 != "abc123"
+            || !coverage.IsWholeBookScope
+            || coverage.TotalMatchedTrades != 2
+            || coverage.OmittedProducts.Length != 1)
+            throw new Exception("TradeQueryResolution.ToCoverage must retain digest, resolved set hash, scope flag, counts and omitted products.");
+
+        Console.WriteLine("PASS trade-queries: D570 21-product modular registry, trade_query_v1 strict validation, canonical digest, multi-commodity & delivery matching, Decision #6 permission guards, and Phase 2 resolution helpers");
     }
 }

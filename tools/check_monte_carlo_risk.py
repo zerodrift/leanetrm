@@ -9,7 +9,7 @@ def run_checks(url,manifest,query,run_worker):
     c=PreviewClient(url);c.bootstrap();c.call('profile',{'profile':'risk'})
     frame=initial_frame(c.call('workspace'),'2020-12-18')
     current={'snapshotId':frame['id'],'convention':'trading_workspace_v1','knowledgeMode':'current'}
-    holdings=c.call('trading/blotter',{'context':current,'view':{'mode':'trades','bookIds':[],'portfolioIds':[],'groupBy':[],'measures':[],'pivotConvention':None}})
+    holdings=c.call('trading/blotter',{'context':current,'view':{'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}})
     held=next(h for h in holdings['holdings'] if h['instrumentType']=='future')
     scope={'context':{**current,'knowledgeMode':'retained','contextId':holdings['context']['contextId']},'bookIds':[held['bookId']],'portfolioIds':[],'tradeIds':[held['tradeId']]}
     catalog=c.call('portfolio/risk/catalog',scope)

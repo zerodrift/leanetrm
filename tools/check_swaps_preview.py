@@ -104,7 +104,7 @@ def run_checks(url):
     wide_booked = c.call('swaps/book', wide)
     check('fixed strikes do not inherit observed quote bounds or trading ticks', Decimal(wide_preview['valuation']['presentValue']) < -99000 and wide_booked['tradeId'])
     shared = {**context, 'convention': 'trading_workspace_v1'}
-    trades = {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [], 'measures': [], 'pivotConvention': None}
+    trades = {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}
     blotter = c.call('trading/blotter', {'context': shared, 'view': trades})
     swaps = [h for h in blotter['holdings'] if h['instrumentType'] == 'financial_swap']
     futures = [h for h in blotter['holdings'] if h['instrumentType'] == 'future']
@@ -114,7 +114,7 @@ def run_checks(url):
     check('shared pivots partition product units and preserve unavailable measures', all(g['executionPnl'] is None for g in groups if g['instrumentType'] == 'financial_swap') and all(g['presentValue'] is None for g in groups if g['instrumentType'] == 'future'))
     moved = {**amend, 'operationId': str(uuid4()), 'expectedRevision': 2, 'bookId': catalog['books'][1]['id'], 'reason': 'Synthetic book correction'}
     c.call('swaps/amend', moved)
-    now = c.call('trading/blotter', {'context': shared, 'view': {**trades, 'bookIds': [body['bookId']]}})
+    now = c.call('trading/blotter', {'context': shared, 'view': {**trades, 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [body['bookId']]}}}})
     before_move = c.call('trading/blotter', {'context': {**shared, 'knowledgeMode': 'retained', 'contextId': blotter['context']['contextId']}, 'view': trades})
     check('book filters follow latest head while retained knowledge preserves earlier book membership', not any(h['tradeId'] == result['tradeId'] for h in now['holdings']) and any(h['tradeId'] == result['tradeId'] and h['bookId'] == body['bookId'] for h in before_move['holdings']))
     print(f'{passed} swap HTTP checks passed.', flush=True)

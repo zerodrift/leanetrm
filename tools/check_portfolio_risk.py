@@ -11,8 +11,7 @@ from preview_client import initial_frame
 
 
 AMOUNTS = ('base', 'up', 'down', 'upPnl', 'downPnl', 'delta', 'gamma')
-VIEW = {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [],
-        'measures': [], 'pivotConvention': None}
+VIEW = {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}
 UI_CAPABILITIES = {'canRunDealRisk', 'canBook', 'canAmendTrades', 'bookingUnavailableReason'}
 
 
@@ -271,7 +270,7 @@ def run_supplemental_scope(Client, check, query, manifest, run_worker):
     index, booked = book_supplemental_swap(client, frame, book_id, manifest)
     client.call('profile', {'profile': 'risk'})
     context = dict(snapshotId=frame['id'], convention='trading_workspace_v1', knowledgeMode='current')
-    holdings = client.call('trading/blotter', {'context': context, 'view': {**VIEW, 'bookIds': [book_id]}})
+    holdings = client.call('trading/blotter', {'context': context, 'view': {**VIEW, 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [book_id]}}}})
     assert len(holdings['holdings']) == 1 and holdings['holdings'][0]['tradeId'] == booked['tradeId']
     retained = {**context, 'knowledgeMode': 'retained', 'contextId': holdings['context']['contextId']}
     catalog = client.call('portfolio/risk/catalog', {'context': retained, 'bookIds': [book_id], 'portfolioIds': []})
