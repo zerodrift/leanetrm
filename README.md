@@ -394,14 +394,17 @@ are included in the implemented inventory.
   movements**; see [crude parcels and measurement](docs/crude-parcels-and-measurement.md).
   See [the contract](docs/physical-crude.md) and [operations](docs/physical-crude-operations.md).
   Marine voyages/laytime/demurrage, pipeline apportionment/linefill, tank
-  blending, COGS and cost-based realised margins remain open. F1–F3 provide an
+  blending, financial journals and close remain open. F1–F4 (merged) provide an
   exact landed-cost/correction calculator, explicit receipt enrollment with
   pending native dispatch participation, reviewed acquisition and incurred
-  freight adoption, sale/stock allocations, invoice-void evidence repair and
-  [retained operational cost statements](docs/crude-parcel-cost.md). F4 on
-  branch `crude-parcel-cost-f4` (pending integration) adds reviewed replacement
-  freight revisions and relational adjustment bridges while preserving earlier
-  statements; financial UI, journals and close remain subsequent work.
+  freight adoption, sale/stock allocations, invoice-void evidence repair,
+  reviewed replacement freight adjustment bridges and
+  [retained operational cost statements](docs/crude-parcel-cost.md). F5 on
+  branch `crude-parcel-cost-f5` (pending integration, D572) embeds the
+  presentation-only operational cost panel inside **Parcels & movements**
+  (strictly hidden from native operators without `ReadParcelCosts`) and enables
+  operating-date `crude_parcels` assistant operations; cost-phase qualification,
+  financial journals and book close remain F6–F11 work.
 - **Physical LNG:** future cargo booking with separate loading/discharge terms,
   explicit discharge-energy quantity or retained mass-to-energy conversion,
   Incoterms and fixed consideration. Retained trading views and interactive/queued
@@ -926,12 +929,16 @@ cash are separate capabilities; none is established by an LMP feed alone.
 **Crude parcel and LNG cargo accounting:** receipt lots and certified cash are
 implemented foundations on `master`; Slice 1 independent crude/liquids parcels,
 splits, API MPMS 11.1 custody measurement and many-to-many trade allocations
-are implemented in this revision (D533,
-see [crude parcels and measurement](docs/crude-parcels-and-measurement.md)).
-Parcel combinations, full in-transit/terminal inventory, pipeline apportionment
-and linefill, tank blending, landed costs, voyage/charter charges,
-laytime/demurrage, LNG heel/boil-off and inventory-to-sales cost allocation
-remain open. See [parcel and cargo accounting](docs/parcel-cargo-accounting.md).
+are merged (D533,
+see [crude parcels and measurement](docs/crude-parcels-and-measurement.md)),
+alongside F1–F4 operational landed-cost allocation, late freight adjustment
+bridges and retained cost statements (D544, D554, D566; F5 shared workspace
+components and assistant parity implemented on branch `crude-parcel-cost-f5`,
+D572). Parcel combinations, full in-transit/terminal inventory, pipeline
+apportionment and linefill, tank blending, voyage/charter charges,
+laytime/demurrage, LNG heel/boil-off and financial-accounting COGS/journal
+close (F7–F11) remain open. See
+[parcel and cargo accounting](docs/parcel-cargo-accounting.md).
 
 **NGLs:** no qualified NGL booking, operating or settlement workflow is implemented.
 The publication placeholder is non-executable. Y-grade and purity-product trading,

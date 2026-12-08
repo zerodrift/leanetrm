@@ -33,6 +33,17 @@ recording shows the standard fixture's empty trade scope explicitly; the native
 dashboard check also covers seeded trade-row inspection and narrow layouts. Both
 select the fixture's example market date before opening dashboard widgets.
 
+The crude parcel operational landed-cost flow (`crude-parcel-costs`, branch
+`crude-parcel-cost-f5`, D572) reuses `tests/browser/crude-parcel-costs-flow.mjs`
+from `tests/browser/crude-parcel-costs-ui.mjs` and
+`tests/browser/record-crude-parcel-costs.mjs`. It exercises book-coverage
+proposal and independent human approval, parcel cost enrollment, native
+dispatches, acquisition and inbound freight adoption, Statement 1 retention,
+late freight actualization with dropped-reply reload recovery, Statement 2 and
+Statement 1 immutability, live display time-zone switching, read-only historical
+cutoff replay, and native operator visibility separation without
+`ReadParcelCosts`.
+
 ## Record a flow
 
 Use the same stock PostgreSQL 19, pinned .NET and Node versions, and installed
@@ -63,10 +74,13 @@ does. Do not create a separate imitation of the application. NAME is lowercase
 words joined by hyphens; flow selection fails on a misnamed `record-*.mjs`
 script rather than skip it.
 
-Every flow runs against the same synthetic trading and catalogue fixtures
+Most flows run against the standard synthetic trading and catalogue fixtures
 (`tools/preview_fixture.py`), with the background worker off and a 180-second
-browser limit. A flow that needs other data, the worker or more time extends the
-recorder first, in its own reviewed change.
+browser limit; `crude-parcel-costs` prepares the shared disposable crude parcel
+and financial cost fixture (`tools/crude_parcel_cost_fixture.py`,
+`tools/check_crude_parcels.py`) with a 240-second browser limit. Another flow
+that needs specialized data, the worker or more time extends the recorder first,
+in its own reviewed change.
 
 PostgreSQL refuses to run as root. Where a container runs commands as root, as
 cloud agent sessions can, run the recorder and the checks inside an unprivileged

@@ -489,9 +489,9 @@
       "asset": "common",
       "stage": "accounting",
       "status": "active",
-      "title": "Shared Back-Office Subledger & Financial Close Engine (F4-F11)",
-      "built": "Approved F0 contract plus F1-F3 accounting-book coverage, parcel cost enrollment, reviewed acquisition/freight adoption, void repair and immutable operational cost statements.",
-      "gap": "F7-F11 deliver shared accruals, AP/AR matching, double-entry journals, control-based revenue/COGS, NRV/interim inventory measurement, fiscal rollover and controlled book close across asset classes.",
+      "title": "Shared Back-Office Subledger & Financial Close Engine (F6-F11)",
+      "built": "Approved F0 contract plus merged F1-F4 accounting-book coverage, parcel cost enrollment, reviewed acquisition/freight adoption, void repair, immutable operational cost statements and late freight adjustment bridges; F5 shared workspace components and assistant parity implemented on branch (D572).",
+      "gap": "F6 cost-phase qualification and F7-F11 shared accruals, AP/AR matching, double-entry journals, control-based revenue/COGS, NRV/interim inventory measurement, fiscal rollover and controlled book close across asset classes.",
       "doc": "docs/accounting-policy-boundary.md"
     },
     {
@@ -884,8 +884,8 @@
       "stage": "accounting",
       "status": "active",
       "title": "Parcel Landed Cost, COGS & First Shared Financial Close (F1-F11)",
-      "built": "F0 design approved; F1-F3 implemented on branch: exact landed-cost calculator, accounting-book enrollment, reviewed acquisition and inbound freight adoption, sale/stock cost allocation, invoice-void evidence repair and immutable operational cost statements.",
-      "gap": "F4-F11 active roadmap: late freight replacement true-ups, shared finance UI, accruals, AP/AR matching, control-based revenue/COGS journals, NRV/interim measurement, fiscal rollover and controlled book close.",
+      "built": "F0 design approved; F1-F4 merged (D544/D554/D566): exact landed-cost calculator, accounting-book enrollment, reviewed acquisition/inbound freight adoption, sale/stock allocation, invoice-void repair, immutable cost statements and late freight replacement adjustment bridges. F5 (D572) implemented on branch: shared Parcels & movements operational cost panel, reload recovery, visibility separation and assistant parity.",
+      "gap": "F6 cost-phase qualification and F7-F11 active roadmap: accruals, AP/AR matching, control-based revenue/COGS journals, NRV/interim measurement, fiscal rollover and controlled book close.",
       "doc": "docs/crude-parcel-plan.md"
     },
     {

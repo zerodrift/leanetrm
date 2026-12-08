@@ -995,6 +995,39 @@ updater, drain and stop API/workers, retain a verified final backup, apply
 and reopen writes. If an installation must revert before accepting post-upgrade
 writes, restore the pre-upgrade backup rather than editing schema rows in place.
 
+### Crude parcel cost workspace and assistant page admission (0536–0537, D572)
+
+Migrations `0536_crude_parcel_cost_workspace.sql` (`-- module: crude`) and
+`0537_crude_parcels_assistant_page.sql` (`-- module: core`) upgrade directly
+from migration `0535` (with `0528` and `0532` already applied) with no
+intermediate stop, no stored business-data conversion and no automatic role
+grants.
+
+- **Affected interfaces:** `0536` adds `SECURITY DEFINER`
+  `security.read_crude_cost_workspace(uuid, uuid)` (`openetrm_security_owner`,
+  `search_path=pg_catalog`, `TimeZone='UTC'`, revoked from `PUBLIC`, granted to
+  `openetrm_runtime`) backing `POST /api/crude/parcels/cost-scope/workspace`;
+  `0537` guards the exact SHA-256 body digest, owner and locale-independent
+  `COLLATE "C"` ACLs of `0528`'s `assistant.composite_page_report_valid`,
+  `assistant.pin_installation_instructions`, `assistant.resolve_turn_context`
+  and `assistant.pin_turn` before admitting operating-date `crude_parcels`
+  composite page reports (`businessDate` + optional `parcelId`, preserving
+  close/frame exclusions).
+- **Data preservation:** existing native parcels, receipts, dispatches,
+  coverages, determinations, retained statements, freight adjustments and
+  assistant turns/prompts/settings remain completely untouched.
+- **Upgrade rehearsal and recovery:** rehearse against an isolated restored
+  backup (or verify via `tools/check_crude_parcel_costs.py --upgrade`, which
+  exercises both populated F2→F3→F4→F5 `0536` table-equality checks and
+  `0535`→`0536`+`0537` helper-guard and `crude_parcels` turn-pinning checks).
+  Stop the updater, drain and stop API and workers, retain a verified final
+  backup, apply `0536` and `0537`, promote the matching API, worker and browser
+  assets together (since the new frontend consumes
+  `/api/crude/parcels/cost-scope/workspace` and emits `crude_parcels`
+  operating-date page reports), and reopen writes. To revert before accepting
+  post-upgrade writes, restore the pre-upgrade backup rather than editing schema
+  objects in place.
+
 Before promotion, a disposable candidate uses the same private configuration and
 database with a separate explicit loopback proxy admission. Anonymous sign-in and
 protected-API checks perform no booking or account claim. A failed candidate leaves

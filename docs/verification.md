@@ -14094,3 +14094,103 @@ Quick-Delta multi-root ambiguity, `DecodeContent` validation and UI labels; all
 Not run: full `tools/check_all.py`, Docker release qualification, hosted Linux
 CI and production deployment. Increment 7, Increment 8 Slices 8B–8C and
 production activation remain future work.
+
+### F5 operational landed-cost workspace components and assistant parity (D572) — 2026-12-08
+
+Implemented on branch `crude-parcel-cost-f5` (migrations
+`0536_crude_parcel_cost_workspace.sql` and
+`0537_crude_parcels_assistant_page.sql`; pending review, integration and
+deployment). All checks ran on Ubuntu 24.04 (2-vCPU VM) using isolated
+disposable stock PostgreSQL 19, .NET 10, Node v22.23.5, headless Chrome and
+synthetic fixtures only.
+
+- **Managed build & API checks (`OpenEtrm.Api.Checks`):**
+  - `dotnet build --no-restore` passed with `0 Warning(s), 0 Error(s)` for
+    `OpenEtrm.Api`, `OpenEtrm.Worker` and `OpenEtrm.Api.Checks`.
+  - `--crude-parcel-costs`, `--crude-parcels` and `--assistant-prompts` all
+    passed, covering `/api/crude/parcels/cost-scope/workspace`, operating-date
+    `crude_parcels` page reports, read-only vs write per-command assistant
+    permission gating (`AssistantOperations.Permitted`) and closed command
+    schemas.
+- **Frontend build & headless Chrome unit tests (`web/`):**
+  - `npm --prefix web run build` passed cleanly.
+  - `CHROME_BIN=/usr/bin/google-chrome node --test web/tests/crude-parcel-costs-browser.test.mjs web/tests/practitioner-uis-browser.test.mjs web/tests/crude-parcels.test.mjs web/tests/facilities-back.test.mjs web/tests/assistant-pages.test.mjs`
+    passed all 67 tests, including targeted regression checks for DOM-mounted
+    `zonedInput` **Use current time** and DST 2-candidate offset `<select>` on
+    `effectiveAt`, `serviceFrom` and `serviceTo`, `<select>` `onchange` preview
+    invalidation, historical cutoff clearing post-cutoff `inspectedStatement`,
+    revoked `ReadParcelCosts` non-trap (`unconfirmed()` / `edited()` returning
+    `false`), blank `revise_freight` document inputs with prior-document help
+    text, disabled self-approval when `canAccept` is `false`, invoice
+    `currencyDisplayCode` labels and clearing reviewed previews on fresh known
+    rejections (`crude_cost_stale_head`).
+- **Live PostgreSQL 19 + HTTP + Chrome end-to-end suites:**
+  - `tools/check_crude_parcel_costs.py --upgrade --no-build` passed both the
+    populated F2→F3→F4→F5 (`0492`→`0522`→`0532`→`0536`) zero-mutation table
+    equality and statement/bridge readback verification and the
+    `0535`→`0536`+`0537` additive upgrade verifying `0537` SHA-256/owner/
+    `COLLATE "C"`-ACL helper guards and live `assistant.pin_turn` admission
+    (dated `crude_parcels` pinned with `contextId`; undated, wrong-date,
+    `frame_id` trigger/pin and `closeId` pin refused `turn_input`).
+  - Live F5 SQL workspace (`tools/crude_parcel_cost_workspace_checks.py`) and
+    shared UI acceptance flow (`tests/browser/crude-parcel-costs-ui.mjs` via
+    `tests/browser/crude-parcel-costs-flow.mjs`) passed end-to-end: blank
+    initial forms, `propose_book`, independent `accept_book` by `risk`,
+    explicit `enroll`, independent backend quantities (`100000`, `75000`,
+    `25000 bbl`), acquisition + inbound freight estimate (`7100000 / 2840000 /
+    2485000 / 1775000 USD`), Statement #1, late freight actualization to
+    `120000 USD` (`+20000 / +8000 / +7000 / +5000 USD` bridge), dropped-reply
+    full reload recovery without duplication, Statement #2, Statement #1
+    immutability, plain domain labels with hidden raw UUIDs, live display
+    time-zone refresh (`America/Chicago` ↔ `UTC`), read-only historical cutoff
+    hiding Statement #2, and native operator visibility separation (`editor`
+    without `ReadParcelCosts` sees only structural constraints, hidden cost UI,
+    zero `/cost-scope/` calls, and `403` on direct workspace request).
+  - Live F3–F4 source admission, allocation budget (`100,000` cells in `0.831s`,
+    `10,000` dispatches in `0.654s`, `101` components in `0.035s`), RLS/oracle/
+    forgery/privacy and 10,000-revision freight history (`19.591s`) checks
+    passed. On this 2-vCPU burstable-disk VM, two pre-existing unmodified heavy
+    history stress seeds (`crude_parcel_cost_history_checks.py` 20k-row
+    determination seed exceeding `check_reference_editing.py`'s 30s subprocess
+    timeout, and `crude_parcel_cost_freight_checks.py` second 10k-row
+    `oversized_reason=True` probe exceeding 15s `statement_timeout`) timed out.
+  - `tools/check_crude_parcels.py --no-build` passed all D533 & F1–F2 baseline
+    checks (`PM01–PM16`), confirming zero regressions in native crude parcels,
+    measurement and fulfillment.
+  - Shared recording script `tests/browser/record-crude-parcel-costs.mjs` +
+    `record_feature_video.encode` (`ffmpeg` / `ffprobe`) captured and encoded a
+    valid `1440×1000` H.264 MP4 with `mov_text` captions, `captions.vtt`,
+    `saved-result.jpg` and `transcript.txt` at `75.57s` (within the 30–90s
+    budget; full CLI wrapper `tools/record_feature_video.py` requires Node
+    `v24.22.0` from `.node-version`, whereas this VM provides Node `v22.23.5`,
+    so final PR Feature video evidence will be recorded by the GitHub Actions
+    Feature video workflow once pushed).
+- **Repository, roadmap & static checks:**
+  - `tools/check_standalone.py`, `tools/check_module_boundaries.py`,
+    `tools/check_frozen_migrations.py --allow-shallow`,
+    `tools/render_roadmap.py --check`, `git diff --check`, and 227 Python unit
+    tests (`test_feature_video.py`, `test_feature_evidence.py`,
+    `test_roadmap.py`, `test_decision_numbers.py`, `test_module_boundaries.py`,
+    `test_frozen_migrations.py`, `test_public_routes.py`, `test_ci_impact.py`,
+    `test_migration_identity.py`, `test_migration_spliced_conditions.py`,
+    `test_check_all.py`) passed.
+  - Pinned `uv run --locked ruff check`, `ruff format --check` and `ty check`
+    passed with zero diagnostics on all new and edited Python files.
+
+Independent adversarial review identified 11 findings (1 Critical, 3 High,
+6 Medium, 1 Low) covering `0528` assistant `businessDate` rejection on
+`crude_parcels` (resolved by additive migration `0537`), DOM mount order before
+`zonedInput` on `effectiveAt`/`serviceFrom`/`serviceTo`, stale preview/editor/
+statement retention across `<select>` `onchange`, async previews, context
+switches and historical cutoffs, bounded latest-200 SQL reads and catalog-scoped
+`capabilities` / delegated-agent `canAccept` / exact `0492` enrollment
+eligibility in `0536`, revoked `ReadParcelCosts` navigation trap, blank
+`revise_freight` document inputs, invoice currency display, per-command
+assistant permission gating (`AssistantOperations.Permitted`), clearing
+`reviewed` on fresh known rejections, and module ownership/fixture
+deduplication; all 11 findings were fixed and verified before commit.
+
+Not run: full `tools/check_all.py`, GitHub Actions Feature video workflow under
+Node `v24.22.0`, Docker release qualification, hosted Linux CI and production
+deployment. F6 cost-phase qualification and F7–F11 back-office accounting and
+financial close remain subsequent work.

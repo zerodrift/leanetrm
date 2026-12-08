@@ -2096,7 +2096,7 @@ function pageState():PageState{
     case 'physical-operations':return {page,physical:physicalOperations.shown(),desk:physicalOperations.desk(),businessDate:physicalOperations.businessDate()};
     case 'rec-inventory':{const businessDate=recInventory.businessDate();return {page,...(businessDate?{businessDate}:{})};}
     case 'physical-power':return {page};
-    case 'facilities':return {page,businessDate:$<HTMLInputElement>('date-context-on').value,facilityLedger:facilities.selected(),facilitySection:facilities.section()};
+    case 'facilities':return {page,businessDate:$<HTMLInputElement>('date-context-on').value,facilityLedger:facilities.selected(),parcelId:facilities.selectedParcel(),facilitySection:facilities.section()};
     case 'jobs':return {page,job:jobs.shown()};
     case 'crude-setup':case 'gas-setup':case 'gas':case 'crude':return {page};
     case 'ppa':return {page,...ppa.shown()};
@@ -2278,6 +2278,7 @@ async function restorePlace(origin:Place){
   if(origin.page==='facilities'){
     await setPage('facilities');
     if(originPanel.kind==='facility_quantities')await facilities.load(originPanel.selection.ledgerId as string|null??'',false);
+    else if(originPanel.kind==='crude_parcels')await facilities.open('crude-parcels',(originPanel.selection.parcelId as string|null)??undefined);
     else{
       const section=facilityReportSection(originPanel.kind);
       if(!section)throw Error('The original operations workspace is not supported.');

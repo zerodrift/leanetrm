@@ -3692,6 +3692,8 @@ header>div:first-child{flex:1 1 160px}
 .audit-details-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:6px 16px;margin:8px 0 0;font-size:12px}
 .audit-details-facts dt{font-size:11px;color:var(--text-3)}
 .audit-details-facts dd{margin:2px 0 0;font-family:var(--mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:11.5px;overflow-wrap:anywhere}
+.crude-cost-subdetail{margin-top:12px;padding-top:12px;border-top:1px solid var(--border)}
+.crude-cost-subdetail h5{margin:0 0 8px;font-size:13px;font-weight:600}
 .user-time-now{display:inline-block;margin-top:4px;font-size:12px;padding:0;justify-self:start}
 
 /* Hosted-safe operator retained-file importer & clearing comparison charts (D532). */

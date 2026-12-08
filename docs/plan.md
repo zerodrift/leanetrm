@@ -217,9 +217,12 @@ PR #514. F1–F2 merged in PR #518: exact cost
 allocation/corrections, accepted book coverage, enrollment, structural guards and
 native dispatch participation. F3 merged in PR #531 (deployment qualification
 remains separate): source adoption, invoice/void participation, equal evidence
-repair and immutable cost statements (D554). F4 late freight revisions and
-adjustment bridges (D566) are implemented on branch `crude-parcel-cost-f4`,
-pending integration. F5–F11 remain planned. PR #511 merged #499's F0
+repair and immutable cost statements (D554). F4 merged in PR #554 (authored in
+PR #546; deployment qualification remains separate): late freight revisions and
+adjustment bridges (D566). F5 shared workspace components and operating-date
+`crude_parcels` assistant parity (D572, migrations `0536`–`0537`) are
+implemented on branch `crude-parcel-cost-f5`, pending integration. F6–F11
+remain planned. PR #511 merged #499's F0
 design. PR #492 integrated the earlier #493 design. F0 selections are approved
 for the explicit synthetic book/profile, account map and roles. Runtime
 qualification and live-book activation remain separate gates.
@@ -229,8 +232,9 @@ qualification and live-book activation remain separate gates.
 | F0 | Completed design selection: named synthetic USD book, Jan–Dec/Chicago fiscal calendar, opening/account map, authority, visible structural constraints, permitted native void/equal evidence repair and explicit exception boundaries. No runtime or production approval implied. |
 | F1–F2 | Merged (PR #518, D544): preserve D533/native baselines; pin explicit accounting/trading-book coverage, enroll the owned receipt and sequence each native dispatch ID without duplicate physical facts or added scheduler finance rights. |
 | F3 | Merged (PR #531, D554; deployment qualification remains separate): reviewed acquisition/freight adoption, exact retained costs, native void participation and equal acquisition evidence repair. |
-| F4 | Implemented on branch `crude-parcel-cost-f4`, pending integration (D566): replacement freight revisions, relational adjustment bridges over one complete current quantity manifest, immutable statement adjustment history and lifetime revision/wire bounds while preserving earlier statements. |
-| F5–F6 | Deliver cost components in shared human workflows and qualify the cost phase through CP01–CP26. This alone is not back-office completion. |
+| F4 | Merged (PR #554, authored in PR #546, D566; deployment qualification remains separate): replacement freight revisions, relational adjustment bridges over one complete current quantity manifest, immutable statement adjustment history and lifetime revision/wire bounds while preserving earlier statements. |
+| F5 | Implemented on branch `crude-parcel-cost-f5`, pending integration (D572, migrations `0536`–`0537`): bounded catalog-scoped cost workspace SQL/API read, presentation-only operational cost panel embedded in **Parcels & movements** with `ReadParcelCosts` visibility separation and reload recovery, operating-date `crude_parcels` assistant parity, and shared `crude-parcel-costs` feature-evidence recording flow. |
+| F6 | Qualify the complete operational cost phase through CP01–CP26 and CI routing. This alone is not back-office completion. |
 | F7 | Extend F2 book coverage with journals/accruals and fresh openings; deliver required P46 C/P47 shared typed adapter/read contracts and native source participation once. |
 | F8 | Deliver shared P46 C/D/E open items, cash and matching; qualify service-vendor/native grain, accrual clearing and AP/accrual reconciliation for acquisition void/evidence repair. |
 | F9 | Extend common journals with control-based revenue/COGS, unbilled-to-billed AR including void/reissue and explicit fiscal corrections. Qualify whole-sale cash rounding separately from parcel costs. |

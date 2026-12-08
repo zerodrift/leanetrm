@@ -2930,6 +2930,8 @@ api.MapPost("/crude/parcels/record",(HttpContext c,CrudeParcelWriteRequest body)
 api.MapPost("/crude/parcels/status",(HttpContext c,FacilityStatusRequest body)=>Locked(c,session=>
  database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>Results.Ok(await crudeParcels.Status(connection,body,ct)),c.RequestAborted)));
 var parcelCosts=new CrudeParcelCostStore(database);
+api.MapPost("/crude/parcels/cost-scope/workspace",(HttpContext c,CrudeParcelCostWorkspaceRequest body)=>Locked(c,session=>
+ database.WithIdentity(Profile(session),"ReadParcelCosts",async(connection,ct)=>Results.Ok(await parcelCosts.Workspace(connection,body,session.MarketContext,ct)),c.RequestAborted)));
 api.MapPost("/crude/parcels/cost-scope/assessment",(HttpContext c,CrudeParcelReadRequest body)=>Locked(c,session=>
  database.WithIdentity(Profile(session),"ReadParcelCosts",async(connection,ct)=>Results.Ok(await parcelCosts.Assessment(connection,body,session.MarketContext,ct)),c.RequestAborted)));
 api.MapPost("/crude/parcels/cost-scope/statement",(HttpContext c,CrudeParcelCostStatementRequest body)=>Locked(c,session=>
@@ -3898,7 +3900,7 @@ async Task<(string Mode,Guid? Retained,InputFrame? Frame)> KnowledgeAsync(Previe
     };
     var header=knowledge.FrameId is {} chosen?HeaderFrame(session,chosen):null;
     if(header is not null&&header.ContextId!=retained)throw PinnedContext.Missing();
-    var hasUndatedFacility=composite.Panels.Any(p=>p.Kind=="facility_quantities"&&p.BusinessDate is null);
+    var hasUndatedFacility=composite.Panels.Any(p=>p.Kind is "facility_quantities" or "crude_parcels"&&p.BusinessDate is null);
     if(hasUndatedFacility||businessDate is not null)
     {
         if(hasUndatedFacility||header is not null||businessDate is null||mode=="retained"&&session.MarketContext!.EffectiveOn!=businessDate.Value.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture))throw PinnedContext.Missing();

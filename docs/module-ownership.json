@@ -176,6 +176,8 @@
         "web/src/crude-indexed-summary.ts",
         "web/src/crude-operations-model.ts",
         "web/src/crude-operations.ts",
+        "web/src/crude-parcel-costs-model.ts",
+        "web/src/crude-parcel-costs-view.ts",
         "web/src/crude-parcels-model.ts",
         "web/src/crude-parcels-view.ts",
         "web/src/crude-parcels-visuals.ts",
@@ -232,17 +234,21 @@
         "tools/crude_parcel_cost_source_admission_checks.py",
         "tools/crude_parcel_cost_source_races.py",
         "tools/crude_parcel_cost_source_regressions.py",
-        "tools/crude_parcel_cost_source_upgrade.py"
+        "tools/crude_parcel_cost_source_upgrade.py",
+        "tools/crude_parcel_cost_workspace_checks.py"
       ],
       "browserScenarios": [
         "tests/browser/crude-inventory-sales.mjs",
         "tests/browser/crude-parcel-cost-scope.mjs",
+        "tests/browser/crude-parcel-costs-flow.mjs",
+        "tests/browser/crude-parcel-costs-ui.mjs",
         "tests/browser/crude-parcel-costs.mjs",
         "tests/browser/crude-parcel-fulfillment.mjs",
         "tests/browser/crude-parcels.mjs",
         "tests/browser/crude-setup.mjs",
         "tests/browser/indexed-crude.mjs",
-        "tests/browser/physical-crude.mjs"
+        "tests/browser/physical-crude.mjs",
+        "tests/browser/record-crude-parcel-costs.mjs"
       ],
       "documents": [
         "docs/crude-delivery-setups.md",

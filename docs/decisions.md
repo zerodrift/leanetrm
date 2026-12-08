@@ -30,8 +30,10 @@ in the merged text. This follow-up resolves those contracts before implementatio
 The synthetic F0 scope and 56 acceptance cases are retained with explicit edge
 cases. This design correction is merged and grants no live financial authority.
 D544 records merged F1–F2 (PR #518); D554 records merged F3 (PR #531,
-deployment qualification remains separate); D566 records F4 implemented on
-branch `crude-parcel-cost-f4`, pending integration. F5–F11 remain planned.
+deployment qualification remains separate); D566 records merged F4 (PR #554,
+authored in PR #546; deployment qualification remains separate); D572 records
+F5 implemented on branch `crude-parcel-cost-f5`, pending integration. F6–F11
+remain planned.
 The older F0 record below remains history where this correction supersedes it.
 
 ## Parcel and shared accounting F0 — selections approved, 2026-12-05
@@ -14806,8 +14808,8 @@ work.
 
 ## D566 — Late freight revisions, adjustment bridges and lifetime revision bounds
 
-Date: 2026-12-07. Status: implemented on branch `crude-parcel-cost-f4`, pending
-integration (migration `0532_crude_parcel_freight_corrections.sql`).
+Date: 2026-12-07. Status: merged in PR #554 (authored in PR #546; deployment
+qualification remains separate; migration `0532_crude_parcel_freight_corrections.sql`).
 
 Context. F3 (D554) admitted initial incurred freight claims and retained cost
 statements, leaving replacement freight totals and adjustment explanations to F4.
@@ -15279,3 +15281,85 @@ and attested bundle through `.github/workflows/ci.yml`, and installed
   on ordinary pull requests.
 - **README update timing.** Adding a "Releases and upgrades" section to
   `README.md` waits until `v0.1.0` is actually tagged.
+
+## D572 — Operational landed-cost workspace components and assistant parity (F5)
+
+Status: implemented on branch `crude-parcel-cost-f5`, pending integration (2026-12-08).
+Additive migrations `0536_crude_parcel_cost_workspace.sql` (`-- module: crude`) and
+`0537_crude_parcels_assistant_page.sql` (`-- module: core`).
+
+### Context
+
+[D544](#d544--crude-parcel-cost-scope-and-native-dispatch-participation-f1f2),
+[D554](#d554--crude-parcel-cost-source-adoption-and-retained-statements-f3) and
+[D566](#d566--crude-parcel-late-freight-revisions-and-adjustment-bridges-f4)
+established the managed landed-cost oracle, accounting-book coverage governance,
+parcel cost enrollment, reviewed acquisition/inbound-freight adoption, late
+freight replacement bridges and immutable operational cost statements over
+session HTTP endpoints. Practitioners still lacked an integrated GUI inside the
+shared **Parcels & movements** workspace, and the assistant rejected operating-date
+`crude_parcels` page reports.
+
+### The decision
+
+- **Shared workspace embedding, never a parallel crude screen.** Embed the
+  presentation-only operational landed-cost panel (`web/src/crude-parcel-costs-view.ts`,
+  `web/src/crude-parcel-costs-model.ts`) directly inside **Scheduling → Crude →
+  Receipts & dispatches → Parcels & movements** (`web/src/crude-parcels-view.ts`),
+  using the shared filterable tables (`web/src/data-grid.ts`), user-zone
+  display/input helpers (`zonedInput` mounted in the DOM for DST repeated-hour
+  choice and explicit "Use current time", `displayExactInstant`,
+  `displayPaymentDate`), plain domain labels, collapsible **Audit & technical
+  details** for raw UUIDs/digests, and actor-scoped `PendingCommand` reload
+  recovery (`openetrm.crude.parcel.costs.request.<identity>`). All cost totals,
+  allocations and adjustment bridges come solely from the backend; TypeScript
+  performs zero financial arithmetic.
+- **Strict ReadParcelCosts visibility separation.** Native operators without
+  `ReadParcelCosts` never render the cost panel, never trigger `/cost-scope/`
+  HTTP calls, and see only native structural constraints (`Enrollment effective`
+  etc.). Revoking `ReadParcelCosts` clears active cost state and never traps
+  navigation behind hidden `unconfirmed()`/`edited()` guards. Direct HTTP/SQL
+  calls to `/api/crude/parcels/cost-scope/workspace` fail closed (`403
+  crude_cost_denied`).
+- **Bounded, catalog-scoped workspace SQL read (`0536`).** Add `SECURITY DEFINER`
+  `security.read_crude_cost_workspace(uuid, uuid)` (`openetrm_security_owner`,
+  `search_path=pg_catalog`, `TimeZone='UTC'`, `REVOKE ALL FROM PUBLIC`, granted
+  to `openetrm_runtime`) backing `POST /api/crude/parcels/cost-scope/workspace`.
+  It evaluates catalog-scoped write capabilities (`security.trading_access`),
+  independent human/delegated-agent `canAccept` checks, exact `0492` enrollment
+  eligibility gates, human names/references (`TR-...`, legal entity, book,
+  counterparty, currency display code via `ref_data.currencies`), bounded
+  latest-200 retained statements and freight adjustment bridges with explicit
+  totals and `hasMore` indicators, `determinationCount` (omitting unbounded
+  determination arrays), and exact `(context_id, known_at, trading_as_of)`
+  historical cutoff filtering (D375).
+- **Operating-date `crude_parcels` assistant parity (`0537`).** Admit
+  `crude_parcels` composite page reports carrying an explicit `businessDate`
+  (and optional `parcelId`) in `PageReports` and via SHA-256/owner/ACL-guarded
+  migration `0537_crude_parcels_assistant_page.sql` across
+  `assistant.composite_page_report_valid`, `assistant.pin_installation_instructions`,
+  `assistant.resolve_turn_context` and `assistant.pin_turn` while preserving
+  all close/frame exclusions. Register native parcel reads and explicit-permission
+  cost-scope read/preview/proposal operations in `AssistantOperations` /
+  `AssistantWorkspace`, gating `cost-scope/preview` and `cost-scope/record`
+  proposals on per-command-kind write permissions so read-only `ReadParcelCosts`
+  users are never offered cost-write proposals.
+- **Additive upgrade and no new automatic grants (D541).** Migrations `0536`
+  and `0537` perform zero stored-data conversion, mutate no existing native,
+  cost, statement or assistant rows, and grant no new role permissions
+  automatically.
+- **Feature video evidence (D558).** Shared acceptance/recording flow
+  `tests/browser/crude-parcel-costs-flow.mjs` drives both
+  `tests/browser/crude-parcel-costs-ui.mjs` and
+  `tests/browser/record-crude-parcel-costs.mjs` (`--flow crude-parcel-costs`)
+  via the shared `prepare_crude_parcel_costs_fixture` helper in
+  `tools/crude_parcel_cost_fixture.py`.
+
+### Consequences and remaining work
+
+- Operational landed costs (F1–F5) are usable end-to-end through the shared
+  human workspace and assistant contracts without post-delivery PV.
+- F6 full cost-phase qualification (CP01–CP26 + CI routing) and F7–F11
+  shared back-office accounting, accruals, AP/AR matching, control-based
+  revenue/COGS journals, inventory valuation and controlled financial close
+  remain subsequent phases.
