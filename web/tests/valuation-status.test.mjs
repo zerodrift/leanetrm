@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {valuationReason,valuationNote,excludedPositions,valuationMeasure} from '../dist/valuation-status.js';
+import {knownValuationReason,valuationReason,valuationNote,excludedPositions,valuationMeasure} from '../dist/valuation-status.js';
 
 test('a month-to-date cash-out with a transfer has a product-specific refusal label',()=>{
  assert.equal(valuationReason('gas_imbalance_transfer','physical_gas'),'Month-to-date cash-out cannot include accepted transfers');
@@ -93,4 +93,10 @@ test('bounded swing valuation refusals remain readable on the physical gas holdi
  for(const [code,text] of [['swing_determination','election'],['swing_conflict','commercial'],['swing_model_scope','model'],['swing_numerical_scope','grid']]){
   assert.match(valuationReason(code,'physical_gas'),new RegExp(text,'i'));
  }
+});
+
+test('knownValuationReason translates known operating_right wire codes and returns null for already-formatted text',()=>{
+ assert.match(knownValuationReason('thermal_toll_extrinsic_marks','operating_right')??'',/volatility marks/i);
+ assert.equal(knownValuationReason('Required price is missing.','operating_right'),null);
+ assert.equal(knownValuationReason('thermal_toll_extrinsic_marks','unknown_instrument'),null);
 });

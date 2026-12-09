@@ -4,7 +4,7 @@ import {requireBoundInstrumentSides,renderInstrumentSides,type InstrumentSideGro
 import {displayExactInstant,displayInstant} from './market-view.js';
 import {retainedKnowledge} from './read-references.js';
 import {sameUtcInstant} from './user-time.js';
-import {valuationReason,type ValuationReason} from './valuation-status.js';
+import {knownValuationReason,type ValuationReason} from './valuation-status.js';
 import {
  createThermalExtrinsicCommandState,
  mountThermalTollExtrinsic,
@@ -58,9 +58,9 @@ export async function readRetainedSideTrade(
  const isThermal=operating&&result.resourceKind==='thermal';
  const activePolicy=isThermal?(result.valuationPolicy??null):null;
  const extrinsicState=isThermal?createThermalExtrinsicCommandState():null;
- const unavailable=holding.unavailableReason===null
+ const unavailable=holding.unavailableReason===null||holding.unavailableReason===undefined
   ? null
-  : (operating?valuationReason(holding.unavailableReason as ValuationReason,'operating_right'):String(holding.unavailableReason));
+  : (operating?knownValuationReason(holding.unavailableReason,'operating_right')??String(holding.unavailableReason):String(holding.unavailableReason));
  return{
   amend:{allowed:false,reason:'This retained contract is read-only. Use its supported workspace for changes.'},
   ...(extrinsicState?{
