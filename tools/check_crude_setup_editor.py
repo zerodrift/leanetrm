@@ -10,7 +10,7 @@ import socket
 from pathlib import Path
 from urllib.request import urlopen
 from concurrent.futures import ThreadPoolExecutor
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, initial_frame, whole_scope_query
 from exact_values import instant
 
 
@@ -361,16 +361,15 @@ def run_booking_checks(url, query, manifest, *, run_worker):
     retained = {**shared, 'knowledgeMode': 'retained', 'contextId': blotter['context']['contextId']}
     c.call('profile', {'profile': 'risk'})
     c.select_inputs(blotter['context'])
-    risk = c.call('portfolio/risk/catalog', {'context': retained, 'bookIds': [body['bookId']], 'portfolioIds': []})
+    risk = c.call('portfolio/risk/catalog', {'context': retained, 'query': whole_scope_query(book_ids=[body['bookId']])})
     factors = [f for f in risk['factors'] if assignment['curve'] in f['curves']]
     assert len(factors) == 1
-    request = {'context': retained, 'bookIds': [body['bookId']], 'portfolioIds': [],
-        'bumps': [{'factor': factors[0]['factor'], 'size': '1', 'convention': risk['bumpConvention']}],
-        'convention': risk['convention'], 'numericalPolicy': risk['numericalPolicy'], 'pricingPolicy': risk['pricingPolicy'], 'stress': []}
+    request = {'context': retained, 'query': whole_scope_query(book_ids=[body['bookId']]), 'bumps': [{'factor': factors[0]['factor'], 'size': '1', 'convention': risk['bumpConvention']}], 'convention': risk['convention'], 'numericalPolicy': risk['numericalPolicy'], 'pricingPolicy': risk['pricingPolicy'], 'stress': []}
     report = c.call('portfolio/risk', request)
     held = next(p for p in report['factors'][0]['positions'] if p['tradeId'] == booked['tradeId'])
     assert {k: Fraction(held['values'][k]) for k in ('base','up','down','delta','gamma')} == {'base':2000,'up':3000,'down':1000,'delta':1000,'gamma':0}
-    selected_request = {**request, 'tradeIds': [booked['tradeId']]}
+    from preview_client import explicit_trades_query
+    selected_request = {**request, 'query': explicit_trades_query([booked['tradeId']], book_ids=[body['bookId']])}
     selected_report = c.call('portfolio/risk', selected_request)
     assert {p['tradeId'] for factor in selected_report['factors'] for p in factor['positions']} == {booked['tradeId']}
     job = c.call('portfolio/risk/jobs', {'requestId': str(uuid4()), 'request': selected_request})
@@ -430,7 +429,7 @@ def run_booking_checks(url, query, manifest, *, run_worker):
     b_retained = {**b_context, 'knowledgeMode': 'retained', 'contextId': b_blotter['context']['contextId']}
     c.call('profile', {'profile': 'risk'})
     c.select_inputs(b_blotter['context'])
-    b_catalog = c.call('portfolio/risk/catalog', {'context': b_retained, 'bookIds': [body['bookId']], 'portfolioIds': []})
+    b_catalog = c.call('portfolio/risk/catalog', {'context': b_retained, 'query': whole_scope_query(book_ids=[body['bookId']])})
     b_factor = next(f for f in b_catalog['factors'] if assignment['curve'] in f['curves'])
     b_request = {**request, 'context': b_retained, 'bumps': [{'factor': b_factor['factor'], 'size':'1','convention':b_catalog['bumpConvention']}]}
     b_report = c.call('portfolio/risk', b_request)

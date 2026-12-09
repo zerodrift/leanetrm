@@ -56,10 +56,15 @@ public sealed record VolSurfaceShiftRequest(
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? Parameter=null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record PortfolioRiskRequest(FuturesReadRequest Context,ImmutableArray<Guid> BookIds,ImmutableArray<Guid> PortfolioIds,
-    ImmutableArray<CurveBumpRequest> Bumps,string? Convention,string? NumericalPolicy,PortfolioValuationPolicy PricingPolicy,
-    string? Detail=null,ImmutableArray<CurveShiftRequest> Stress=default,
-    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] ImmutableArray<Guid>? TradeIds=null,
+public sealed record PortfolioRiskRequest(
+    FuturesReadRequest Context,
+    [property:JsonRequired] JsonElement Query,
+    ImmutableArray<CurveBumpRequest> Bumps,
+    string? Convention,
+    string? NumericalPolicy,
+    PortfolioValuationPolicy PricingPolicy,
+    string? Detail=null,
+    ImmutableArray<CurveShiftRequest> Stress=default,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] PortfolioJointRiskRequest? Joint=null,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] PortfolioParametricRequest? Parametric=null,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] PortfolioHistoricalRequest? Historical=null,
@@ -120,12 +125,35 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         internal ImmutableArray<PortfolioVolSurfaceBump> VolatilityBumps{get;init;}=[];
         internal ImmutableArray<PortfolioVolSurfaceShift> VolatilityStress{get;init;}=[];
         internal PreparedReportingFx? ReportingFx{get;init;}
-        internal ImmutableArray<FxBumpSpecification> FxBumps{get;init;}=[];}
+        internal ImmutableArray<FxBumpSpecification> FxBumps{get;init;}=[];
+        internal TradeQueryResolution? QueryResolution{get;init;}
+        internal bool PreCutoverReplay{get;init;}}
+
+    internal static bool CompatibleRiskQueryScope(JsonElement outerQuery,JsonElement innerQuery)
+    {
+        var outer=TradeQuery.Parse(outerQuery,TradeQueryRegistry.Default.ProductCodes);
+        var inner=TradeQuery.Parse(innerQuery,TradeQueryRegistry.Default.ProductCodes);
+        return outer.PredicateDigest==inner.PredicateDigest||outer.IsWholeBookScope&&inner.IsWholeBookScope;
+    }
+
+    internal static bool SameRiskQueryScope(ParsedTradeQuery left,ParsedTradeQuery right,ImmutableArray<JsonElement> books)
+    {
+        if(left.PredicateDigest==right.PredicateDigest)return true;
+        if(left.IsWholeBookScope&&right.IsWholeBookScope)
+            return BookScope.Select(books,left.Scope.BookIds,left.Scope.PortfolioIds).Select(b=>b.Id("id")).Order()
+                .SequenceEqual(BookScope.Select(books,right.Scope.BookIds,right.Scope.PortfolioIds).Select(b=>b.Id("id")).Order());
+        return false;
+    }
+
+    internal static ImmutableArray<Guid>? ResolvedTradeIds(TradeQueryResolution? resolution)=>
+        resolution is {Query.IsWholeBookScope:false} qr
+            ?[..qr.MatchedTrades.Select(t=>t.TradeId).Order()]
+            :null;
 
     public async Task<object> Catalog(NpgsqlConnection connection,PreviewData data,InputFrame frame,PortfolioRiskCatalogRequest body,CancellationToken ct)
     {
         var pricing=await SelectedPricingPolicy(connection,body,ct);
-        var (portfolio,_,_)=await PreparePortfolio(connection,data,frame,body.BookIds,body.PortfolioIds,pricing,ct,tradeIds:body.TradeIds,fxValuation:body.FxValuation);
+        var (portfolio,_,_,resolution)=await PreparePortfolio(connection,data,frame,body.Query,pricing,ct,fxValuation:body.FxValuation);
         var markets=portfolio.Markets.Select(m=>m.Data).ToImmutableArray();
         var available=portfolio.Markets.SelectMany(m=>m.Data.Model.QuoteFactors(m.Snapshot)).ToImmutableArray();
         var axes=CurveRiskAxes.Catalog(portfolio,ct);
@@ -146,7 +174,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
             :Array.Empty<object>();
         var volBumpConventions=new{absolute=ConnectedVolatilityBump.AbsoluteConvention,relative=ConnectedVolatilityBump.RelativeConvention,modelParameter=ConnectedVolatilityBump.ModelParameterConvention};
         var volStressConventions=new{absolute=VolatilityShift.ParentAdditive,relative=VolatilityShift.ParentMultiplicative,modelParameter=VolatilityShift.ModelParameterAdditive};
-        return new{context=portfolio.Context,snapshotId=frame.Id,factors=portfolio.Factors.Select(f=>Factor(markets,CurveRiskAxes.Quote(portfolio,f,ct))),
+        return new{context=portfolio.Context,snapshotId=frame.Id,queryCoverage=resolution.ToCoverage(),factors=portfolio.Factors.Select(f=>Factor(markets,CurveRiskAxes.Quote(portfolio,f,ct))),
             availableFactors=available.Select(f=>Factor(markets,CurveRiskAxes.Quote(portfolio,f,ct))),scenarioTargets=targets,
             volSurfaceTargets,
             curveVolTargets,
@@ -378,48 +406,76 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
     // order: each with its exact price unit and that unit's label. Whether the option volatility dynamics choice applies to the
     // books comes with them.
     internal async Task<(ImmutableArray<(PortfolioRiskAxis Axis,string Unit)> Targets,bool VolatilityDynamicsApply)> Held(NpgsqlConnection connection,
-        PreviewData data,InputFrame frame,ImmutableArray<Guid> bookIds,bool curves,CancellationToken ct)
+        PreviewData data,InputFrame frame,JsonElement query,bool curves,CancellationToken ct)
     {
-        var (portfolio,_,_)=await PreparePortfolio(connection,data,frame,bookIds,[],PricingPolicy,ct);
+        var (portfolio,_,_,_)=await PreparePortfolio(connection,data,frame,query,PricingPolicy,ct);
         var axes=CurveRiskAxes.Catalog(portfolio,ct);var held=CurveRiskAxes.Held(portfolio,axes,ct);
         var markets=portfolio.Markets.Select(m=>m.Data).ToImmutableArray();
         var chosen=(curves?held.Curves:held.Contracts).ToHashSet(StringComparer.Ordinal);
         return ([..axes.Where(a=>chosen.Contains(a.Id)).Select(a=>(a,Unit(markets,a.Unit)))],VolatilityDynamicsApply(portfolio));
     }
-    // A request for the books that bumps each factor under the conventions and policies the catalog states, stating the option
+    // A request for the query scope that bumps each factor under the conventions and policies the catalog states, stating the option
     // volatility dynamics where the choice applies and nothing elsewhere.
-    internal static PortfolioRiskRequest Request(FuturesReadRequest context,ImmutableArray<Guid> bookIds,
+    internal static PortfolioRiskRequest Request(FuturesReadRequest context,JsonElement query,
         IEnumerable<(CurveRiskAxisRequest Factor,ExactDecimal Size)> bumps,string? volatilityDynamics)=>
-        new(context,bookIds,[],[..bumps.Select(b=>new CurveBumpRequest(b.Factor,b.Size.ToString(),ConnectedRiskBump.Convention))],
+        new(context,query,[..bumps.Select(b=>new CurveBumpRequest(b.Factor,b.Size.ToString(),ConnectedRiskBump.Convention))],
             Convention,RiskEngine.ExactNumericalPolicy,PricingPolicy,Stress:[],VolatilityDynamics:volatilityDynamics);
 
-    // A queued run retains its connected graphs, the positions its submission left out (D220), and any pinned volatility surfaces
-    // and curve-to-surface ATM bindings, preparing exactly the positions and revisions its submission admitted.
+    // A queued run retains its connected graphs, the positions its submission left out (D220), any pinned volatility surfaces
+    // and curve-to-surface ATM bindings, and its admitted trade-query snapshot (or pre-cutover book/trade scope for read-only replay).
     internal readonly record struct RetainedRun(ImmutableArray<ConnectedMarketEvidence>? Graphs,ImmutableArray<ExcludedPosition> Excluded,
         ImmutableDictionary<(Guid DefinitionRevisionId,VolSurfaceProductRef Product),WorkerBoundVolSurface>? WorkerVolSurfaces=null,
         ImmutableDictionary<(Guid DefinitionRevisionId,string CurveCode),WorkerCurveVolBinding>? WorkerCurveVolBindings=null,
-        FxWorkspaceStore.WorkerFxTableSet? WorkerFxTables=null);
-    private async Task<(PortfolioValuation.Prepared Portfolio,ImmutableArray<Guid> BookIds,ImmutableArray<JsonElement> Books)> PreparePortfolio(
-        NpgsqlConnection connection,PreviewData data,InputFrame frame,ImmutableArray<Guid> bookIds,ImmutableArray<Guid> portfolioIds,
+        FxWorkspaceStore.WorkerFxTableSet? WorkerFxTables=null,
+        WorkerJobTradesSnapshot? WorkerJobTrades=null,
+        ImmutableArray<Guid>? AdmittedBookIds=null,
+        ImmutableArray<Guid>? PreCutoverBookIds=null,
+        ImmutableArray<Guid>? PreCutoverTradeIds=null);
+    private async Task<(PortfolioValuation.Prepared Portfolio,ImmutableArray<Guid> BookIds,ImmutableArray<JsonElement> Books,TradeQueryResolution Resolution)> PreparePortfolio(
+        NpgsqlConnection connection,PreviewData data,InputFrame frame,JsonElement query,
         PortfolioValuationPolicy policy,CancellationToken ct,ImmutableArray<(PreviewData Data,InputFrame Frame)> supplemental=default,RetainedRun? retained=null,
-        ImmutableArray<Guid>? tradeIds=null,string? volatilityDynamics=null,FxValuationSelection? fxValuation=null)
+        string? volatilityDynamics=null,FxValuationSelection? fxValuation=null)
     {
         PortfolioValuation.ValidatePolicy(policy);
         if(policy.FuturesOptions?.Physical is not null)await FuturesOptionPhysicalPermissionAdmission.Capture(connection,database,ct);
-        if(frame.ContextId is not {} contextId||bookIds.IsDefault||portfolioIds.IsDefault)
-            throw new MarketDataException("risk_context","Select the shared financial context and explicit book and portfolio scopes.");
+        if(frame.ContextId is not {} contextId)
+            throw new MarketDataException("risk_context","Select the shared financial context and explicit trade query.");
         var context=(await new KnowledgeResolver(database.Manifest.CatalogId).Read(connection,contextId,ct)).Context;
-        var books=await BookScope.Read(connection,database.Manifest.CatalogId,ct);
-        var selected=BookScope.Select(books,bookIds,portfolioIds).Select(b=>b.Id("id")).Order().ToImmutableArray();
-        if(selected.IsEmpty)throw new MarketDataException("risk_position","Select visible books before running risk.");
-        var trades=await RiskTradeScope.Resolve(connection,database.Manifest.CatalogId,selected,tradeIds,ct);
+        ResolvedRiskScope resolved;
+        if(retained?.WorkerJobTrades is {} workerSnapshot)
+        {
+            var allBooks=await BookScope.Read(connection,database.Manifest.CatalogId,ct);
+            var admittedBooks=retained.Value.AdmittedBookIds
+                ??throw new MarketDataException("risk_trade_scope","The worker job requires its admitted book scope.");
+            resolved=await RiskTradeScope.ResolveWorkerScope(connection,database.Manifest.CatalogId,workerSnapshot,admittedBooks,allBooks,ct);
+        }
+        else if(retained?.PreCutoverBookIds is {} preBooks)
+        {
+            var allBooks=await BookScope.Read(connection,database.Manifest.CatalogId,ct);
+            var preSelected=BookScope.Select(allBooks,preBooks,[]).Select(b=>b.Id("id")).Order().ToImmutableArray();
+            if(preSelected.IsEmpty)throw new MarketDataException("risk_position","Select visible books before running risk.");
+            var preTrades=await RiskTradeScope.Resolve(connection,database.Manifest.CatalogId,preSelected,retained.Value.PreCutoverTradeIds,ct);
+            var preParsed=TradeQuery.Parse(TradeQuery.FromPreCutoverScope(preSelected,[],retained.Value.PreCutoverTradeIds),TradeQueryRegistry.Default.ProductCodes);
+            ImmutableArray<TradeQueryCandidate> preMatched=preTrades is null
+                ?[]
+                :[..preTrades.Trades.Select(t=>new TradeQueryCandidate(t.TradeId,t.Revision,t.BookId,t.Product,null,null,null,null,null,[],[],null,null,null,"active"))];
+            var preByProduct=preMatched.GroupBy(t=>t.Product,StringComparer.Ordinal).ToImmutableDictionary(g=>g.Key,g=>g.Count(),StringComparer.Ordinal);
+            var preResolution=new TradeQueryResolution(preParsed,preSelected,preMatched,preByProduct,[],TradeQuery.ComputeResolvedSetDigest(preMatched));
+            resolved=new(preResolution,preSelected,allBooks,preTrades);
+        }
+        else
+        {
+            resolved=await RiskTradeScope.ResolveQuery(connection,database.Manifest.CatalogId,query,ct);
+        }
+        if(policy.GasOwned is not null&&!resolved.Resolution.Query.IsWholeBookScope)
+            throw new MarketDataException("gas_owned_scope","Independent gas ownership requires the complete book scope. Select contractual pricing for filtered or individual trade queries.");
         var valuation=new PortfolioValuation(database);var snapshot=data.Snapshot(frame);
         var portfolio=retained is {} run?
-            await valuation.Prepare(connection,data,frame,snapshot,context,selected,policy,supplemental,run.Excluded,ct,run.Graphs,selection:trades,
+            await valuation.Prepare(connection,data,frame,snapshot,context,resolved.BookIds,policy,supplemental,run.Excluded,ct,run.Graphs,selection:resolved.Selection,
                 workerVolSurfaces:run.WorkerVolSurfaces,volatilityDynamics:volatilityDynamics,workerCurveVolBindings:run.WorkerCurveVolBindings,
                 workerFxTables:run.WorkerFxTables?.CustomCurveTables,fxValuation:fxValuation,workerInstrumentFxTable:run.WorkerFxTables?.InstrumentTable):
-            await valuation.PrepareValued(connection,data,frame,snapshot,context,selected,policy,supplemental,ct,trades,volatilityDynamics,fxValuation:fxValuation);
-        return (portfolio,selected,books);
+            await valuation.PrepareValued(connection,data,frame,snapshot,context,resolved.BookIds,policy,supplemental,ct,resolved.Selection,volatilityDynamics,fxValuation:fxValuation);
+        return (portfolio,resolved.BookIds,resolved.Books,resolved.Resolution);
     }
 
     // The option volatility dynamics choice applies where the books value something from a bound volatility surface and any
@@ -709,7 +765,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         var rawStressCount=(body.Stress.IsDefault?0:body.Stress.Length)+rawVolStress.Length;
         if(rawStressCount>MaxStress||(!body.Stress.IsDefault&&body.Stress.Any(s=>s is null))||rawVolStress.Any(s=>s is null))
             throw new MarketDataException("risk_stress","Select at most sixteen explicit parent-relative curve or volatility shifts.");
-        var (portfolio,bookIds,books)=await PreparePortfolio(connection,data,frame,body.BookIds,body.PortfolioIds,body.PricingPolicy!,ct,supplemental,retained,body.TradeIds,body.VolatilityDynamics,body.FxValuation);
+        var (portfolio,bookIds,books,resolution)=await PreparePortfolio(connection,data,frame,body.Query,body.PricingPolicy!,ct,supplemental,retained,body.VolatilityDynamics,body.FxValuation);
         if(binary64)ValidateBinary64Portfolio(portfolio,ct);
         var volatilitySettings=ImmutableArray.CreateBuilder<VolatilityRiskSettingsReceipt>();
         if(configuredVolatility)
@@ -746,8 +802,9 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         AlignedFactorHistory? history=null;
         if(body.Parametric is {} parametric)
         {
-            if(!BookScope.Select(books,parametric.History.Scope.BookIds,parametric.History.Scope.PortfolioIds).Select(b=>b.Id("id")).Order().SequenceEqual(bookIds))
-                throw new MarketDataException("risk_parametric_scope","History and current holdings must use exactly the same book scope.");
+            var histQuery=TradeQuery.Parse(parametric.History.Scope.Query,TradeQueryRegistry.Default.ProductCodes);
+            if(!SameRiskQueryScope(resolution.Query,histQuery,books))
+                throw new MarketDataException("risk_parametric_scope","History and current holdings must use exactly the same trade query scope.");
             history=historyPlan is null?await BuildHistory(connection,portfolio,frame,parametric.History,ct,statistical:true):
                 await ReplayHistory(connection,portfolio,frame,parametric.History,historyPlan,historyEvidence,ct);
             var selected=ParametricBumps(portfolio,history,parametric.FiniteDifference,ct);
@@ -759,16 +816,18 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         }
         else if(body.MonteCarlo is {} simulation)
         {
-            if(!BookScope.Select(books,simulation.History.Scope.BookIds,simulation.History.Scope.PortfolioIds).Select(b=>b.Id("id")).Order().SequenceEqual(bookIds))
-                throw new MarketDataException("risk_monte_carlo_scope","Calibration and current holdings must use the same complete book scope.");
+            var histQuery=TradeQuery.Parse(simulation.History.Scope.Query,TradeQueryRegistry.Default.ProductCodes);
+            if(!SameRiskQueryScope(resolution.Query,histQuery,books))
+                throw new MarketDataException("risk_monte_carlo_scope","Calibration and current holdings must use the same complete trade query scope.");
             history=historyPlan is null?await BuildHistory(connection,portfolio,frame,simulation.History,ct,statistical:true):
                 await ReplayHistory(connection,portfolio,frame,simulation.History,historyPlan,historyEvidence,ct);
             RequireMonteCarloWork(portfolio,history,simulation);
         }
         else if(body.Historical is {} historical)
         {
-            if(!BookScope.Select(books,historical.History.Scope.BookIds,historical.History.Scope.PortfolioIds).Select(b=>b.Id("id")).Order().SequenceEqual(bookIds))
-                throw new MarketDataException("risk_historical_scope","Historical samples and current holdings must have exactly the same book scope.");
+            var histQuery=TradeQuery.Parse(historical.History.Scope.Query,TradeQueryRegistry.Default.ProductCodes);
+            if(!SameRiskQueryScope(resolution.Query,histQuery,books))
+                throw new MarketDataException("risk_historical_scope","Historical samples and current holdings must have exactly the same trade query scope.");
             HistoricalRisk.Admit(portfolio.Factors.Length,0);
             history=historyPlan is null?await BuildHistory(connection,portfolio,frame,historical.History,ct):
                 await ReplayHistory(connection,portfolio,frame,historical.History,historyPlan,historyEvidence,ct,historical:true);
@@ -948,6 +1007,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
             preparedReportingFx=new(fxSelection,fxTable,tableRevisionId,paths,preparedFxBumps,ccyLabel,DateOnly.FromDateTime(frame.At.UtcDateTime),SchedulePreview.ParseAt(portfolio.Context.KnownAt));
         }
         var canonical=body with{
+            Query=TradeQuery.FromCanonicalJson(resolution.Query.CanonicalJson),
             Bumps=bumps.Select(b=>new CurveBumpRequest(b.Axis.Request,b.Size.ToString(),ConnectedRiskBump.Convention)).ToImmutableArray(),
             Stress=stress.Select(s=>new CurveShiftRequest(s.Axis.Request,s.Size.ToString(),CurveShift.ParentAdditive)).ToImmutableArray(),
             VolatilityBumps=volBumps.IsEmpty?null:volBumps.Select(b=>new VolSurfaceBumpRequest(b.Target.Request,b.Basis,b.Size.ToString(),b.Convention,b.Parameter)).ToImmutableArray(),
@@ -957,7 +1017,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
             portfolio.Markets.Select(m=>(m.Data,m.Frame)).Concat(portfolio.OptionSourceMarkets)
                 .Where(m=>m.Data.DefinitionRevision!=data.DefinitionRevision).ToImmutableArray())
             {Joint=joint,History=history,Simulation=generation,HistoricalAxes=historicalAxes,HistoricalComparisonBumps=comparisonBumps,PriceSettings=priceSettings,
-             VolatilityBumps=volBumps,VolatilityStress=volStress,VolatilitySettings=volatilitySettings.ToImmutable(),RetainedReport=retainedReport,ReportingFx=preparedReportingFx,FxBumps=preparedFxBumps};
+             VolatilityBumps=volBumps,VolatilityStress=volStress,VolatilitySettings=volatilitySettings.ToImmutable(),RetainedReport=retainedReport,ReportingFx=preparedReportingFx,FxBumps=preparedFxBumps,QueryResolution=resolution,PreCutoverReplay=retained?.PreCutoverBookIds is not null};
     }
 
     internal static object Calculate(Prepared prepared,CancellationToken ct)
@@ -1183,7 +1243,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
                     display=new{@base=Displayed(v.Base),up=Displayed(v.Up),down=Displayed(v.Down),upPnl=Displayed(v.UpPnl),downPnl=Displayed(v.DownPnl),vega=Displayed(v.Sensitivity.Value)},
                     currency=ccy,currencyReference=v.Base.Currency,vegaUnit=$"{ccy} / vol pt"};
         }
-        return new{run.UnassessedDays,run.Incomplete,detail=run.Detail.ToString(),tradeIds=prepared.Request.TradeIds,convention=Convention,numericalPolicy=RiskEngine.ExactNumericalPolicy,
+        return new{run.UnassessedDays,run.Incomplete,detail=run.Detail.ToString(),tradeIds=ResolvedTradeIds(prepared.QueryResolution),queryCoverage=prepared.PreCutoverReplay?null:prepared.QueryResolution?.ToCoverage(),convention=Convention,numericalPolicy=RiskEngine.ExactNumericalPolicy,
             engineVersion=RiskJobs.EngineVersion,displayPolicy=new{implementation="risk_decimal_display_v1",decimalPlaces=12,tieRule="to_even"},
             run.Work,run.SnapshotId,run.ConnectedScenarios,scenario=Scenario(prepared),heldInstruments=run.Positions.Select(p=>(p.DefinitionRevisionId,p.InstrumentId)).Distinct().Count(),
             excludedPositions=prepared.Portfolio.Excluded,

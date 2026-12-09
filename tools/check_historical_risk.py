@@ -2,7 +2,7 @@
 from copy import deepcopy
 from fractions import Fraction
 from uuid import uuid4
-from preview_client import PreviewClient,initial_frame
+from preview_client import PreviewClient, explicit_trades_query, initial_frame, whole_scope_query
 
 
 def run_checks(url,manifest,query,run_worker):
@@ -11,8 +11,7 @@ def run_checks(url,manifest,query,run_worker):
     current={'snapshotId':frame['id'],'convention':'trading_workspace_v1','knowledgeMode':'current'}
     holdings=c.call('trading/blotter',{'context':current,'view':{'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}})
     held=next(h for h in holdings['holdings'] if h['instrumentType']=='future')
-    scope={'context':{**current,'knowledgeMode':'retained','contextId':holdings['context']['contextId']},
-        'bookIds':[held['bookId']],'portfolioIds':[],'tradeIds':[held['tradeId']]}
+    scope={'context': {**current,'knowledgeMode':'retained','contextId':holdings['context']['contextId']}, 'query': explicit_trades_query([held['tradeId']], book_ids=[held['bookId']])}
     catalog=c.call('portfolio/risk/catalog',scope)
     history=c.call('portfolio/risk/history',{'scope':scope,'pricingPolicy':catalog['pricingPolicy'],
         'policy':{**catalog['history']['profile'],'minimumSamples':200},
@@ -74,7 +73,7 @@ def run_checks(url,manifest,query,run_worker):
     for field,value in [('horizon','ten_days'),('tailPolicy','normal_tail'),('valuationPolicy','recalibrate_volatility')]:
         bad=deepcopy(request);bad['policy'][field]=value;c.call('portfolio/risk/historical',bad,expected=422)
 
-    mixed_source=deepcopy(history['request']);mixed_source.pop('expectedManifestId');mixed_source['scope']={**scope,'bookIds':[],'tradeIds':None};mixed_source['from']='2020-12-15';mixed_source['policy']['minimumSamples']=2
+    mixed_source=deepcopy(history['request']);mixed_source.pop('expectedManifestId');mixed_source['scope']={**scope,'query':whole_scope_query()};mixed_source['from']='2020-12-15';mixed_source['policy']['minimumSamples']=2
     mixed_history=c.call('portfolio/risk/history',mixed_source)
     mixed=c.call('portfolio/risk/historical',{'history':mixed_history['request'],'policy':request['policy']})['historical']
     assert mixed['result']['available'] and len(mixed['result']['partitions'])>1 and len(mixed['factors'])>1
@@ -150,7 +149,7 @@ def run_checks(url,manifest,query,run_worker):
     }
     assert c.call('portfolio/risk/historical',{**request,'comparison':configured_comparison},expected=422)['code']=='risk_settings_missing'
     from curve_shock_backfill import missing_owners
-    all_catalog=c.call('portfolio/risk/catalog',{'context':current,'bookIds':[],'portfolioIds':[]})
+    all_catalog=c.call('portfolio/risk/catalog',{'context': current, 'query': whole_scope_query()})
     owners=missing_owners(all_catalog)
     assert owners
     c.call('profile',{'profile':'editor'})

@@ -9,7 +9,7 @@ from fractions import Fraction
 from uuid import uuid4
 
 from check_gas_running_amendment import RUNNING
-from preview_client import PreviewClient
+from preview_client import PreviewClient, explicit_trades_query
 
 
 def restate(draft, day, price=None):
@@ -630,7 +630,7 @@ def worker_rows(c, context, run_worker, *trades):
 def risk_positions(c, context, run_worker, *trades):
     """The risk worker's holdings rows of every binding of the given trades."""
     risk = PreviewClient(c.url); risk.bootstrap(); risk.call('profile', dict(profile='risk'))
-    scope = dict(context={**context, 'convention': 'trading_workspace_v1'}, bookIds=[], portfolioIds=[], tradeIds=sorted(trades))
+    scope = dict(context={**context, 'convention': 'trading_workspace_v1'}, query=explicit_trades_query(sorted(trades)))
     catalog = risk.call('portfolio/risk/catalog', scope)
     assert not catalog['excludedPositions'], catalog['excludedPositions']
     request = {**scope, 'context': {**scope['context'], 'knowledgeMode': 'retained', 'contextId': catalog['context']['contextId']},

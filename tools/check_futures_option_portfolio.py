@@ -12,7 +12,7 @@ from decimal import ROUND_CEILING, ROUND_HALF_EVEN, Decimal, localcontext
 from fractions import Fraction
 from math import exp, sqrt
 from uuid import uuid4
-from preview_client import PreviewClient
+from preview_client import PreviewClient, whole_scope_query
 from check_futures_option_lifecycle import side_lots
 from preview_fixture import futures_brokers
 
@@ -207,7 +207,7 @@ def run_checks(url, query, manifest, *, run_worker):
     retained = {**current, 'convention': TRADING, 'knowledgeMode': 'retained', 'contextId': read['context']['contextId']}
     c.call('profile', {'profile': 'risk'})
     c.select_inputs(read['context'])
-    risk_catalog = c.call('portfolio/risk/catalog', dict(context=retained, bookIds=[book], portfolioIds=[]), timeout=TIMEOUT)
+    risk_catalog = c.call('portfolio/risk/catalog', dict(context=retained, query=whole_scope_query(book_ids=[book])), timeout=TIMEOUT)
 
     def underlying(option):
         series = option['underlyingSeries']
@@ -220,10 +220,8 @@ def run_checks(url, query, manifest, *, run_worker):
 
     def request_with(sizes, policy=REBUILT):
         pricing = {**risk_catalog['pricingPolicy'], 'futuresOptions': {**risk_catalog['pricingPolicy']['futuresOptions'], 'numericalPolicy': policy}}
-        return dict(context=retained, bookIds=[book], portfolioIds=[],
-                    bumps=[dict(factor=f['factor'], size=plain(sizes.get(f['id'], tick(f))), convention=risk_catalog['bumpConvention'])
-                           for f in {f['id']: f for f in factors.values()}.values()],
-                    convention=risk_catalog['convention'], numericalPolicy=risk_catalog['numericalPolicy'], pricingPolicy=pricing, stress=[])
+        return dict(context=retained, query=whole_scope_query(book_ids=[book]), bumps=[dict(factor=f['factor'], size=plain(sizes.get(f['id'], tick(f))), convention=risk_catalog['bumpConvention'])
+                           for f in {f['id']: f for f in factors.values()}.values()], convention=risk_catalog['convention'], numericalPolicy=risk_catalog['numericalPolicy'], pricingPolicy=pricing, stress=[])
     check('the risk catalog states the tree rebuilt around the futures price as its option numerical policy',
           risk_catalog['pricingPolicy']['futuresOptions']['numericalPolicy'] == REBUILT, risk_catalog['pricingPolicy'])
     # A solved option's value bends once per price step of its 400-step lattice, so one up and one down move state its delta and
@@ -387,7 +385,7 @@ def run_checks(url, query, manifest, *, run_worker):
     c.call('profile', {'profile': 'risk'})
     c.select_inputs(later['context'])
     later_context = {**retained, 'snapshotId': missing_frame['id'], 'contextId': later['context']['contextId']}
-    excluded = c.call('portfolio/risk/catalog', dict(context=later_context, bookIds=[book], portfolioIds=[]), timeout=TIMEOUT)['excludedPositions']
+    excluded = c.call('portfolio/risk/catalog', dict(context=later_context, query=whole_scope_query(book_ids=[book])), timeout=TIMEOUT)['excludedPositions']
     mine = {(e['tradeId'], e['bindingId'], e['reason']) for e in excluded if e['tradeId'] in {h[0]['tradeId'] for h in held.values()}}
     check('portfolio risk leaves out only those options, with their structured codes, and still values their premiums and the rest of the book',
           mine == {(held['on'][0]['tradeId'], held['on'][0]['optionInstrumentId'], 'option_settlement_missing'),
@@ -410,10 +408,10 @@ def run_checks(url, query, manifest, *, run_worker):
     c.call('profile', {'profile': 'risk'})
     c.select_inputs(other['context'])
     other_context = {**retained, 'contextId': other['context']['contextId']}
-    other_catalog = c.call('portfolio/risk/catalog', dict(context=other_context, bookIds=[other_book], portfolioIds=[]), timeout=TIMEOUT)
+    other_catalog = c.call('portfolio/risk/catalog', dict(context=other_context, query=whole_scope_query(book_ids=[other_book])), timeout=TIMEOUT)
     lapsing_factor = next(f for f in other_catalog['factors'] if f['curves'] == ['nymex_cl'] and f['deliveryFrom'] == '2027-02-01')
     lapsing_row = next(r for r in other['holdings'] if r['tradeId'] == paid['tradeId'] and r['bindingId'] == paid['optionInstrumentId'])
-    other_report = c.call('portfolio/risk', dict(request, context=other_context, bookIds=[other_book], pricingPolicy=other_catalog['pricingPolicy'],
+    other_report = c.call('portfolio/risk', dict(request, context=other_context, query=whole_scope_query(book_ids=[other_book]), pricingPolicy=other_catalog['pricingPolicy'],
                           bumps=[dict(factor=lapsing_factor['factor'], convention=other_catalog['bumpConvention'], size=plain(two_steps(rebuilt_price_step(
                               Decimal(lapsing_factor['value']), Decimal(lapsing_row['impliedVolatility']), years(frame, lapsing)), Decimal('0.01'))))]), timeout=TIMEOUT)
     settled_risk = next(p for p in other_report['factors'][0]['positions'] if p['tradeId'] == paid['tradeId'] and p['bindingId'] == paid['premiumInstrumentId'])
@@ -436,8 +434,7 @@ def run_checks(url, query, manifest, *, run_worker):
           and covered_option['unavailableReason'] is None and covered_option['presentValue'] is not None, early_rows)
     c.call('profile', {'profile': 'risk'})
     c.select_inputs(early['context'])
-    early_excluded = c.call('portfolio/risk/catalog', dict(context={**retained, 'snapshotId': first['id'], 'contextId': early['context']['contextId']}, bookIds=[other_book],
-                            portfolioIds=[]), timeout=TIMEOUT)['excludedPositions']
+    early_excluded = c.call('portfolio/risk/catalog', dict(context={**retained, 'snapshotId': first['id'], 'contextId': early['context']['contextId']}, query=whole_scope_query(book_ids=[other_book])), timeout=TIMEOUT)['excludedPositions']
     check('portfolio risk leaves out none of that trade',
           not any(e['tradeId'] == paid['tradeId'] for e in early_excluded), early_excluded)
 

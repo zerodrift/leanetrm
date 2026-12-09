@@ -24,7 +24,7 @@ import json
 import time
 from uuid import uuid4
 from zoneinfo import ZoneInfo
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, initial_frame, whole_scope_query
 
 
 def _run_sql_expect_error(query, sql, expected_fragment):
@@ -1169,6 +1169,7 @@ def run_checks(url, query, manifest):
             {
                 "context": d_ctx,
                 "methodology": "NativeScenarioScan",
+                "query": whole_scope_query(),
                 "shockFraction": "0.10",
             },
             expected=403,
@@ -1194,7 +1195,7 @@ def run_checks(url, query, manifest):
         {
             "context": margin_ctx_r,
             "methodology": "NativeScenarioScan",
-            "bookIds": [book_a["id"]],
+            "query": whole_scope_query(book_ids=[book_a["id"]]),
             "grossPositionMargined": False,
             "shockFraction": "0.10",
             "maintenanceRatio": "0.90",
@@ -1251,7 +1252,7 @@ def run_checks(url, query, manifest):
         {
             "context": margin_ctx_r,
             "methodology": "NativeScenarioScan",
-            "bookIds": [book_a["id"]],
+            "query": whole_scope_query(book_ids=[book_a["id"]]),
             "shockFraction": "0.123456789012345678",
         },
     )
@@ -1265,7 +1266,7 @@ def run_checks(url, query, manifest):
         {
             "context": margin_ctx_r,
             "methodology": "NativeScenarioScan",
-            "bookIds": [book_a["id"]],
+            "query": whole_scope_query(book_ids=[book_a["id"]]),
             "grossPositionMargined": True,
             "shockFraction": "0.10",
         },
@@ -1286,7 +1287,7 @@ def run_checks(url, query, manifest):
         {
             "context": margin_ctx_r,
             "methodology": "LocalSpanRiskArray",
-            "bookIds": [book_a["id"]],
+            "query": whole_scope_query(book_ids=[book_a["id"]]),
             "grossPositionMargined": False,
             "priceScanFraction": "0.10",
             "intraCommoditySpreadRate": "0",
@@ -1329,7 +1330,7 @@ def run_checks(url, query, manifest):
         {
             "context": margin_ctx_r,
             "methodology": "BcbsIoscoSchedule",
-            "bookIds": [book_a["id"]],
+            "query": whole_scope_query(book_ids=[book_a["id"]]),
             "grossPositionMargined": False,
             "direction": "Posted",
             "commodityAddOnRate": "0.15",
@@ -1367,7 +1368,7 @@ def run_checks(url, query, manifest):
         {
             "context": margin_ctx_r,
             "methodology": "BcbsIoscoSchedule",
-            "bookIds": [book_a["id"]],
+            "query": whole_scope_query(book_ids=[book_a["id"]]),
             "grossPositionMargined": False,
             "direction": "Posted",
             "commodityAddOnRate": "0.15",
@@ -1386,11 +1387,13 @@ def run_checks(url, query, manifest):
         {
             "context": margin_ctx_r,
             "methodology": "NativeScenarioScan",
+            "query": whole_scope_query(),
             "shockFraction": "",
         },
         {
             "context": margin_ctx_r,
             "methodology": "LocalSpanRiskArray",
+            "query": whole_scope_query(),
             "priceScanFraction": "0.10",
             "intraCommoditySpreadRate": "0",
             "extremeMoveMultiplier": "3.0",
@@ -1399,6 +1402,7 @@ def run_checks(url, query, manifest):
         {
             "context": margin_ctx_r,
             "methodology": "LocalSpanRiskArray",
+            "query": whole_scope_query(),
             "priceScanFraction": "0.10",
             "intraCommoditySpreadRate": "0",
             "extremeMoveMultiplier": "3.0",
@@ -1408,12 +1412,17 @@ def run_checks(url, query, manifest):
         {
             "context": margin_ctx_r,
             "methodology": "BcbsIoscoSchedule",
+            "query": whole_scope_query(),
             "grossPositionMargined": True,
             "direction": "Posted",
             "commodityAddOnRate": "0.15",
             "netToGrossRatio": "0.60",
         },
-        {"context": margin_ctx_r, "methodology": "UnknownMethod"},
+        {
+            "context": margin_ctx_r,
+            "methodology": "UnknownMethod",
+            "query": whole_scope_query(),
+        },
     ):
         risk.call("margin/evaluate", bad_req, expected=422)
 

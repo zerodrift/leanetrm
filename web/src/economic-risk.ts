@@ -2,6 +2,8 @@ import {cloneRead} from './read-references.js';
 import type {HistoryScope,HistoryRequest,HistoryCapabilities,HistoryManifest} from './factor-history.js';
 import type {MonteCarloPolicy} from './monte-carlo-risk.js';
 import type {RequestCommand} from './pending-command.js';
+import {reportMatchesRiskScope} from './risk-scope.js';
+import {parseTradeQueryV1,type TradeQueryCoverage} from './trade-query-picker.js';
 import {sameUtcInstant} from './user-time.js';
 
 export type EconomicChoice={value:string;label:string};
@@ -34,7 +36,7 @@ export type EconomicHolding={owner:EconomicOwner;reference:string;instrument:str
 export type EconomicPartition={measure:string;currency:unknown;baseValue:string;mean:string;valueAtRisk:string;expectedShortfall:string;
  books:{id:string;valueAtRisk:string;expectedShortfall:string}[];trades:{id:string;owner:{kind:number;id:string};valueAtRisk:string;expectedShortfall:string}[];
  samples:{id:string;value:string;loss:string;varWeight:string;esWeight:string}[];histogram:{lower:string;upper:string;count:number;probability:string}[]};
-export type EconomicReport={measure:string;convention:string;engineVersion:string;context:EconomicSetup['context'];source:HistoryScope['context'];snapshotId:string;asOf:string;bookIds:string[];tradeIds:string[]|null;pricingPolicy:unknown;optionModelHelp?:string;
+export type EconomicReport={measure:string;convention:string;engineVersion:string;context:EconomicSetup['context'];source:HistoryScope['context'];snapshotId:string;asOf:string;bookIds:string[];tradeIds:string[]|null;queryCoverage?:TradeQueryCoverage|null;pricingPolicy:unknown;optionModelHelp?:string;
  request:EconomicSpec;horizon:EconomicHorizon;holdings:EconomicHolding[];books:{id:string;name:string}[];products:unknown[];optionCalibrations:unknown[];history:HistoryManifest|null;factors:unknown[];
  result:{policy:EconomicSpec['policy'];horizon:string;historyId?:string;samples?:number;noShockTimeCarry:{owner:EconomicOwner;currency:unknown}[];economic:EconomicPartition[];marketOnlyDiagnostic:EconomicPartition[];monteCarloDiagnostics?:unknown[]}};
 export type EconomicJob={id:string;requestId?:string;state:string;kind:'economic_lifecycle';result?:EconomicReport;error?:{code:string;message:string}};
@@ -91,11 +93,10 @@ export function validateEconomicReport(report:EconomicReport):EconomicReport{
 export function requireEconomicCalculationReceipt(report:EconomicReport,request:EconomicRequest,source:EconomicSources,engineVersion:string):void{
  validateEconomicReport(report);
  const sameSet=(a:string[],b:string[])=>unique(a)&&unique(b)&&canonicalEconomic([...a].sort())===canonicalEconomic([...b].sort());
- const sameTrades=(a:string[]|null|undefined,b:string[]|null|undefined)=>a==null&&b==null||Array.isArray(a)&&Array.isArray(b)&&sameSet(a,b);
  if(canonicalEconomic(report.source)!==canonicalEconomic(request.context)||canonicalEconomic(report.request)!==canonicalEconomic(request.economic)||
   canonicalEconomic(report.pricingPolicy)!==canonicalEconomic(request.pricingPolicy)||!sameUtcInstant(report.asOf,source.horizon.openingAt)||
-  canonicalEconomic(report.horizon)!==canonicalEconomic(source.horizon)||!sameSet(report.bookIds,source.books.map(b=>b.id))||!sameSet(report.bookIds,request.bookIds)||
-  !sameTrades(report.tradeIds,request.tradeIds)||report.convention!==request.convention||report.engineVersion!==engineVersion)
+  canonicalEconomic(report.horizon)!==canonicalEconomic(source.horizon)||!sameSet(report.bookIds,source.books.map(b=>b.id))||
+  !reportMatchesRiskScope(report,request)||report.convention!==request.convention||report.engineVersion!==engineVersion)
   throw Error('The economic calculation response does not match the exact submitted source, scope, pricing or lifecycle policies. Prepare this source again.');
 }
 /** Untrusted transport may restore only this exact operation, never a different write. */
@@ -103,7 +104,8 @@ export function restoreEconomicCommand(value:unknown):RequestCommand|undefined{
  const saved=value as RequestCommand,request=saved?.body?.request as EconomicRequest;
  if(saved?.path!=='portfolio/risk/jobs'||typeof saved.operationId!=='string'||!saved.operationId||!request?.context?.contextId||
   !request.context.snapshotId||!request.economic?.projection?.policy?.physicalDelivery||!methods.has(request.economic.policy?.implementation)||
-  !Array.isArray(request.economic.factors)||!Array.isArray(request.bookIds)||!Array.isArray(request.bumps)||request.bumps.length||!Array.isArray(request.stress)||request.stress.length||
+  !Array.isArray(request.economic.factors)||!request.query||!Array.isArray(request.bumps)||request.bumps.length||!Array.isArray(request.stress)||request.stress.length||
   !Object.hasOwn(request.economic,'history')||!Object.hasOwn(request.economic,'simulation'))return;
+ try{parseTradeQueryV1(request.query);}catch{return;}
  return cloneRead(saved);
 }

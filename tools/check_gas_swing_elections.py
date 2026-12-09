@@ -7,7 +7,7 @@ from uuid import uuid4
 import json
 
 from check_booked_side_programs import runtime_query
-from preview_client import PreviewClient
+from preview_client import PreviewClient, explicit_trades_query
 
 AT = '2020-12-18T16:00:00Z'
 LATER = '2020-12-18T16:02:00Z'
@@ -427,7 +427,7 @@ def check_worker(client, query, manifest, context, selected, other, accepted, ru
     risk = PreviewClient(client.url)
     risk.bootstrap()
     risk.call('profile',dict(profile='risk'))
-    scope = dict(context={**context,'convention':'trading_workspace_v1'},bookIds=[],portfolioIds=[],tradeIds=[selected['tradeId']])
+    scope = dict(context={**context,'convention':'trading_workspace_v1'}, query=explicit_trades_query([selected['tradeId']]))
     catalog = risk.call('portfolio/risk/catalog',scope)
     assert not catalog['excludedPositions'],catalog['excludedPositions']
     req = {**scope,'context':{**scope['context'],'knowledgeMode':'retained','contextId':catalog['context']['contextId']},

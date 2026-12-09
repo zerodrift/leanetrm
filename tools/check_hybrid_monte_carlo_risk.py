@@ -8,6 +8,7 @@ import statistics
 import time
 from native_read_transport import select_owned_inputs
 from preview_fixture import futures_brokers
+from preview_client import explicit_trades_query
 
 
 def upgrade_checks(query,migration):
@@ -143,7 +144,7 @@ def option_checks(url,manifest,run_worker):
         **futures_brokers({'counterpartyId':catalog['counterparties'][0]['id'],'counterpartyRevision':catalog['counterparties'][0]['revision']})})
     c.call('profile',{'profile':'risk'})
     blotter=c.call('trading/blotter',{'context':{**current,'convention':'trading_workspace_v1'},'view':{'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [book]}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}})
-    scope={'context':{**current,'convention':'trading_workspace_v1','knowledgeMode':'retained','contextId':blotter['context']['contextId']},'bookIds':[book],'portfolioIds':[],'tradeIds':[trade['tradeId']]}
+    scope={'context': {**current,'convention':'trading_workspace_v1','knowledgeMode':'retained','contextId':blotter['context']['contextId']}, 'query': explicit_trades_query([trade['tradeId']], book_ids=[book])}
     risk=c.call('portfolio/risk/catalog',scope);profile=risk['monteCarlo']
     calendar=next(x['reference'] for x in risk['history']['calendars'] if x['reference']['code']=='source_business_days')
     history=c.call('portfolio/risk/history',{'scope':scope,'pricingPolicy':risk['pricingPolicy'],'policy':{**risk['history']['profile'],'minimumSamples':2},

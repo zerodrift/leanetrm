@@ -26,7 +26,7 @@ from typing import Any
 from uuid import uuid4
 
 from check_futures_option_lifecycle import side_lots
-from preview_client import PreviewClient
+from preview_client import PreviewClient, whole_scope_query
 from preview_fixture import futures_brokers
 from seed_session_closes import publish_session, record_close
 
@@ -198,7 +198,7 @@ def run_standalone(
     risk0, _, retained0 = refresh_risk_client()
     risk_setup = risk0.call(
         "portfolio/risk/setup",
-        {"context": retained0, "bookIds": [book_on], "portfolioIds": []},
+        {"context": retained0, "query": whole_scope_query(book_ids=[book_on])},
     )
     surface_policy = next(
         p["pricingPolicy"]
@@ -619,12 +619,7 @@ def run_standalone(
     risk_svi, _, retained_svi = refresh_risk_client(clean_close_id)
     svi_cat = risk_svi.call(
         "portfolio/risk/catalog",
-        {
-            "context": retained_svi,
-            "bookIds": [book_on],
-            "portfolioIds": [],
-            "pricingPolicy": surface_policy,
-        },
+        {"context": retained_svi, "query": whole_scope_query(book_ids=[book_on]), "pricingPolicy": surface_policy},
         timeout=TIMEOUT,
     )
     target_entry = svi_cat["volSurfaceTargets"][0]
@@ -670,19 +665,7 @@ def run_standalone(
             )
         ],
     ]
-    svi_risk_req = {
-        "context": retained_svi,
-        "bookIds": [book_on],
-        "portfolioIds": [],
-        "bumps": [],
-        "stress": [],
-        "volatilityBumps": all_svi_bumps,
-        "volatilityDynamics": "sticky_moneyness_model_v1",
-        "convention": svi_cat["convention"],
-        "numericalPolicy": svi_cat["numericalPolicy"],
-        "pricingPolicy": surface_policy,
-        "detail": "holdings",
-    }
+    svi_risk_req = {"context": retained_svi, "query": whole_scope_query(book_ids=[book_on]), "bumps": [], "stress": [], "volatilityBumps": all_svi_bumps, "volatilityDynamics": "sticky_moneyness_model_v1", "convention": svi_cat["convention"], "numericalPolicy": svi_cat["numericalPolicy"], "pricingPolicy": surface_policy, "detail": "holdings"}
     svi_rep = risk_svi.call("portfolio/risk", svi_risk_req, timeout=TIMEOUT)
     vfs = svi_rep.get("volatilityFactors", [])
     check(

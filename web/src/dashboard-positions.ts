@@ -14,6 +14,7 @@ import {initialVolDynamics,type ScenarioTarget,type VolSurfaceDynamics} from './
 import {node} from './tiles.js';
 import {refusalNote,type DashboardMarket} from './dashboard-levels.js';
 import type {WidgetContent} from './dashboard-layout.js';
+import {wholeScopeTradeQuery,type TradeQueryV1} from './trade-query-picker.js';
 
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 export type RunRef={runId:string;valuationAt:string};
@@ -29,7 +30,7 @@ export type Latest=
 export type PositionsView=
   {ladder:Ladder;freshness:Freshness;newer:RunRef|null;incomplete:IncompleteRun|null}|{none:string;newer:RunRef|null;incomplete:IncompleteRun|null}|{tie:TiedRun[]}|{refusal:string};
 type SizeUnit={label:string;priceUnit:unknown};
-type Definition={definitionId:string;version:number;name:string;preset:'held_contracts'|'held_curves';volatilityDynamics:VolSurfaceDynamics;bookIds:string[]};
+type Definition={definitionId:string;version:number;name:string;preset:'held_contracts'|'held_curves';volatilityDynamics:VolSurfaceDynamics;bookIds?:string[];query?:TradeQueryV1};
 type Directory={context:{contextId:string};books:{id:string;name:string}[]};
 type PageContext={snapshotId:string;convention:'trading_workspace_v1';knowledgeMode:'current'|'retained';contextId?:string};
 type Context=PageContext&{knowledgeMode:'retained';contextId:string};
@@ -112,14 +113,15 @@ export function definitionTerms(input:{name:string;bookIds:string[];preset:Defin
   if(!name)throw Error('Name the definition.');
   if(!input.bookIds.length)throw Error('Choose at least one book.');
   if(!input.volatilityDynamics)throw Error('Choose the option volatility dynamics.');
-  if(input.sizingPolicy==='configured_curve_risk_v1')return {name,bookIds:input.bookIds,preset:input.preset,volatilityDynamics:input.volatilityDynamics,sizes:[],sizingPolicy:input.sizingPolicy};
+  const query=wholeScopeTradeQuery(input.bookIds,[]);
+  if(input.sizingPolicy==='configured_curve_risk_v1')return {name,query,preset:input.preset,volatilityDynamics:input.volatilityDynamics,sizes:[],sizingPolicy:input.sizingPolicy};
   if(!input.units.length)throw Error('Read the price units the preset shocks, then enter a size for each.');
   const sizes=input.units.map((unit,index)=>{
     const size=input.sizes[index]?.trim();
     if(!size)throw Error(`Enter a shock size for ${unit.label}.`);
     return {unit:unit.priceUnit,size};
   });
-  return {name,bookIds:input.bookIds,preset:input.preset,volatilityDynamics:input.volatilityDynamics,sizes};
+  return {name,query,preset:input.preset,volatilityDynamics:input.volatilityDynamics,sizes};
 }
 
 /** Each amount as a share of the largest magnitude among them (missing cells draw no bar): a visual scale only; the amounts themselves stay the backend's. */
@@ -289,7 +291,7 @@ export function setupPositions(api:Api){
         if(!bookIds.length)throw Error('Choose at least one book.');
         const {context}=await retainedContext(market(),api);
         if(started!==reading)return;
-        const catalog=await api<PresetCatalog>('portfolio/risk/catalog',{context,bookIds,portfolioIds:[]});
+        const catalog=await api<PresetCatalog>('portfolio/risk/catalog',{context,query:wholeScopeTradeQuery(bookIds,[])});
         if(started!==reading)return;
         units=sizeUnits(presetTargets(catalog,presets[selectedPreset].catalog));
         for(const unit of units){const input=make('input');input.setAttribute('aria-label',`Shock size for ${unit.label}`);input.inputMode='decimal';

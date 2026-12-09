@@ -3,7 +3,7 @@ from copy import deepcopy
 from fractions import Fraction
 from uuid import uuid4
 from exact_values import fraction
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, explicit_trades_query, initial_frame
 
 
 def run_checks(client, query, manifest):
@@ -79,7 +79,7 @@ def run_checks(client, query, manifest):
     rec_blotter = {h['tradeId']: h for h in blotter_all if h['instrumentType'] == 'rec_forward'}
     assert Fraction(rec_blotter[saved['tradeId']]['presentValue']) == -600 and Fraction(rec_blotter[reused['tradeId']]['presentValue']) == -400, rec_blotter
     client.call('profile', {'profile': 'risk'})
-    risk_scope = dict(context=workspace, bookIds=[book['id'], book_b['id']], portfolioIds=[], tradeIds=[saved['tradeId'], reused['tradeId']])
+    risk_scope = dict(context=workspace, query=explicit_trades_query([saved['tradeId'], reused['tradeId']], book_ids=[book['id'], book_b['id']]))
     risk_catalog = client.call('portfolio/risk/catalog', risk_scope, timeout=60)
     assert len(risk_catalog['factors']) >= 1, risk_catalog
     risk_request = dict(**risk_scope, detail='holdings', convention=risk_catalog['convention'],

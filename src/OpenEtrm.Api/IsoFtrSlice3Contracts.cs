@@ -157,9 +157,8 @@ public sealed record SaveIsoAuctionBidPortfolioRequest(
 public sealed record EvaluateIsoFtrCreditRequest(
     [property: JsonRequired] FuturesReadRequest Context,
     [property: JsonRequired] string Methodology,
+    [property: JsonRequired] System.Text.Json.JsonElement Query,
     string? IsoMarketCode = null,
-    ImmutableArray<Guid>? BookIds = null,
-    ImmutableArray<Guid>? PortfolioIds = null,
     Guid? IsoAccountId = null,
     string? ParameterSetVersion = null,
     string? MinimumPerMwhFloor = null,

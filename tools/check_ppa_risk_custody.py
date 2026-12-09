@@ -26,7 +26,8 @@ def run_checks(c, query, manifest, request, ppa_trade):
     claims = [json.loads(worker(f"SELECT risk.claim(60,'{stored['request']['engineVersion']}');")) for _ in range(2)]
     by_id = {claim['jobId']: claim for claim in claims}
     a, b = by_id[first['id']], by_id[submitted['jobId']]
-    metadata = f"security.risk_ppa_trade_heads('{catalog}',ARRAY[{','.join(repr(book)+'::uuid' for book in request['bookIds'])}],ARRAY['{ppa_trade}'::uuid])"
+    book_ids = request['query']['scope']['bookIds']
+    metadata = f"security.risk_ppa_trade_heads('{catalog}',ARRAY[{','.join(repr(book)+'::uuid' for book in book_ids)}],ARRAY['{ppa_trade}'::uuid])"
     def runtime_bind():
         fresh = query("SET SESSION AUTHORIZATION preview_authenticator;SELECT security.issue_context("
             f"'https://preview.invalid','risk','human_interactive','{tenant}','{workspace}',NULL,'preview_runtime',120);")
@@ -34,7 +35,7 @@ def run_checks(c, query, manifest, request, ppa_trade):
                 f"SELECT security.use_market_context('{catalog}','{stored['context_id']}');SELECT security.use_trading_context('{catalog}','{stored['valuation_at']}');")
     worker_bind = f"SET SESSION AUTHORIZATION preview_risk_worker;SELECT risk.bind('{a['jobId']}','{a['leaseToken']}');"
     reference = query(f"SELECT reference_catalog_id FROM trading.ppa_trade_revisions WHERE trade_id='{ppa_trade}' LIMIT 1;")
-    unrelated = query(f"SELECT trade_id FROM trading.trade_revisions WHERE book_id='{request['bookIds'][0]}' LIMIT 1;")
+    unrelated = query(f"SELECT trade_id FROM trading.trade_revisions WHERE book_id='{book_ids[0]}' LIMIT 1;")
     unrelated_metadata = metadata.replace(ppa_trade, unrelated)
     assert query('BEGIN;' + runtime_bind() + f'SELECT count(*) FROM {metadata};ROLLBACK;').splitlines()[-1] == '1'
     revoke = f"DELETE FROM security.reference_catalog_scopes WHERE catalog_id='{reference}' AND tenant_id='{tenant}' AND workspace_id='{workspace}';"

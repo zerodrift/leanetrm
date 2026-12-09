@@ -14477,3 +14477,152 @@ v22.23.5 while `.node-version` pins v24.22.0; the underlying
 recorded above), full `tools/check_all.py`, GitHub Actions CI, and hosted
 deployment. Risk/P&L/Margin cutover (Phase 3) and Settlements/Assistant/shared
 queries (Phase 4) follow on stacked branches or remain planned.
+
+
+### 2026-12-08 — Reusable Server-Side Trade Query Builder Phase 3 (D580, PR branch `feat/trade-query-builder-phase3`)
+
+Environment: Ubuntu 24.04 Linux, .NET 10 SDK (`~/.dotnet/dotnet`), stock
+PostgreSQL 19 (`/usr/lib/postgresql/19/bin`), Node.js v22.23.5, Chromium
+(`/usr/bin/google-chrome`), FFmpeg/ffprobe (`/usr/bin/ffmpeg`, `/usr/bin/ffprobe`),
+disposable synthetic database clusters only. (Rebased 2026-12-09 onto rebased
+Phase 2 / `origin/master` `39943aa`, renumbered from D573 to D580 and migrations
+`0541`–`0542` to `0544`–`0545`, updated `iso_virtual` Risk requests in
+`tools/check_iso_virtuals.py` and `web/src/risk-workspace.ts`, and re-verified
+on disposable PG19 including populated-DB upgrade `0543` → `0545`.)
+
+Checks performed and verified passing after all adversarial-review and
+integration fixes:
+
+- **Build & managed unit checks:**
+  - `npm --prefix web run build` (`tsc && node build.mjs`): 0 errors.
+  - Sequential `dotnet build` across `OpenEtrm.Api`, `OpenEtrm.Worker`,
+    `OpenEtrm.Automation`, `OpenEtrm.Api.Checks`, and
+    `OpenEtrm.MarketData.Checks`: 0 warnings, 0 errors.
+  - `OpenEtrm.Api.Checks`: all 18 risk/P&L/margin/query suites passed
+    (`--trade-queries`, `--programmatic-api`, `--historical-risk`,
+    `--monte-carlo-risk`, `--margin-proxies`, `--p48ab-api`, `--iso-ftr`,
+    `--risk-report-encoding`, `--economic-risk-contract`, `--pnl-knowledge`,
+    `--pnl-artifacts`, `--pnl-factors`, `--pnl-time`, `--risk-pricing-policy`,
+    `--risk-trade-scope`, `--portfolio-joint-risk`, `--close-risk`,
+    `--position-facts`).
+  - `OpenEtrm.MarketData.Checks`: `--iso-ftr-slice3` and `--margin-adapters`
+    passed.
+- **Web & headless Chrome unit tests:**
+  - `CHROME_BIN=/usr/bin/google-chrome node --test --test-concurrency=1` across
+    all 13 modified pure-Node and headless Chrome Risk/P&L/Margin/Dashboard
+    suites (`trade-query-picker.test.mjs`, `blotter-risk-scope.test.mjs`,
+    `dashboard-positions.test.mjs`, `economic-risk.test.mjs`,
+    `margin-workbench-browser.test.mjs`, `pnl-view-browser.test.mjs`,
+    `risk-results-view-browser.test.mjs`, `risk-pricing-policy-browser.test.mjs`,
+    `risk-calculation-loading-browser.test.mjs`,
+    `risk-submission-edits-browser.test.mjs`,
+    `hedge-risk-settings-browser.test.mjs`,
+    `dashboard-position-controls.test.mjs`,
+    `economic-risk-view-browser.test.mjs`): 154/154 passed (0 failed, 0 skipped).
+- **D541 populated-database upgrade reconciliation (PG19):**
+  - `tools/run_preview.py --no-build --trade-query-upgrade-check`: passed (exit
+    0). Verified `0544` and `0545` predecessor-hash/owner/ACL/config guards
+    refuse drift atomically; pre-cutover `risk.jobs` keep `NULL` query columns
+    and zero `risk.job_trades` rows; `risk.run_definition_versions.query_json`
+    backfills deterministically with zero added revision; SQL guards on
+    `risk.submit_portfolio_query` reject 2D `trade_ids` arrays and mismatched
+    `resolved_set_sha256`; pre-cutover completed job replays read-only over HTTP
+    with `queryCoverage: null` and unchanged valuations/cash; backfilled saved
+    risk definition lists canonical `trade_query_v1` and executes via
+    `RiskWorker`; pre-cutover queued job executes via `RiskWorker` with
+    `queryCoverage: null` reconciling positions, cash, and valuations against
+    independent sync calculation.
+- **Disposable PostgreSQL 19 HTTP, worker, and storage integration checks:**
+  - `tools/run_preview.py --no-build --check` (solo PG19): all 49
+    `check_trade_queries.py` Phase 1–3 checks passed (including D541 cutover
+    refusals on Risk/Margin, filtered catalog/sync Risk/Margin coverage and
+    zero-widening, `GasOwned` `422 gas_owned_scope`, Decision #3 P&L
+    `endpointQueryPolicy` refusals and within-book counterparty
+    reclassification under `union_with_reclassified` / `closing_membership` /
+    `explicit_trades`, `RiskWorker` exact sync parity, filtered and
+    portfolio-scoped Risk Run Definition FK + execution, mid-run amendment
+    snapshot immunity, and tampered `risk.job_trades` `risk_trade_scope`
+    refusal) along with preview, futures storage, 33 amendment checks, swap
+    HTTP/storage checks through `41 swap storage checks passed.` (Note: the
+    outer shell command hit its 600 s wall-clock limit during the final seeded
+    swap tail right after `41 swap storage checks passed.`).
+  - `tools/run_preview.py --no-build --iso-virtuals-check`: passed (exit 0),
+    confirming `iso_virtual` Risk catalog, sync valuation, and worker parity
+    under `trade_query_v1`.
+  - `tools/check_programmatic_api.py --no-build`: all Programmatic API v1
+    qualification checks passed (exit 0).
+  - `tools/run_preview.py --no-build --cash-pnl-check`: passed (exit 0).
+  - `tools/run_preview.py --no-build --exchange-intake-check`: passed (exit 0,
+    including D532 Margin analytics and live InternalBooks reconciliation).
+  - `tools/run_preview.py --no-build --risk-jobs-check`: passed connected curve
+    scenarios, `check_portfolio_risk_authority.py` (`ReadMarketData` and
+    `RunScenario` expiry), `check_portfolio_risk.py` (mixed, joint, trade
+    selection, invoker `trading.trade_references` RLS, nested stresses, queued
+    worker parity), risk job concurrency/cancellation/recovery/bounds/authority,
+    supplemental-only worker parity, 8 run-now checks, and 11 latest-run checks
+    (the outer shell hit its 600 s wall-clock limit during the trailing
+    `check_curve_shock_defaults` section).
+  - `tools/run_preview.py --no-build --factor-history-check --browser-check --browser /usr/bin/google-chrome`:
+    passed all HTTP checks and 9/9 live Chrome aligned factor history browser
+    checks (exit 0).
+  - `tools/run_preview.py --no-build --parametric-risk-check`: passed (exit 0).
+  - `tools/run_preview.py --no-build --historical-risk-check`: passed (exit 0).
+  - `tools/run_preview.py --no-build --monte-carlo-risk-check`: passed (exit 0).
+  - `tools/run_preview.py --no-build --async-workbench-check --browser-check --browser /usr/bin/google-chrome`:
+    52/52 HTTP checks and 16/16 live Chrome browser checks passed (exit 0).
+  - `tools/check_iso_ftr_slice3.py --pg-bin /usr/lib/postgresql/19/bin`: passed
+    (exit 0).
+- **Live Chrome D558 feature-evidence flows & FFmpeg verification:**
+  - `tests/browser/record-trade-query-risk.mjs` + `record_feature_video.encode`
+    against disposable PG19 + owned API: 9/9 assertions passed, encoded 51.30 s
+    `1440×1000` H.264/VTT video (`192` frames, `8` captions; `ffprobe`-verified
+    `h264` + `mov_text`; temporary output removed).
+  - `tests/browser/record-trade-query-blotter.mjs` + `record_feature_video.encode`
+    regression check: 9/9 assertions passed, encoded 54.63 s `1440×1000`
+    H.264/VTT video (`179` frames, `8` captions; `ffprobe`-verified; temporary
+    output removed).
+- **Repository boundary, Python unit, lint, and type checks:**
+  - `python3 tools/check_module_boundaries.py`: 0 violations (covering `0544`
+    core and `0545` gas migrations).
+  - `python3 tools/check_standalone.py`: passed.
+  - `python3 tools/render_roadmap.py --check`: passed.
+  - `python3 tools/check_frozen_migrations.py --worktree --allow-shallow`: 545
+    contiguous migrations verified.
+  - `uv run --locked ruff check` and `ty check --output-format concise` on all
+    created/edited Python definitions and blocks: 0 diagnostics.
+
+Independent adversarial review identified 14 findings (1 Critical, 4 High, 6
+Medium, 3 Low) covering `risk.run_definition_portfolios` exact FK + RLS +
+immutability for portfolio-scoped Risk Run Definitions (C1), canonical `0544`
+transaction fence / predecessor guards / `risk.guard_inputs()` / strict integer
+`query_json->'version'` / 1D distinct-UUID and SQL `resolved_set_sha256`
+verification / replay conflict guard / aliased `UPDATE` (H1), deriving P&L
+`reclassifiedInCount` / `reclassifiedOutCount` / `evaluatedTradeCount` from
+valued holdings (H2), emitting `queryCoverage: null` on pre-cutover replays at
+all 4 report sites (H3), handling `operating_right` `42501` in
+`RiskTradeScope.Directory` without widening `ResolveQuery` (H4), D541 >128-book
+and >24,000-byte migration guards (M1), `ReadTradeParties` and product-access
+enforcement on `RiskRunDefinitions` (M2), gas-module `0545` 100,000-trade
+ceiling lift across 6 gas helpers (M3), explicit 21-product domain labels (M4),
+independent P&L scope validation and immediate `scopeMode` sync (M5), Margin
+picker selector fix (M6), `heat_rate` classification in `RiskTradeScope.Read`
+(L1), and `friendly()` commodity/policy fallbacks (L2–L3). Live PG19/Chrome
+integration runs surfaced 6 additional defects that were fixed and re-verified:
+scoping `TradeQueryStore.ReadPermissions` to trade-query permissions instead of
+`security.current_permissions()` (avoiding premature `RunDealRisk` probe
+triggers), propagating admitted `omittedProducts` through `RiskJobs.ScopeFrame`
+into `RiskWorker` for exact sync parity, verifying `trading.trade_references`
+visibility as invoker (`openetrm_runtime`) in `RiskTradeScope.ResolveQuery`
+and `Directory`, keeping `[JsonRequired]` off `Context`/`Bumps`/`PricingPolicy`
+on `PortfolioRiskRequest` to preserve existing `422` refusals, retaining the
+`Name the trades` wording on `gas_owned_policy_required` P&L refusals, and
+using plain `selected trade(s)` wording on `explicit_trades` query chips.
+
+Not run: `tools/record_feature_video.py` CLI wrapper directly (VM Node is
+v22.23.5 while `.node-version` pins v24.22.0; both `record-trade-query-risk.mjs`
+and `record-trade-query-blotter.mjs` + `encode()` were verified live as
+recorded above), full `tools/check_all.py`, full standard `run.mjs` 25-minute
+suite, GitHub Actions CI, and hosted deployment. Phase 4 (Settlements
+agreement-safe facets, `/api/v1/*` P&L and saved-query OpenAPI parity,
+Assistant query operations, Perspectives `defaultFilters`, and workspace-shared
+saved queries) remains planned.

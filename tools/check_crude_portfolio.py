@@ -2,7 +2,7 @@
 from fractions import Fraction
 from uuid import uuid4
 from synthetic_side_calendars import side_calendar_policy
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, initial_frame, whole_scope_query
 from preview_fixture import trade_booking, futures_brokers
 
 
@@ -47,7 +47,7 @@ def run_checks(url, receipt, *, run_worker):
 
     c.call('profile', {'profile': 'risk'})
     c.select_inputs(blotter['context'])
-    catalog = c.call('portfolio/risk/catalog', dict(context=retained, bookIds=[book], portfolioIds=[]))
+    catalog = c.call('portfolio/risk/catalog', dict(context=retained, query=whole_scope_query(book_ids=[book])))
     assert not any(x['tradeId'] == gas['tradeId'] for x in catalog['excludedPositions']), 'PV-capable gas must enter the common risk portfolio'
     assert not any(x['tradeId'] == receipt['tradeId'] for x in catalog['excludedPositions'])
     crude_factor = next(f for f in catalog['factors'] if 'synthetic_crude_forward' in f['curves'])
@@ -56,11 +56,10 @@ def run_checks(url, receipt, *, run_worker):
     assert len({f['id'] for f in catalog['factors']}) == len(catalog['factors']), 'Shared market factors must appear once'
     assert any(t['id'] in catalog['heldCurveTargets'] and t['factor']['target']['curve']['code'] == gas_curve for t in catalog['scenarioTargets'])
     gas_factor = next(f for f in catalog['factors'] if 'gas_basis' in f['curves'])
-    request = dict(context=retained, bookIds=[book], portfolioIds=[], bumps=[
+    request = dict(context=retained, query=whole_scope_query(book_ids=[book]), bumps=[
         dict(factor=crude_factor['factor'], size='1', convention=catalog['bumpConvention']),
         dict(factor=future_factor['factor'], size='1', convention=catalog['bumpConvention']),
-        dict(factor=gas_factor['factor'], size='0.1', convention=catalog['bumpConvention'])],
-        convention=catalog['convention'], numericalPolicy=catalog['numericalPolicy'], pricingPolicy=catalog['pricingPolicy'], stress=[])
+        dict(factor=gas_factor['factor'], size='0.1', convention=catalog['bumpConvention'])], convention=catalog['convention'], numericalPolicy=catalog['numericalPolicy'], pricingPolicy=catalog['pricingPolicy'], stress=[])
     report = c.call('portfolio/risk', request)
     from check_trade_risk import selected_scope
     selected_scope(c, request, receipt['tradeId'], report, run_worker=run_worker)

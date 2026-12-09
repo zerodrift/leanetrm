@@ -2,7 +2,7 @@
 import json
 from datetime import datetime
 from uuid import uuid4
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, initial_frame, whole_scope_query
 
 
 def client(url, profile):
@@ -45,7 +45,7 @@ def run_checks(url, query, browsers):
             "definitionId": None,
             "expectedVersion": None,
             "name": "Gas desk shift",
-            "bookIds": books,
+            "query": whole_scope_query(book_ids=books),
             "preset": "held_curves",
             "sizes": [size(unit, "0.01")],
             "volatilityDynamics": "sticky_strike_v1",
@@ -58,10 +58,10 @@ def run_checks(url, query, browsers):
     check('an account starts without definitions', risk.call('risk/definitions') == [])
     saved = save(risk)
     check(
-        "a definition is saved with exact books, preset, sizes and option volatility dynamics",
+        "a definition is saved with exact trade query, preset, sizes and option volatility dynamics",
         saved["version"] == 1
         and saved["name"] == "Gas desk shift"
-        and saved["bookIds"] == books
+        and saved["query"] == whole_scope_query(book_ids=books)
         and saved["preset"] == "held_curves"
         and saved["sizes"] == [{"unit": unit, "size": "0.01"}]
         and saved["volatilityDynamics"] == "sticky_strike_v1"
@@ -75,7 +75,7 @@ def run_checks(url, query, browsers):
         expectedVersion=1,
         name="Gas desk shift, wider",
         preset="held_contracts",
-        bookIds=books[:1],
+        query=whole_scope_query(book_ids=books[:1]),
         sizes=[size(unit, "0.02"), size(other_unit, "1.5")],
         volatilityDynamics="sticky_moneyness_model_v1",
     )
@@ -85,7 +85,7 @@ def run_checks(url, query, browsers):
         revised["definitionId"] == saved["definitionId"]
         and revised["version"] == 2
         and revised["preset"] == "held_contracts"
-        and revised["bookIds"] == books[:1]
+        and revised["query"] == whole_scope_query(book_ids=books[:1])
         and len(revised["sizes"]) == 2
         and listed == [revised]
         and revised["volatilityDynamics"] == "sticky_moneyness_model_v1"
@@ -119,8 +119,11 @@ def run_checks(url, query, browsers):
     check('a stale expected version is refused', stale['code'] == unexpected['code'] == 'risk_definition_conflict'
           and sorted(d['version'] for d in other_browser.call('risk/definitions')) == [1, 2])
 
-    check('an unknown preset, empty books, duplicate unit or non-positive size is refused',
-          all([refused(preset='all_curves'), refused(bookIds=[]), refused(bookIds=[books[0], books[0]]), refused(sizes=[]),
+    check('an unknown preset, invalid trade query, duplicate unit or non-positive size is refused',
+          all([refused(preset='all_curves'),
+               refused("trade_query_invalid", query=whole_scope_query(book_ids=[books[0], books[0]])),
+               refused("trade_query_invalid", query={"version": 1, "mode": "explicit_trades", "scope": {"portfolioIds": [], "bookIds": []}, "tradeIds": []}),
+               refused(sizes=[]),
                refused(sizes=[size(unit, '0.01'), size(unit, '0.02')]), refused(sizes=[size(unit, '0')]), refused(sizes=[size(unit, '-1')]),
                refused(sizes=[size(unit, '1e3')]), refused(name=' '), refused(definitionId=saved['definitionId']),
                refused(expectedVersion=1), refused(sizes=[size({**unit, 'multiplier': '0'}, '1')]),
@@ -131,7 +134,7 @@ def run_checks(url, query, browsers):
         "definitionId": None,
         "expectedVersion": None,
         "name": "Gas desk shift",
-        "bookIds": books,
+        "query": whole_scope_query(book_ids=books),
         "preset": "held_curves",
         "sizes": [size(unit, "0.01")],
     }
@@ -153,7 +156,7 @@ def run_checks(url, query, browsers):
 
     trader = other_account
     trader.call('profile', {'profile': 'trader'})
-    save(risk, 403, bookIds=[str(uuid4())])
+    save(risk, 403, query=whole_scope_query(book_ids=[str(uuid4())]))
     save(trader, 403)
     trader.call('risk/definitions', expected=403)
     check('a book the account cannot trade-read, or an account without RunScenario, is refused')
@@ -186,11 +189,11 @@ def run_now_checks(url, query, run_worker):
     def contexts(session):
         """A session's current context of the fixture's 2020-12-18 snapshot, the context it retains and the books holding positions."""
         blotter = {'snapshotId': initial_frame(session.call('workspace'), '2020-12-18')['id'], 'convention': 'trading_workspace_v1', 'knowledgeMode': 'current'}
-        current = session.call('portfolio/risk/catalog', {'context': blotter, 'bookIds': [], 'portfolioIds': []})
+        current = session.call('portfolio/risk/catalog', {'context': blotter, 'query': whole_scope_query()})
         return blotter, {**blotter, 'knowledgeMode': 'retained', 'contextId': current['context']['contextId']}, sorted(b['bookId'] for b in current['books'])
     risk = client(url, 'risk')
     blotter, retained, books = contexts(risk)
-    held = risk.call('portfolio/risk/catalog', {'context': retained, 'bookIds': books, 'portfolioIds': []})
+    held = risk.call('portfolio/risk/catalog', {'context': retained, 'query': whole_scope_query(book_ids=books)})
     targets = {t['id']: t for t in held['scenarioTargets']}
     units = {f['unit']: f['priceUnit'] for f in held['factors'] + held['availableFactors']}
     labels = sorted({targets[t]['unit'] for t in held['heldContractTargets']})
@@ -204,7 +207,7 @@ def run_now_checks(url, query, run_worker):
                 "definitionId": None,
                 "expectedVersion": None,
                 "name": "Held shift",
-                "bookIds": books,
+                "query": whole_scope_query(book_ids=books),
                 "preset": preset,
                 "sizes": sizes,
                 "volatilityDynamics": "sticky_strike_v1",
@@ -286,7 +289,7 @@ def run_now_checks(url, query, run_worker):
     def at(session, day):
         """A session's current context of the fixture's snapshot of one day, and the context that read retains."""
         current = {'snapshotId': initial_frame(session.call('workspace'), day)['id'], 'convention': 'trading_workspace_v1', 'knowledgeMode': 'current'}
-        read = session.call('portfolio/risk/catalog', {'context': current, 'bookIds': [], 'portfolioIds': []})
+        read = session.call('portfolio/risk/catalog', {'context': current, 'query': whole_scope_query()})
         return current, {**current, 'knowledgeMode': 'retained', 'contextId': read['context']['contextId']}
     def latest(session, definition, context, status=200, **choice):
         return session.call(f"risk/definitions/{definition['definitionId']}/latest", {'context': context, **choice}, expected=status)

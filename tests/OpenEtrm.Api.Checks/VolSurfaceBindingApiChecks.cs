@@ -61,8 +61,8 @@ internal static class VolSurfaceBindingApiChecks
             allChoices.Count(c => c.WholeBooksOnly) != 2 ||
             !RiskPricingPolicies.Choices(false, false).Select(c => c.Id).SequenceEqual(["base", "surface-bound-v1", "curve-heat-rate-v1", "surface-curve-heat-rate-v1"]))
             throw new Exception($"Unexpected RiskPricingPolicies choices: {string.Join(',', allChoices.Select(c => c.Id))}");
-        if (!RiskPricingPolicies.Same(RiskPricingPolicies.Resolve(null, false, null), basePolicy) ||
-            !RiskPricingPolicies.Same(RiskPricingPolicies.Resolve(surfacePricing, false, [Guid.NewGuid()]), surfacePricing))
+        if (!RiskPricingPolicies.Same(RiskPricingPolicies.Resolve(null, false, isWholeBookScope: true), basePolicy) ||
+            !RiskPricingPolicies.Same(RiskPricingPolicies.Resolve(surfacePricing, false, isWholeBookScope: false), surfacePricing))
             throw new Exception("RiskPricingPolicies.Resolve must default to Base and accept explicit SurfaceBound for books or trades.");
         JsonObject Report(PortfolioValuationPolicy p) => new() { ["inputs"] = new JsonObject { ["pricingPolicy"] = JsonSerializer.SerializeToNode(p, RiskJobs.Json) } };
         if (RiskPricingPolicies.StatedId(Report(surfacePricing)) != "surface-bound-v1")

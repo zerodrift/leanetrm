@@ -2,7 +2,7 @@
 from decimal import Decimal
 from fractions import Fraction
 from uuid import uuid4
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, initial_frame, scope_query
 from seed_gas_basis_demo import seed
 
 
@@ -139,7 +139,7 @@ def run_checks(url, run_id, root, query, manifest):
     # Independent risk-history reader sees the complete joint dated benchmark/basis inputs.
     risk=PreviewClient(url);risk.bootstrap();risk.call('profile',{'profile':'risk'})
     risk_frame=initial_frame(risk.call('workspace'),'2020-12-18')['id']
-    scope=dict(context=dict(snapshotId=risk_frame,convention='trading_workspace_v1',knowledgeMode='current'),bookIds=[],portfolioIds=[],tradeIds=demo['trades'])
+    scope=dict(context=dict(snapshotId=risk_frame,convention='trading_workspace_v1',knowledgeMode='current'), query=scope_query(trade_ids=demo['trades']))
     catalog=risk.call('portfolio/risk/catalog',scope)
     scope['context'].update(knowledgeMode='retained',contextId=catalog['context']['contextId'])
     policy=dict(convention='dated_factor_common_session_changes_v1',numericalPolicy='exact_18_fractional_abs_lt_1e24_v1',basis='fixed_current_dated_input_mapping_v1',revisions='unique_visible_correction_head_v1',alignment='exact_session_close_v1',transform='native_absolute_change_v1',missing='common_complete_adjacent_sessions_v1',regimes='exact_source_role_state_unit_contract_v1',minimumSamples=200)

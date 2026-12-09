@@ -4,7 +4,7 @@ from copy import deepcopy
 from fractions import Fraction
 from uuid import uuid4
 
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, initial_frame, whole_scope_query
 
 
 def run_checks(url: str, run_worker: Callable[[], object] | None = None) -> None:
@@ -28,7 +28,7 @@ def run_checks(url: str, run_worker: Callable[[], object] | None = None) -> None
         "knowledgeMode": "retained",
         "contextId": report["blotter"]["context"]["contextId"],
     }
-    scope = {"context": context, "bookIds": [], "portfolioIds": []}
+    scope = {"context": context, "query": whole_scope_query()}
     catalog = client.call("portfolio/risk/catalog", scope)
     assert catalog.get("scenarioTargets"), (
         "Risk must expose exact connected curve scenario targets"

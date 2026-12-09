@@ -61,15 +61,17 @@ public sealed partial class PortfolioRiskPreview
         var from=DateWorkspace.Date(body.From);var to=DateWorkspace.Date(body.To);
         if(from>=to||to.DayNumber-from.DayNumber>FactorHistory.MaximumCalendarDays)
             throw new MarketDataException("risk_history_calendar","Choose a nonempty history window of at most 3660 calendar days.");
-        var (portfolio,bookIds,_)=await PreparePortfolio(connection,data,frame,body.Scope.BookIds,body.Scope.PortfolioIds,body.PricingPolicy,ct,tradeIds:body.Scope.TradeIds);
+        var (portfolio,bookIds,_,resolution)=await PreparePortfolio(connection,data,frame,body.Scope.Query,body.PricingPolicy,ct);
         var manifest=await BuildHistory(connection,portfolio,frame,body,ct);
         var context=portfolio.Context;var contextId=context.ContextId!.Value;var markets=portfolio.Markets;
-        var scope=body.Scope with{Context=new(body.Scope.Context.SnapshotId,TradingBlotter.Convention,"retained",contextId),BookIds=bookIds,PortfolioIds=[],
-            TradeIds=body.Scope.TradeIds is {} ids?ids.Order().ToImmutableArray():null};
+        var canonicalQuery=TradeQuery.FromCanonicalJson(resolution.Query.CanonicalJson);
+        var scope=body.Scope with{Context=new(body.Scope.Context.SnapshotId,TradingBlotter.Convention,"retained",contextId),Query=canonicalQuery};
         var captured=body with{Scope=scope,ExpectedManifestId=manifest.Id};
         var sources=markets.Select(m=>m.Data).ToImmutableArray();
         var result=new{manifest,request=captured,context,asOf=frame.At,snapshotId=portfolio.SnapshotId,engineVersion=RiskJobs.EngineVersion,
-            pricingPolicy=body.PricingPolicy,selection=body.Scope with{Context=scope.Context,TradeIds=scope.TradeIds},scope=new{bookIds,portfolioIds=ImmutableArray<Guid>.Empty,scope.TradeIds},excludedPositions=portfolio.Excluded,
+            pricingPolicy=body.PricingPolicy,selection=body.Scope with{Context=scope.Context,Query=canonicalQuery},
+            scope=new{query=canonicalQuery,bookIds,portfolioIds=ImmutableArray<Guid>.Empty,tradeIds=ResolvedTradeIds(resolution)},
+            queryCoverage=resolution.ToCoverage(),excludedPositions=portfolio.Excluded,
             columns=manifest.Columns.Select(c=>new{c.Id,factor=Factor(sources,CurveRiskAxes.Quote(portfolio,c.Mapping.Factor,ct)),state=c.Mapping.State.ToString()}),
             coverage=new{available=manifest.Available&&portfolio.Excluded.IsEmpty,historyAvailable=manifest.Available,
                 portfolioComplete=portfolio.Excluded.IsEmpty,factors=manifest.Columns.Length,sessions=manifest.Sessions.Length,samples=manifest.Samples.Length,
@@ -192,8 +194,8 @@ public sealed partial class PortfolioRiskPreview
     public async Task<object> StatisticalSetup(NpgsqlConnection connection,PreviewData data,InputFrame frame,PortfolioRiskCatalogRequest body,CancellationToken ct)
     {
         var pricing=await SelectedPricingPolicy(connection,body,ct);
-        var (portfolio,bookIds,books)=await PreparePortfolio(connection,data,frame,body.BookIds,body.PortfolioIds,pricing,ct,tradeIds:body.TradeIds);
-        return new{pricingPolicy=pricing,history=HistoryCapabilities(portfolio),parametric=ParametricCapabilities(),historical=HistoricalCapabilities(),
+        var (portfolio,bookIds,books,resolution)=await PreparePortfolio(connection,data,frame,body.Query,pricing,ct);
+        return new{pricingPolicy=pricing,queryCoverage=resolution.ToCoverage(),history=HistoryCapabilities(portfolio),parametric=ParametricCapabilities(),historical=HistoricalCapabilities(),
             books=books.Where(b=>bookIds.Contains(b.Id("id"))).Select(b=>new{id=b.Id("id"),name=b.Text("name"),
                 valuedTrades=portfolio.Positions.Where(p=>p.BookId==b.Id("id")).Select(p=>p.TradeId).Distinct().Count(),
                 excludedTrades=portfolio.Excluded.Where(p=>p.BookId==b.Id("id")).Select(p=>p.TradeId).Distinct().Count()}),

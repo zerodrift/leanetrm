@@ -69,7 +69,7 @@ internal static class EconomicFutureWorkerChecks
                     throw new Exception("Rate-only funding created a price portfolio/graph or omitted its native input proof.");
                 Console.WriteLine("PASS native explicit funding: independent signed rational cash oracle and rate-only source custody without another holding or price factor");
                 var choices=JsonSerializer.SerializeToElement(await new PortfolioRiskPreview(database).EconomicCashFunding(connection,data,frame,
-                    new(new(new(frame.Id,TradingBlotter.Convention,"retained",context.ContextId),books,[],trades),fullPricing,
+                    new(new(new(frame.Id,TradingBlotter.Convention,"retained",context.ContextId),TradeQuery.FromPreCutoverScope(books,[],trades)),fullPricing,
                         projection with{CashAccumulationSelections=null}),ct),RiskJobs.Json);
                 if(choices.GetProperty("snapshotId").GetGuid()!=frame.Id||choices.GetProperty("currencies").GetArrayLength()!=1||
                     choices.GetProperty("currencies")[0].Deserialize<ReferenceKey>(RiskJobs.Json)!=projection.CashAccumulationSelections!.Value[0].Currency||
@@ -89,7 +89,7 @@ internal static class EconomicFutureWorkerChecks
                 var empty=await LifecycleCashAccumulationInputs.Choices(connection,database,sourceOnly,projection with{CashAccumulationSelections=null},
                     [projection.CashAccumulationSelections!.Value[0].Currency],ct);
                 if(empty.GetProperty("choices").GetArrayLength()!=0)throw new Exception("Missing rate observations produced a funding choice.");
-                var metadataRequest=new PortfolioEconomicCashFundingRequest(new(new(frame.Id,TradingBlotter.Convention,"retained",context.ContextId),books,[],trades),
+                var metadataRequest=new PortfolioEconomicCashFundingRequest(new(new(frame.Id,TradingBlotter.Convention,"retained",context.ContextId),TradeQuery.FromPreCutoverScope(books,[],trades)),
                     fullPricing,projection with{CashAccumulationSelections=null});
                 var currencySource=projection.CashAccumulationSelections!.Value[0].Curve.Revision.RevisionId;
                 var omitted=frame with{SourceInputs=frame.SourceInputs!.Remove(currencySource)};
@@ -105,7 +105,7 @@ internal static class EconomicFutureWorkerChecks
                 catch(MarketDataException error)when(error.Code=="projection_cash_choices"){}
                 Console.WriteLine("PASS native explicit funding choices: exact component currencies and original independent source, omitted-source exclusion and no financial defaults");
             }
-            await EconomicWorkerChecks.Submit(database,connection,data,frame,new(new(frame.Id,TradingBlotter.Convention,"retained",context.ContextId),books,[],trades),
+            await EconomicWorkerChecks.Submit(database,connection,data,frame,new(new(frame.Id,TradingBlotter.Convention,"retained",context.ContextId),TradeQuery.FromPreCutoverScope(books,[],trades)),
                 fullPricing,projection,prepared,path,ct);
             return true;
         },default);

@@ -27,8 +27,8 @@ internal static class EconomicWorkerChecks
         }
         var risk=new LifecycleEconomicRiskPolicy(history is null?LifecycleEconomicRiskPolicy.Deterministic:LifecycleEconomicRiskPolicy.Historical,
             "0.99",HistoricalRiskPolicy.Quantile,HistoricalRiskPolicy.Tail);
-        var first=new PortfolioRiskRequest(scope.Context,scope.BookIds,scope.PortfolioIds,[],PortfolioRiskPreview.Convention,RiskEngine.ExactNumericalPolicy,
-            pricing,"holdings",[],scope.TradeIds,Economic:new(projection,risk,history,null,factors));
+        var first=new PortfolioRiskRequest(scope.Context,scope.Query,[],PortfolioRiskPreview.Convention,RiskEngine.ExactNumericalPolicy,
+            pricing,"holdings",[],Economic:new(projection,risk,history,null,factors));
         var requests=new List<PortfolioRiskRequest>{first};
         if(history is not null)
         {
@@ -90,7 +90,7 @@ internal static class EconomicWorkerChecks
                 [fixture.Id("markId"),..fixture.GetProperty("rateIds").EnumerateArray().Select(p=>p.GetGuid())],
                 ImmutableDictionary<string,ImmutableArray<Guid>>.Empty.Add("future",[fixture.Id("contractId")]),context);
             var data=await MarketInputSelection.Root(database,connection,frame,ct);var books=ImmutableArray.Create(fixture.Id("bookId"));
-            var scope=new PortfolioRiskCatalogRequest(new(frame.Id,TradingBlotter.Convention,"retained",context),books,[],null);
+            var scope=new PortfolioRiskCatalogRequest(new(frame.Id,TradingBlotter.Convention,"retained",context),TradeQuery.WholeScope(books,[]));
             var pricing=new PortfolioValuationPolicy(CurveModel.NumericalPolicy,RiskEngine.ExactNumericalPolicy,FuturesMarginValuationPolicy.Convention,
                 SwapStore.Convention,RateCurveMath.Policy,DiscountInterpolation.Policy,QuoteBump.Convention,"trading_tick",1,
                 NativeFutures:new(FuturesMarginValuationPolicy.CurrencyDefault,RateDiscountTiming.Version),
@@ -108,7 +108,7 @@ internal static class EconomicWorkerChecks
             var retained=capture.GetProperty("request").Deserialize<PortfolioHistoryRequest>(RiskJobs.Json)!;
             var factors=capture.GetProperty("factors").Deserialize<ImmutableArray<CurveRiskAxisRequest>>(RiskJobs.Json);
             var policy=new LifecycleEconomicRiskPolicy(LifecycleEconomicRiskPolicy.Historical,"0.99",HistoricalRiskPolicy.Quantile,HistoricalRiskPolicy.Tail);
-            var historical=new PortfolioRiskRequest(scope.Context,books,[],[],PortfolioRiskPreview.Convention,RiskEngine.ExactNumericalPolicy,pricing,"holdings",[],
+            var historical=new PortfolioRiskRequest(scope.Context,scope.Query,[],PortfolioRiskPreview.Convention,RiskEngine.ExactNumericalPolicy,pricing,"holdings",[],
                 Economic:new(projection,policy,retained,null,factors));
             var simulation=new MonteCarloRiskPolicy(MonteCarloRiskPolicy.Economic,MonteCarloRiskPolicy.Numerics,ParametricRiskPolicy.Sample,ParametricRiskPolicy.Centered,
                 ParametricRiskPolicy.Zero,ParametricRiskPolicy.Session,HistoricalRiskPolicy.Quantile,HistoricalRiskPolicy.Tail,MonteCarloRiskPolicy.EconomicValuation,

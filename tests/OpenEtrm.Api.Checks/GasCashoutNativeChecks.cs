@@ -45,7 +45,7 @@ internal static class GasCashoutNativeChecks
                 if(prepared.ProductEvidence.Any(p=>p.GetRawText().Contains("authorityUntil",StringComparison.Ordinal)))throw new Exception("A retained gas projection included ephemeral authorization.");
                 if(disposition==LifecycleProjectionPolicy.Outstanding)
                     await EconomicWorkerChecks.Submit(database,connection,data,frame,
-                        new(new(frame.Id,TradingBlotter.Convention,"retained",context),[f.Id("bookId")],[],null),pricing,request,prepared,path,ct);
+                        new(new(frame.Id,TradingBlotter.Convention,"retained",context),TradeQuery.WholeScope([f.Id("bookId")],[])),pricing,request,prepared,path,ct);
             }
             return true;
         },default);

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {browserAvailable,browserTestTimeout,withBrowserPage} from './browser-page.mjs';
 import {economicReport} from './economic-report-fixture.mjs';
 
-const scope={context:{snapshotId:'source-snapshot',contextId:'source-context',convention:'trading_workspace_v1',knowledgeMode:'retained'},bookIds:['book'],portfolioIds:[],tradeIds:null};
+const bookId='11111111-1111-4111-8111-111111111111';
+const scope={context:{snapshotId:'source-snapshot',contextId:'source-context',convention:'trading_workspace_v1',knowledgeMode:'retained'},query:{version:1,mode:'query',scope:{portfolioIds:[],bookIds:[bookId]}}};
 const choice=(value,label=value)=>({value,label});
 const setup={scope,context:{contextId:'source-context',knownAt:'2026-11-02T16:00:00Z',effectiveOn:'2026-11-02'},asOf:'2026-11-02T15:00:00Z',convention:'portfolio_instrument_repricing_v1',numericalPolicy:'exact_rational_portfolio_repricing_v1',engineVersion:'synthetic-engine',
  sessions:[{code:'close',version:2,name:'Synthetic close'}],pricing:[{value:'native',label:'Native holdings',policy:{futuresConvention:'native_margin_remaining_value_v1'}}],gasAccounts:[],
@@ -12,7 +13,7 @@ const setup={scope,context:{contextId:'source-context',knownAt:'2026-11-02T16:00
   pricePaths:[choice('shock_then_hold_native_quotes_v1','Apply each move, then hold')],cashDisposition:[choice('retain_scheduled_cash_outstanding_v1','Keep cash outstanding')],cashAccumulation:[choice('nominal_currency_cash_v1','Nominal cash')],inputExpiry:[choice('declared_curve_expiry_policy_v1','Saved curve expiry treatment')],physicalDelivery:[choice('retain_generated_delivery_until_observed_performance_v1','Keep new delivery obligations')]},
  risk:{quantilePolicy:'empirical_inverse_cdf_v1',tailPolicy:'signed_upper_loss_fractional_mass_uniform_ties_v1',methods:[{value:'economic_lifecycle_no_variable_factors_v1',label:'No variable factors · exact time carry',history:false,simulation:false}],simulation:{},drifts:[],limits:{maxPaths:16384,maxFactors:128,maxShockValues:2000000}}};
 const horizon={openingAt:setup.asOf,contextId:'source-context',knownAt:setup.context.knownAt,closes:[{date:'2026-11-03',instant:'2026-11-03T15:00:00Z',offsetSeconds:0}],session:{code:'close',version:2}};
-const prepared={engineVersion:setup.engineVersion,source:{scope,pricingPolicy:setup.pricing[0].policy,projection:{}},horizon,products:[],books:[{id:'book',name:'Synthetic book'}],factors:[],history:{},methods:setup.risk.methods.map(m=>m.value),parametricAvailable:false};
+const prepared={engineVersion:setup.engineVersion,source:{scope,pricingPolicy:setup.pricing[0].policy,projection:{}},horizon,products:[],books:[{id:bookId,name:'Synthetic book'}],factors:[],history:{},methods:setup.risk.methods.map(m=>m.value),parametricAvailable:false};
 const selectSource=`for(const key of ['pricing','session','price-path','cash-disposition','cash-accumulation','input-expiry','physical-delivery']){const input=document.querySelector('[data-economic="'+key+'"]');input.selectedIndex=1;input.dispatchEvent(new Event('change',{bubbles:true}));}`;
 const mount=`const {setupEconomicRisk}=await import('/economic-risk-view.js');window.desk=setupEconomicRisk(document.querySelector('#form'),document.querySelector('#result'),{api,act:async f=>{try{await f();}catch(e){errors.push(String(e));}},busy:()=>false,canRun:()=>true,identity:()=>actor,scope:()=>selected,instant:at=>new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',dateStyle:'medium',timeStyle:'short'}).format(new Date(at)),zone:()=> 'America/Chicago',unconfirmed:()=>false,onShow(){},changed(){}});await desk.configure();desk.sync(true);`;
 const settle=()=>new Promise(r=>setTimeout(r,40));

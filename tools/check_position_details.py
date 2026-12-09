@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 from uuid import UUID, uuid4
+from preview_client import whole_scope_query
 
 
 def run_checks(client, context, view, expected, query, earlier, owned_root):
@@ -57,7 +58,7 @@ def run_checks(client, context, view, expected, query, earlier, owned_root):
         client.call('profile', {'profile': 'risk'})
         client.select_inputs(facts['context'])
         try:
-            risk = client.call('portfolio/risk/catalog', dict(context=selected, bookIds=view['query']['scope']['bookIds'], portfolioIds=[]), expected=422)
+            risk = client.call('portfolio/risk/catalog', dict(context=selected, query=whole_scope_query(book_ids=view['query']['scope']['bookIds'])), expected=422)
             assert risk['code'] == 'pilot_close_inputs' and risk['affectedBindings'], risk
             assert {binding['reason'] for binding in risk['affectedBindings']} == {code}, risk
         finally:

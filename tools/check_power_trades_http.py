@@ -7,7 +7,7 @@ from fractions import Fraction
 from uuid import uuid4
 
 from exact_values import fraction
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, explicit_trades_query, initial_frame
 from preview_fixture import futures_brokers, trade_booking
 
 
@@ -175,14 +175,14 @@ def run_checks(client, query, manifest, plan, *, operating_predecessors, other_p
         assert fraction(client.call(route+'valuation',exact)['valuation']['value'])==position['value']
         assert client.call(route+'book',position['request'])==receipt
     print('PASS post-upgrade operating HTTP: original commands reopen, value and replay with current helpers and preserved native programs',flush=True)
-    risk=client.call('portfolio/risk/catalog',dict(context=context,bookIds=[request['bookId']],portfolioIds=[],tradeIds=[saved['tradeId']]))
+    risk=client.call('portfolio/risk/catalog',dict(context=context, query=explicit_trades_query([saved['tradeId']], book_ids=[request['bookId']])))
     assert any(m['measure']=='operating_contractual_present_value' for m in risk['measures'])
     future_context=dict(snapshotId=frame,convention='contract_lot_execution_pnl_v2',knowledgeMode='current')
     future_contract=client.call('futures/catalog',future_context)['contracts'][0]
     hedge=client.call('futures/book',dict(future_context,**trade_booking(),**futures_brokers(trade_booking()),operationId=str(uuid4()),bookId=request['bookId'],
         curve=future_contract['curve'],contractId=future_contract['id'],definitionRevisionId=future_contract['definitionRevisionId'],lots='1',executionPrice='2.9'))
     held_hedge=client.call('trading/position',dict(context=context,tradeId=hedge['tradeId'],bindingId=hedge['bindingId'],revision=1,instrumentType='future'))['holding']
-    hedge_catalog=client.call('portfolio/risk/catalog',dict(context=context,bookIds=[request['bookId']],portfolioIds=[],tradeIds=[saved['tradeId'],hedge['tradeId']]))
+    hedge_catalog=client.call('portfolio/risk/catalog',dict(context=context, query=explicit_trades_query([saved['tradeId'],hedge['tradeId']], book_ids=[request['bookId']])))
     factor=next(t for t in hedge_catalog['scenarioTargets'] if t['kind']!='delivery_bucket' and t['factor']['target']['curve']['code']==future_contract['curve'])
     hedge_context=dict(context,knowledgeMode='retained',contextId=hedge_catalog['context']['contextId'])
     hedge_request=dict(context=hedge_context,bookIds=[request['bookId']],operatingTradeId=saved['tradeId'],hedgeTradeIds=[hedge['tradeId']],

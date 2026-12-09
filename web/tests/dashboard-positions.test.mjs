@@ -115,10 +115,11 @@ test('the same label on two different exact units asks for two sizes',()=>{
   assert.equal(sizeUnits([targets[0],{...targets[2],priceUnit:unit('mmbtu','1000')}]).length,2);
 });
 
-test('a definition is saved with a size for every unit, its volatility dynamics and the exact references; a missing size is refused, never defaulted',()=>{
-  const units=sizeUnits(targets),held={bookIds:['b1'],preset:'held_contracts',volatilityDynamics:'sticky_strike_v1',units};
+test('a definition is saved with a size for every unit, its volatility dynamics and canonical query; a missing size is refused, never defaulted',()=>{
+  const bookId='11111111-1111-1111-1111-111111111111';
+  const units=sizeUnits(targets),held={bookIds:[bookId],preset:'held_contracts',volatilityDynamics:'sticky_strike_v1',units};
   const terms=definitionTerms({...held,name:' Held ',sizes:units.map(()=> ' 0.1 ')});
-  assert.deepEqual(terms,{name:'Held',bookIds:['b1'],preset:'held_contracts',volatilityDynamics:'sticky_strike_v1',sizes:units.map(u=>({unit:u.priceUnit,size:'0.1'}))});
+  assert.deepEqual(terms,{name:'Held',query:{version:1,mode:'query',scope:{portfolioIds:[],bookIds:[bookId]}},preset:'held_contracts',volatilityDynamics:'sticky_strike_v1',sizes:units.map(u=>({unit:u.priceUnit,size:'0.1'}))});
   assert.equal(definitionTerms({...held,name:'Held',volatilityDynamics:'sticky_moneyness_model_v1',sizes:['1','1']}).volatilityDynamics,'sticky_moneyness_model_v1');
   assert.throws(()=>definitionTerms({...held,name:'Held',sizes:['0.1','']}),/USD \/ MWh/);
   assert.throws(()=>definitionTerms({...held,name:'',sizes:['1','1']}),/name/i);

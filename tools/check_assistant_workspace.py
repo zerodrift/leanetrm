@@ -8,7 +8,7 @@ from uuid import uuid4
 from assistant_context import Contexts, holding, waiting
 from assistant_fixture import Fixture
 from fake_model_provider import recording, stream, tool_use
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, initial_frame, whole_scope_query
 from preview_fixture import trade_booking, futures_brokers
 
 
@@ -779,12 +779,9 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
     risk_jobs=[]
     for _ in range(9):
         selector={'snapshotId':frame['id'],'convention':'trading_workspace_v1','knowledgeMode':'current'}
-        risk_catalog=owner.call('portfolio/risk/catalog',{'context':selector,'bookIds':[],'portfolioIds':[]})
+        risk_catalog=owner.call('portfolio/risk/catalog',{'context': selector, 'query': whole_scope_query()})
         factor=risk_catalog['factors'][0]
-        request={'context':{**selector,'knowledgeMode':'retained','contextId':risk_catalog['context']['contextId']},
-            'bookIds':[],'portfolioIds':[],'detail':'books','convention':risk_catalog['convention'],
-            'numericalPolicy':risk_catalog['numericalPolicy'],'pricingPolicy':risk_catalog['pricingPolicy'],
-            'bumps':[{'factor':factor['factor'],'size':'0.1','convention':risk_catalog['bumpConvention']}],'stress':[]}
+        request={'context': {**selector,'knowledgeMode':'retained','contextId':risk_catalog['context']['contextId']}, 'query': whole_scope_query(), 'detail': 'books', 'convention': risk_catalog['convention'], 'numericalPolicy': risk_catalog['numericalPolicy'], 'pricingPolicy': risk_catalog['pricingPolicy'], 'bumps': [{'factor':factor['factor'],'size':'0.1','convention':risk_catalog['bumpConvention']}], 'stress': []}
         job=owner.call('portfolio/risk/jobs',{'requestId':str(uuid4()),'request':request})
         risk_jobs.append(owner.call('portfolio/risk/jobs/'+job['id']+'/cancel',{}))
     assert len({job['context']['contextId'] for job in risk_jobs})==9

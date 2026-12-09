@@ -320,8 +320,7 @@ internal static class P48AbApiChecks
     {
         var req = new PortfolioRiskRequest(
             new FuturesReadRequest(Guid.NewGuid(), TradingBlotter.Convention, "retained", Guid.NewGuid()),
-            [Guid.NewGuid()],
-            [],
+            TradeQuery.WholeScope([Guid.NewGuid()], []),
             [],
             PortfolioRiskPreview.Convention,
             DeterministicBinary64.PolicyId,

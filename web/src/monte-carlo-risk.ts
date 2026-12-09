@@ -5,7 +5,8 @@ import {validateSampleCoverage,type SampleRiskView} from './historical-risk.js';
 import type {ParametricView} from './parametric-risk.js';
 import type {RiskFactor,ExcludedPosition} from './risk-report.js';
 import type {ChartSpec} from './chart-view.js';
-import {sameTradeSelection} from './risk-scope.js';
+import {reportMatchesRiskScope} from './risk-scope.js';
+import type {TradeQueryCoverage} from './trade-query-picker.js';
 import {exactNumber} from './exact-number.js';
 import {amountText} from './amount-display.js';
 
@@ -17,7 +18,7 @@ type Diagnostic={measure:string;currency:unknown;convergence:{paths:number;value
 export type MonteCarloView=Omit<SampleRiskView,'result'>&{request:MonteCarloRequest;history:HistoryManifest;
  generation:{historyId:string;policy:MonteCarloPolicy;calibration:ParametricView['result']['calibration'];lower:string[][];diagonal:string[];samples:Sample[];available:boolean;unavailableReasons:string[]};
  result:SampleRiskView['result']&{policy:MonteCarloPolicy;diagnostics:Diagnostic[]};analysis?:PcaHybridView|null;hybrid?:HybridMonteCarloView|null};
-export type MonteCarloContainer={monteCarlo:MonteCarloView;context:{contextId:string};snapshotId:string;tradeIds?:string[]|null;excludedPositions?:ExcludedPosition[];inputs?:{positions:{bookId:string;tradeId:string;bindingId:string;measure:string}[]};historical?:unknown;parametric?:unknown;joint?:unknown;factors?:unknown};
+export type MonteCarloContainer={monteCarlo:MonteCarloView;context:{contextId:string};snapshotId:string;tradeIds?:string[]|null;queryCoverage?:TradeQueryCoverage|null;excludedPositions?:ExcludedPosition[];inputs?:{positions:{bookId:string;tradeId:string;bindingId:string;measure:string}[]};historical?:unknown;parametric?:unknown;joint?:unknown;factors?:unknown};
 const canonical=(v:unknown)=>JSON.stringify(v,(_k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).sort(([a],[b])=>a.localeCompare(b))):x);
 const numeric=(v:unknown):v is string=>typeof v==='string'&&exactNumber(v)!==null;
 const distinct=(v:unknown[])=>new Set(v).size===v.length;
@@ -28,7 +29,7 @@ export function validateMonteCarlo(report:MonteCarloContainer,expected?:MonteCar
  if(!v||!p||!g||!h||!r||!q||report.historical!==undefined||report.parametric!==undefined||report.joint!==undefined||report.factors!==undefined||
   !/^[a-f0-9]{64}$/.test(v.studyId)||h.id!==q.history?.expectedManifestId||r.historyId!==h.id||g.historyId!==h.id||g.calibration?.historyId!==h.id||
   h.forecast?.contextId!==report.context?.contextId||q.history.scope.context.contextId!==report.context.contextId||q.history.scope.context.snapshotId!==report.snapshotId||
-  !sameTradeSelection(report.tradeIds,q.history.scope.tradeIds)||canonical(p)!==canonical(g.policy)||canonical(p)!==canonical(r.policy)||
+  !reportMatchesRiskScope(report,q.history.scope)||canonical(p)!==canonical(g.policy)||canonical(p)!==canonical(r.policy)||
   expected&&canonical({...q,factors:undefined})!==canonical({...expected,factors:undefined}))throw bad();
  const hybrid=p.convention===hybridMode;
  const profile={convention:'dated_factor_full_pv_monte_carlo_v1',numericalPolicy:'exact_ldl_binary64_polar_v1',estimator:'equal_weight_sample_n_minus_one_v1',centering:'sample_mean_centered_v1',horizon:'frozen_portfolio_one_adjacent_session_v1',quantilePolicy:'empirical_inverse_cdf_v1',tailPolicy:'signed_upper_loss_fractional_mass_uniform_ties_v1',valuationPolicy:'current_instrument_pv_frozen_nonfactor_inputs_v1',distribution:'joint_additive_gaussian_v1',randomGenerator:'sha256_counter_polar_log_series_v1',shockPolicy:'binary64_exact_to_native_18_places_to_even_v1',samplingUncertainty:'binomial_order_statistic_binary64_95_v1'};

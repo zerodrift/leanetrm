@@ -18,7 +18,7 @@ public sealed record DefinitionSize(PriceUnitReference Unit,string Size);
 // A save states the option volatility dynamics its runs use where the choice applies. Left out of the request digest when absent,
 // so a save recorded before definitions stated it is still recognised when retried (D238), and then refused if it is new.
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record SaveRiskRunDefinition(Guid RequestId,Guid? DefinitionId,int? ExpectedVersion,string Name,ImmutableArray<Guid> BookIds,string Preset,ImmutableArray<DefinitionSize> Sizes,
+public sealed record SaveRiskRunDefinition(Guid RequestId,Guid? DefinitionId,int? ExpectedVersion,string Name,[property:JsonRequired]JsonElement Query,string Preset,ImmutableArray<DefinitionSize> Sizes,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]string? SizingPolicy=null,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]string? VolatilityDynamics=null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -38,13 +38,13 @@ public sealed class RiskRunTieException(RiskDefinitionName definition,ImmutableA
     public ImmutableArray<TiedRiskRun> Runs{get;}=runs;
 }
 
-// Saved setups for risk runs. A definition keeps what to shock (books and a preset) and by how much (a size per price unit);
+// Saved setups for risk runs. A definition keeps what to shock (a trade_query_v1 scope and a preset) and by how much (a size per price unit);
 // resolving the preset to targets happens when it runs, from the risk catalog's held targets at the run's retained context.
 public static class RiskRunDefinitions
 {
-    private const int MaxBooks=4096,MaxSizes=64,MaxNameLength=80;
+    private const int MaxSizes=64,MaxNameLength=80;
     private static readonly string[] Presets=["held_contracts","held_curves"];
-    private static MarketDataException Invalid()=>new("risk_definition","Supply a name, at least one book, a supported preset and one positive size for each distinct price unit.");
+    private static MarketDataException Invalid()=>new("risk_definition","Supply a name, a valid trade query, a supported preset and one positive size for each distinct price unit.");
     private static MarketDataException Conflict()=>new("risk_definition_conflict","This definition changed. Refresh before saving it.");
     private static string Decimal(string? text)
     {
@@ -53,25 +53,28 @@ public static class RiskRunDefinitions
     }
     private static ReferenceKey Reference(ReferenceKey key)=>key.Code is not null?key:throw Invalid();
 
-    // The request in canonical form: books in order, decimals plain, sizes in a fixed order. Equal setups give equal bodies.
-    private static SaveRiskRunDefinition Canonical(SaveRiskRunDefinition request)
+    // The request in canonical form: canonical trade query, decimals plain, sizes in a fixed order. Equal setups give equal bodies.
+    private static (SaveRiskRunDefinition Request,ParsedTradeQuery Query) Canonical(SaveRiskRunDefinition request)
     {
         if(request.RequestId==Guid.Empty||request.Name is null||request.Name.Trim() is not {Length:>0 and <=MaxNameLength}||request.ExpectedVersion is<1
             ||(request.DefinitionId is null)!=(request.ExpectedVersion is null)||!Presets.Contains(request.Preset)
-            ||request.BookIds.IsDefault||request.BookIds.Length is 0 or>MaxBooks||request.BookIds.Distinct().Count()!=request.BookIds.Length
             ||request.Sizes.IsDefault||request.Sizes.Length>MaxSizes||request.Sizes.Any(s=>s?.Unit is null)||
             (request.SizingPolicy is null or "legacy_price_unit_v1"?request.Sizes.IsEmpty:request.SizingPolicy!=CurveRiskSettingsSelection.Version1||!request.Sizes.IsEmpty))throw Invalid();
+        var parsedQuery=TradeQuery.Parse(request.Query,TradeQueryRegistry.Default.ProductCodes);
+        if(TradeQuery.SafeUtf8ByteCount(parsedQuery.CanonicalJson)>TradeQuery.MaxSavedBytes)
+            throw TradeQuery.Invalid($"Saved risk definition trade query exceeds {TradeQuery.MaxSavedBytes} bytes.");
         var sizes=request.Sizes.Select(s=>new DefinitionSize(new(Reference(s.Unit.Currency),Reference(s.Unit.Quantity),Decimal(s.Unit.Multiplier)),Decimal(s.Size))).ToArray();
         if(sizes.Any(s=>s.Unit.Currency.Revision!=s.Unit.Quantity.Revision)||sizes.Select(s=>s.Unit).Distinct().Count()!=sizes.Length)throw Invalid();
         VolSurfaceDynamics.ValidateOptional(request.VolatilityDynamics);
-        return request with{Name=request.Name.Trim(),BookIds=[..request.BookIds.Order()],
+        var canonical=request with{Name=request.Name.Trim(),Query=TradeQuery.FromCanonicalJson(parsedQuery.CanonicalJson),
             Sizes=[..sizes.OrderBy(s=>JsonSerializer.Serialize(s.Unit),StringComparer.Ordinal)]};
+        return (canonical,parsedQuery);
     }
 
     private const string VersionJson="""
         json_build_object('definitionId',v.definition_id,'version',v.version,'name',v.name,'preset',v.preset,
          'volatilityDynamics',v.volatility_dynamics,'savedAt',v.saved_at,'sizingPolicy',v.sizing_policy,
-         'bookIds',(SELECT coalesce(json_agg(b.book_id ORDER BY b.book_id),'[]') FROM risk.run_definition_books b WHERE(b.catalog_id,b.definition_id,b.version)=(v.catalog_id,v.definition_id,v.version)),
+         'query',v.query_json,
          'sizes',(SELECT coalesce(json_agg(json_build_object('size',s.size::text,'unit',json_build_object('multiplier',s.multiplier::text,
            'currency',json_build_object('revision',json_build_object('catalogId',s.reference_catalog_id,'revisionId',s.revision_id),'code',s.currency_code),
            'quantity',json_build_object('revision',json_build_object('catalogId',s.reference_catalog_id,'revisionId',s.revision_id),'code',s.quantity_code)))
@@ -93,7 +96,7 @@ public static class RiskRunDefinitions
 
     public static async Task<JsonElement> Save(NpgsqlConnection connection,Guid catalogId,SaveRiskRunDefinition submitted,CancellationToken ct)
     {
-        var request=Canonical(submitted);
+        var (request,parsedQuery)=Canonical(submitted);
         var hash=Digest(request);
         if(await Replay(connection,request.RequestId,hash,ct) is {} prior)return prior;
         if(request.VolatilityDynamics is null)throw new MarketDataException("vol_dynamics",
@@ -103,6 +106,10 @@ public static class RiskRunDefinitions
             access.Parameters.AddWithValue(catalogId);
             if(await access.ExecuteScalarAsync(ct) is not true)throw new PreviewDeniedException();
         }
+        await TradeQueryStore.CheckSavedQueryProductPermissions(connection,parsedQuery,TradeQueryRegistry.Default,ct);
+        if((parsedQuery.Filters is {LegalEntityIds.IsEmpty:false} or {CounterpartyIds.IsEmpty:false})
+            &&!await PreviewDatabase.HasPermission(connection,"ReadTradeParties",ct))
+            throw new PreviewDeniedException();
         var definitionId=request.DefinitionId??Guid.NewGuid();
         var version=1;
         if(request.DefinitionId is null) await Execute(connection,"""
@@ -117,12 +124,21 @@ public static class RiskRunDefinitions
             version=current+1;
         }
         await Execute(connection,"""
-            INSERT INTO risk.run_definition_versions(catalog_id,definition_id,version,name,preset,volatility_dynamics,saved_at,sizing_policy)
-            VALUES($1,$2,$3,$4,$5,$6,clock_timestamp(),$7)
-            """,ct,catalogId,definitionId,version,request.Name,request.Preset,request.VolatilityDynamics,request.SizingPolicy??"legacy_price_unit_v1");
-        try{await Execute(connection,"INSERT INTO risk.run_definition_books SELECT $1,$2,$3,unnest($4::uuid[])",ct,catalogId,definitionId,version,request.BookIds.ToArray());}
-        // A book that does not exist in this catalog is one the account cannot read.
-        catch(PostgresException e) when(e.SqlState==PostgresErrorCodes.ForeignKeyViolation){throw new PreviewDeniedException();}
+            INSERT INTO risk.run_definition_versions(catalog_id,definition_id,version,name,preset,volatility_dynamics,saved_at,sizing_policy,query_json)
+            VALUES($1,$2,$3,$4,$5,$6,clock_timestamp(),$7,$8)
+            """,ct,catalogId,definitionId,version,request.Name,request.Preset,request.VolatilityDynamics,request.SizingPolicy??"legacy_price_unit_v1",JsonParameter(parsedQuery.CanonicalJson));
+        if(!parsedQuery.Scope.BookIds.IsEmpty)
+        {
+            try{await Execute(connection,"INSERT INTO risk.run_definition_books SELECT $1,$2,$3,unnest($4::uuid[])",ct,catalogId,definitionId,version,parsedQuery.Scope.BookIds.ToArray());}
+            // A book that does not exist in this catalog is one the account cannot read.
+            catch(PostgresException e) when(e.SqlState==PostgresErrorCodes.ForeignKeyViolation){throw new PreviewDeniedException();}
+        }
+        if(!parsedQuery.Scope.PortfolioIds.IsEmpty)
+        {
+            try{await Execute(connection,"INSERT INTO risk.run_definition_portfolios SELECT $1,$2,$3,unnest($4::uuid[])",ct,catalogId,definitionId,version,parsedQuery.Scope.PortfolioIds.ToArray());}
+            // A portfolio that does not exist in this catalog is one the account cannot read.
+            catch(PostgresException e) when(e.SqlState==PostgresErrorCodes.ForeignKeyViolation){throw new PreviewDeniedException();}
+        }
         try
         {
             foreach(var (unit,size) in request.Sizes.Select(s=>(s.Unit,s.Size)))
@@ -141,11 +157,11 @@ public static class RiskRunDefinitions
     // A run's shocks in order, a holdings request's worth to each part (D222). More than a run's parts take is refused.
     public static ImmutableArray<T[]> Parts<T>(ImmutableArray<T> shocks)=>shocks.Length<=RiskJobRun.MaxParts*PortfolioRiskPreview.MaxHoldingsBumps
         ?[..shocks.Chunk(PortfolioRiskPreview.MaxHoldingsBumps)]
-        :throw new MarketDataException("risk_definition_targets",$"The definition's books hold more than the {RiskJobRun.MaxParts*PortfolioRiskPreview.MaxHoldingsBumps} targets one run shocks. Choose fewer books.");
+        :throw new MarketDataException("risk_definition_targets",$"The definition's trade query holds more than the {RiskJobRun.MaxParts*PortfolioRiskPreview.MaxHoldingsBumps} targets one run shocks. Narrow the query.");
 
-    // Run now: queues the held targets the version's preset shocks in its books at an exact retained context, each bumped by the size
+    // Run now: queues the held targets the version's preset shocks in its query scope at an exact retained context, each bumped by the size
     // for its price unit, in parts that are the jobs of one run. Each part states the version's option volatility dynamics where the
-    // choice applies to the books at that context, and nothing where it does not. A refusal queues nothing.
+    // choice applies to the scope at that context, and nothing where it does not. A refusal queues nothing.
     public static async Task<JsonElement> Run(NpgsqlConnection connection,PreviewManifest manifest,PortfolioRiskPreview calculator,
         PreviewData data,InputFrame frame,Guid definitionId,RunRiskDefinition request,CancellationToken ct)
     {
@@ -153,10 +169,10 @@ public static class RiskRunDefinitions
             throw new MarketDataException("risk_job_context","Run a definition at an exact retained financial context with a stable request identity.");
         var hash=SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new{definitionId,request.Version,request.Context}));
         if(await Replay(connection,request.RequestId,hash,ct) is {} prior)return prior;
-        var (preset,bookIds,sizes,sizingPolicy,dynamics)=await Version(connection,manifest.CatalogId,definitionId,request.Version,ct);
-        await RequireBooks(connection,manifest.CatalogId,bookIds,ct);
-        var (held,dynamicsApply)=await calculator.Held(connection,data,frame,bookIds,preset=="held_curves",ct);
-        if(held.IsEmpty)throw new MarketDataException("risk_definition_targets","The definition's books hold nothing its preset shocks at this context.");
+        var (preset,queryElement,parsedQuery,sizes,sizingPolicy,dynamics)=await Version(connection,manifest.CatalogId,definitionId,request.Version,ct);
+        await RequireScope(connection,manifest.CatalogId,parsedQuery,ct);
+        var (held,dynamicsApply)=await calculator.Held(connection,data,frame,queryElement,preset=="held_curves",ct);
+        if(held.IsEmpty)throw new MarketDataException("risk_definition_targets","The definition's trade query holds nothing its preset shocks at this context.");
         var configured=sizingPolicy==CurveRiskSettingsSelection.Version1;
         var unsized=held.Where(h=>!configured&&!sizes.ContainsKey(h.Axis.Unit)).Select(h=>h.Unit).Distinct().ToArray();
         if(unsized.Length>0)throw new MarketDataException("risk_definition_size",
@@ -165,7 +181,7 @@ public static class RiskRunDefinitions
         PortfolioRiskPreview.Prepared? admitted=null;
         if(configured)
         {
-            var selection=PortfolioRiskPreview.Request(request.Context,bookIds,[],partDynamics) with{Detail="books",PriceSettings=new(CurveRiskSettingsSelection.Version1,[]),
+            var selection=PortfolioRiskPreview.Request(request.Context,queryElement,[],partDynamics) with{Detail="books",PriceSettings=new(CurveRiskSettingsSelection.Version1,[]),
                 Bumps=[..held.Select(h=>new CurveBumpRequest(h.Axis.Request,"",OpenEtrm.MarketData.Risk.ConnectedRiskBump.Convention))]};
             admitted=await calculator.Prepare(connection,data,frame,selection,ct,retainedReport:true);
             admitted=admitted with{PriceSettingsAdmission=Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(admitted.PriceSettings,RiskJobs.Json)))};
@@ -177,7 +193,7 @@ public static class RiskRunDefinitions
         var jobs=new List<object>();
         foreach(var (part,index) in parts.Select((part,index)=>(part,index+1)))
         {
-            var partRequest=PortfolioRiskPreview.Request(request.Context,bookIds,part,partDynamics);
+            var partRequest=PortfolioRiskPreview.Request(request.Context,queryElement,part,partDynamics);
             PortfolioRiskPreview.Prepared? preparedPart=null;
             if(admitted is not null)
             {
@@ -232,7 +248,7 @@ public static class RiskRunDefinitions
         var stated=new{newer=newer is null?null:new RiskRunAt(newer.RunId,newer.ValuationAt),
             incomplete=incomplete is null?null:new{incomplete.RunId,incomplete.ValuationAt,incomplete.FailedParts}};
         if(shown is null)return new{state="none",definition,stated.newer,stated.incomplete};
-        await RequireBooks(connection,catalogId,(await Version(connection,catalogId,definitionId,shown.Version,ct)).BookIds,ct);
+        await RequireScope(connection,catalogId,(await Version(connection,catalogId,definitionId,shown.Version,ct)).ParsedQuery,ct);
         var parts=new List<object>();
         foreach(var jobId in await PartJobs(connection,shown.RunId,ct))
             parts.Add(await RiskJobs.Read(connection,catalogId,jobId,ct,expectedConvention:PortfolioRiskPreview.Convention));
@@ -258,37 +274,52 @@ public static class RiskRunDefinitions
         return (Guid[])(await command.ExecuteScalarAsync(ct))!;
     }
 
-    // Every book of a version must still be one the account can read at the bound context, under current authority.
-    private static async Task RequireBooks(NpgsqlConnection connection,Guid catalogId,ImmutableArray<Guid> bookIds,CancellationToken ct)
+    // Every explicit book, portfolio, product, or party named by a version's query must still be readable at the bound context, under current authority.
+    private static async Task RequireScope(NpgsqlConnection connection,Guid catalogId,ParsedTradeQuery query,CancellationToken ct)
     {
-        await using var visible=new NpgsqlCommand("SELECT count(*) FROM trading.books WHERE catalog_id=$1 AND id=ANY($2)",connection);
-        visible.Parameters.AddWithValue(catalogId);visible.Parameters.AddWithValue(bookIds.ToArray());
-        if((long)(await visible.ExecuteScalarAsync(ct))!!=bookIds.Length)throw new PreviewDeniedException();
+        await TradeQueryStore.CheckSavedQueryProductPermissions(connection,query,TradeQueryRegistry.Default,ct);
+        if((query.Filters is {LegalEntityIds.IsEmpty:false} or {CounterpartyIds.IsEmpty:false})
+            &&!await PreviewDatabase.HasPermission(connection,"ReadTradeParties",ct))
+            throw new PreviewDeniedException();
+        if(!query.Scope.BookIds.IsEmpty)
+        {
+            await using var visible=new NpgsqlCommand("SELECT count(*) FROM trading.books WHERE catalog_id=$1 AND id=ANY($2)",connection);
+            visible.Parameters.AddWithValue(catalogId);visible.Parameters.AddWithValue(query.Scope.BookIds.ToArray());
+            if((long)(await visible.ExecuteScalarAsync(ct))!!=query.Scope.BookIds.Length)throw new PreviewDeniedException();
+        }
+        if(!query.Scope.PortfolioIds.IsEmpty)
+        {
+            await using var visible=new NpgsqlCommand("SELECT count(*) FROM trading.portfolios WHERE catalog_id=$1 AND id=ANY($2)",connection);
+            visible.Parameters.AddWithValue(catalogId);visible.Parameters.AddWithValue(query.Scope.PortfolioIds.ToArray());
+            if((long)(await visible.ExecuteScalarAsync(ct))!!=query.Scope.PortfolioIds.Length)throw new PreviewDeniedException();
+        }
     }
 
-    // A saved version of one of the account's definitions: its preset, its books in order, its size for each price unit,
+    // A saved version of one of the account's definitions: its preset, its canonical trade query, its size for each price unit,
     // its sizing policy and its option volatility dynamics.
-    private static async Task<(string Preset,ImmutableArray<Guid> BookIds,ImmutableDictionary<PriceUnit,ExactDecimal> Sizes,string SizingPolicy,string Dynamics)> Version(
+    private static async Task<(string Preset,JsonElement Query,ParsedTradeQuery ParsedQuery,ImmutableDictionary<PriceUnit,ExactDecimal> Sizes,string SizingPolicy,string Dynamics)> Version(
         NpgsqlConnection connection,Guid catalogId,Guid definitionId,int version,CancellationToken ct)
     {
         await using var command=new NpgsqlCommand("""
-            SELECT v.preset,(SELECT array_agg(b.book_id ORDER BY b.book_id) FROM risk.run_definition_books b WHERE(b.catalog_id,b.definition_id,b.version)=(v.catalog_id,v.definition_id,v.version)),
+            SELECT v.preset,v.query_json::text,
              s.reference_catalog_id,s.revision_id,s.currency_code,s.quantity_code,s.multiplier::text,s.size::text,v.sizing_policy,v.volatility_dynamics
             FROM risk.run_definition_versions v LEFT JOIN risk.run_definition_sizes s ON(s.catalog_id,s.definition_id,s.version)=(v.catalog_id,v.definition_id,v.version)
             WHERE(v.catalog_id,v.definition_id,v.version)=($1,$2,$3)
             """,connection);
         command.Parameters.AddWithValue(catalogId);command.Parameters.AddWithValue(definitionId);command.Parameters.AddWithValue(version);
         await using var reader=await command.ExecuteReaderAsync(ct);
-        string? preset=null,dynamics=null;string sizingPolicy="legacy_price_unit_v1";Guid[] bookIds=[];var sizes=ImmutableDictionary.CreateBuilder<PriceUnit,ExactDecimal>();
+        string? preset=null,dynamics=null,queryJson=null;string sizingPolicy="legacy_price_unit_v1";var sizes=ImmutableDictionary.CreateBuilder<PriceUnit,ExactDecimal>();
         while(await reader.ReadAsync(ct))
         {
-            preset=reader.GetString(0);bookIds=reader.GetFieldValue<Guid[]>(1);
+            preset=reader.GetString(0);queryJson=reader.GetString(1);
             sizingPolicy=reader.GetString(8);dynamics=reader.GetString(9);if(reader.IsDBNull(2))continue;
             var revision=new ReferenceRevision(reader.GetGuid(2),reader.GetGuid(3));
             sizes.Add(new(new(revision,reader.GetString(4)),new(revision,reader.GetString(5)),ExactDecimal.Parse(reader.GetString(6))),ExactDecimal.Parse(reader.GetString(7)));
         }
-        return preset is null?throw new MarketDataException("risk_definition_version","Choose a saved version of one of your definitions.")
-            :(preset,[..bookIds],sizes.ToImmutable(),sizingPolicy,dynamics!);
+        if(preset is null||queryJson is null)throw new MarketDataException("risk_definition_version","Choose a saved version of one of your definitions.");
+        var queryEl=Parse(queryJson);
+        var parsedQuery=TradeQuery.Parse(queryEl,TradeQueryRegistry.Default.ProductCodes);
+        return (preset,queryEl,parsedQuery,sizes.ToImmutable(),sizingPolicy,dynamics!);
     }
 
     // Serializes this account's definition commands so a replay and the writes see one state. A request id's first outcome, if it has

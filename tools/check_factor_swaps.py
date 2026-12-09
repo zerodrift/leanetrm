@@ -3,7 +3,7 @@ from synthetic_side_calendars import all_dates_policy
 from copy import deepcopy
 from fractions import Fraction as F
 from uuid import uuid4
-from preview_client import PreviewClient
+from preview_client import PreviewClient, whole_scope_query
 from lifecycle_swap_client import LifecycleSwapClient,SYNTHETIC_SWAP_REVIEW
 from preview_fixture import trade_booking,RCAT
 import factor_swap_fixture as fixture
@@ -74,8 +74,8 @@ def run_checks(url,query,manifest,run_worker=None):
     # does not change with marks. Check every factor against independent amounts.
     c.call('profile',{'profile':'risk'})
     selected={**context,'convention':'trading_workspace_v1'}
-    rc=c.call('portfolio/risk/catalog',dict(context=selected,bookIds=[body['bookId']],portfolioIds=[]))
-    request=dict(context={**selected,'knowledgeMode':'retained','contextId':rc['context']['contextId']},bookIds=[body['bookId']],portfolioIds=[],detail='holdings',bumps=[dict(factor=f['factor'],size='0.1',convention=rc['bumpConvention']) for f in rc['factors']],stress=[],convention=rc['convention'],numericalPolicy=rc['numericalPolicy'],pricingPolicy=rc['pricingPolicy'])
+    rc=c.call('portfolio/risk/catalog',dict(context=selected, query=whole_scope_query(book_ids=[body['bookId']])))
+    request=dict(context={**selected,'knowledgeMode':'retained','contextId':rc['context']['contextId']}, query=whole_scope_query(book_ids=[body['bookId']]), detail='holdings', bumps=[dict(factor=f['factor'],size='0.1',convention=rc['bumpConvention']) for f in rc['factors']], stress=[], convention=rc['convention'], numericalPolicy=rc['numericalPolicy'], pricingPolicy=rc['pricingPolicy'])
     all_bumps=request['bumps'];results=[]
     for start in range(0,len(all_bumps),16):
         request['bumps']=all_bumps[start:start+16]
@@ -152,7 +152,7 @@ def run_checks(url,query,manifest,run_worker=None):
     opened=c.call('swaps/book',future)
     c.call('profile',{'profile':'risk'})
     latest={**after,'convention':'trading_workspace_v1'}
-    latest_catalog=c.call('portfolio/risk/catalog',dict(context=latest,bookIds=[body['bookId']],portfolioIds=[]))
+    latest_catalog=c.call('portfolio/risk/catalog',dict(context=latest, query=whole_scope_query(book_ids=[body['bookId']])))
     after_request={**request,'context':{**latest,'knowledgeMode':'retained','contextId':latest_catalog['context']['contextId']},'bumps':[dict(factor=f['factor'],size='0.1',convention=latest_catalog['bumpConvention']) for f in latest_catalog['factors'][:2]]}
     after_risk=c.call('portfolio/risk',after_request)
     for factor in after_risk['factors']:

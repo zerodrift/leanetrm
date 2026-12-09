@@ -7,7 +7,8 @@ using OpenEtrm.MarketData.Calculation;
 namespace OpenEtrm.Api;
 
 internal sealed record RiskPricingPolicyChoice(string Id,string Label,PortfolioValuationPolicy PricingPolicy,bool WholeBooksOnly);
-internal sealed record RiskPricingSetup(ImmutableArray<RiskPricingPolicyChoice> PricingPolicies,string SelectedPricingPolicyId);
+internal sealed record RiskPricingSetup(ImmutableArray<RiskPricingPolicyChoice> PricingPolicies,string SelectedPricingPolicyId,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]TradeQueryCoverage? QueryCoverage=null);
 
 // These are executable choices for ordinary Risk setup. Calculation requests
 // retain their full policy; an identity never replaces that financial contract.
@@ -36,7 +37,7 @@ internal static class RiskPricingPolicies
     internal static bool Same(PortfolioValuationPolicy left,PortfolioValuationPolicy right)=>
         JsonNode.DeepEquals(JsonSerializer.SerializeToNode(left,RiskJobs.Json),JsonSerializer.SerializeToNode(right,RiskJobs.Json));
 
-    internal static PortfolioValuationPolicy Resolve(PortfolioValuationPolicy? selected,bool canReadGas,ImmutableArray<Guid>? trades)
+    internal static PortfolioValuationPolicy Resolve(PortfolioValuationPolicy? selected,bool canReadGas,bool isWholeBookScope)
     {
         if(selected is null)return Base;
         PortfolioValuation.ValidatePolicy(selected);
@@ -46,8 +47,8 @@ internal static class RiskPricingPolicies
         if(Same(selected,SurfaceCurveHeatRate))return SurfaceCurveHeatRate;
         if(!Same(selected,NativeGas)&&!Same(selected,GasCurveHeatRate))
             throw new MarketDataException("risk_pricing_policy","Select one exact pricing policy offered by ordinary Risk setup.");
-        if(trades is not null)
-            throw new MarketDataException("gas_owned_scope","Independent gas ownership requires the complete book scope. Select contractual pricing for individual trades.");
+        if(!isWholeBookScope)
+            throw new MarketDataException("gas_owned_scope","Independent gas ownership requires the complete book scope. Select contractual pricing for filtered or individual trade queries.");
         if(!canReadGas)throw new PreviewDeniedException();
         return Same(selected,GasCurveHeatRate)?GasCurveHeatRate:NativeGas;
     }

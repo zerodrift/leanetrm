@@ -15,14 +15,16 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
  await shot('blotter-scope-picker');await click('#blotter-scope-apply');await wait(idle);
  await check('applying the shared picker retains the exact chosen portfolio and book',`document.querySelector('#blotter-books').selectedOptions[0]?.value===${JSON.stringify(book)}&&document.querySelector('#blotter-portfolios').selectedOptions[0]?.value===${JSON.stringify(portfolio)}&&document.querySelector('#error').hidden`);
  await click('#nav-risk');await wait(idle);
- await click('#risk-workspace-portfolios-picker>summary');await click(`#risk-workspace-portfolios-picker input[value="${portfolio}"]`);await wait(idle);await click('#risk-workspace-books-picker>summary');
+ await click('#risk-scope-editor>summary');
+ await click('#risk-workspace-portfolios-picker>summary');await click(`#risk-workspace-portfolios-picker input[value="${portfolio}"]`);await click('#risk-workspace-books-picker>summary');
  await check('Risk uses the same dependent book choices',`JSON.stringify([...document.querySelectorAll('#risk-workspace-books-picker .scope-option input')].map(n=>n.value))===${JSON.stringify(JSON.stringify(members))}`);
  await shot('risk-scope-picker');
+ await click('#risk-workspace-scope-apply');await wait(idle);
  await click('#risk-jobs-new');await wait("!document.querySelector('#workspace-risk-fields').disabled&&"+idle);
  await click('#workspace-risk-form input[value=custom]');
  await evaluate("const n=document.querySelector('#workspace-risk-bump');n.focus();n.select()");await command('Input.insertText',{text:'0.07'});
  const ids="id=>[...document.getElementById(id).selectedOptions].map(o=>o.value)",before=await evaluate(`JSON.stringify(['risk-workspace-books','risk-workspace-portfolios'].map(${ids}))`);
- const change=`document.querySelector('#risk-workspace-books-picker input[type=checkbox][value="${book}"]').click();true`;
+ const change=`document.querySelector('#risk-workspace-books-picker input[type=checkbox][value="${book}"]').click();document.querySelector('#risk-workspace-scope-apply').click();true`;
  await evaluate(change);await wait("!document.querySelector('#risk-page-prompt').hidden");await click('#risk-page-prompt button.secondary');
  await check('keeping an edited Risk setup restores exact scope IDs and visible picker choices',`JSON.stringify(['risk-workspace-books','risk-workspace-portfolios'].map(${ids}))===${JSON.stringify(before)}&&document.querySelector('#risk-workspace-books-picker .scope-value').textContent==='All included books'&&!document.querySelector('#risk-workspace-books-picker .scope-chip')&&document.querySelector('#workspace-risk-bump').value==='0.07'`);
  await evaluate(change);await wait("!document.querySelector('#risk-page-prompt').hidden");await click('#risk-page-prompt button:not(.secondary)');await wait(idle);

@@ -3,7 +3,7 @@ from synthetic_side_calendars import all_dates_policy
 from copy import deepcopy
 from fractions import Fraction
 from uuid import uuid4
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, initial_frame, whole_scope_query
 from preview_fixture import trade_booking
 from check_portfolio_risk import financial
 
@@ -77,7 +77,7 @@ def run_checks(url, manifest, query, run_worker):
     resets=next(s for s in detail['valuation']['sides'] if s['kind']=='floating')['payments'][0]['resets']
     assert [Fraction(r['exactPrice']['numerator'])/Fraction(r['exactPrice']['denominator']) for r in resets]==expected_prices
     client.call('profile',{'profile':'risk'})
-    scope={'context':{**context,'convention':'trading_workspace_v1'},'bookIds':[book],'portfolioIds':[]}
+    scope={'context': {**context,'convention':'trading_workspace_v1'}, 'query': whole_scope_query(book_ids=[book])}
     catalog=client.call('portfolio/risk/catalog',scope)
     assert len(catalog['factors'])==2
     request={**scope,'context':{**scope['context'],'knowledgeMode':'retained','contextId':catalog['context']['contextId']},'detail':'holdings',
@@ -136,7 +136,7 @@ def run_checks(url, manifest, query, run_worker):
     before_detail=client.call('swaps/editor',{'context':context,'tradeId':before['tradeId'],'revision':None})
     assert Fraction(before_detail['valuation']['presentValue'])==sum(map(exact,preview(all_points)['points']))
     client.call('profile',{'profile':'risk'})
-    before_scope={'context':{**context,'convention':'trading_workspace_v1'},'bookIds':[before_book],'portfolioIds':[]}
+    before_scope={'context': {**context,'convention':'trading_workspace_v1'}, 'query': whole_scope_query(book_ids=[before_book])}
     before_catalog=client.call('portfolio/risk/catalog',before_scope)
     assert len(before_catalog['factors'])==31 and all(f['curves']==['ng_daily'] for f in before_catalog['factors'])
     client.call('profile',{'profile':'trader'})
@@ -150,7 +150,7 @@ def run_checks(url, manifest, query, run_worker):
     partial_expected=60+2*sum(Fraction(v) for v in forecasts.splitlines())
     assert Fraction(detail['valuation']['presentValue'])==partial_expected
     client.call('profile',{'profile':'risk'})
-    scope={'context':{**later_context,'convention':'trading_workspace_v1'},'bookIds':[partial_book],'portfolioIds':[]}
+    scope={'context': {**later_context,'convention':'trading_workspace_v1'}, 'query': whole_scope_query(book_ids=[partial_book])}
     catalog=client.call('portfolio/risk/catalog',scope)
     assert len(catalog['factors'])==28
     partial_request={**request,**scope,'context':{**scope['context'],'knowledgeMode':'retained','contextId':catalog['context']['contextId']},

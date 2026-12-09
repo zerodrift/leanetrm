@@ -2,6 +2,7 @@
 from uuid import uuid4
 from concurrent.futures import ThreadPoolExecutor
 from close_session_fixture import record
+from preview_client import whole_scope_query
 
 
 def run_checks(Client, check, run_worker):
@@ -9,10 +10,10 @@ def run_checks(Client, check, run_worker):
     workspace = risk.call('workspace')
     frame = next(f for f in workspace['frames'] if f['at'].startswith('2020-12-18'))
     context = {'snapshotId': frame['id'], 'convention': 'trading_workspace_v1', 'knowledgeMode': 'current'}
-    catalog = risk.call('portfolio/risk/catalog', {'context': context, 'bookIds': [], 'portfolioIds': []})
+    catalog = risk.call('portfolio/risk/catalog', {'context': context, 'query': whole_scope_query()})
     context = {**context, 'knowledgeMode': 'retained', 'contextId': catalog['context']['contextId']}
     factor = catalog['factors'][0]
-    request = {'context': context, 'bookIds': [], 'portfolioIds': [], 'detail': 'books',
+    request = {'context': context, 'query': whole_scope_query(), 'detail': 'books',
                'convention': catalog['convention'], 'numericalPolicy': catalog['numericalPolicy'], 'pricingPolicy': catalog['pricingPolicy'],
                'bumps': [{'factor': factor['factor'], 'size': '0.1', 'convention': catalog['bumpConvention']}],
                'stress': [{'factor': factor['factor'], 'size': '0.2', 'convention': catalog['stressConvention']}]}
@@ -74,8 +75,8 @@ def run_checks(Client, check, run_worker):
     check('job history lists each part with its run, so that after a reload the parts are shown as one run',
           all(listed.get(item['id']) == item['run'] for item in queued))
     scopes = {item['id']: item['scope'] for item in risk.call('portfolio/risk/jobs')}
-    check('every job read states the books and portfolios its run was asked for, as they were chosen, the job history included',
-          all(item['scope'] == {'bookIds': [], 'portfolioIds': []} and scopes.get(item['id']) == item['scope'] for item in queued))
+    check('every job read states the canonical trade query its run was asked for, the job history included',
+          all(item['scope']['query'] == whole_scope_query() and scopes.get(item['id']) == item['scope'] for item in queued))
     check('every job read states how many shocks its request asked for', all(item['shocks'] == len(request['bumps']) for item in queued))
     check('a part sent again with its request identity returns the job it queued', risk.call('portfolio/risk/jobs', parts[0])['id'] == queued[0]['id'])
     def refused(body, code, status=422):
@@ -90,8 +91,8 @@ def run_checks(Client, check, run_worker):
           refused({**parts[0], 'run': {'id': str(uuid4()), 'part': 1, 'parts': 2}}, 'risk_job_conflict', 409))
     scoped = str(uuid4())
     first_scoped = risk.call('portfolio/risk/jobs', {'requestId': str(uuid4()), 'request': request, 'run': {'id': scoped, 'part': 1, 'parts': 2}})
-    check('every part of a run is asked for the same books and portfolios',
-          refused({'requestId': str(uuid4()), 'request': {**request, 'bookIds': [catalog['books'][0]['bookId']]}, 'run': {'id': scoped, 'part': 2, 'parts': 2}}, 'risk_job_run'))
+    check('every part of a run is asked for the same trade query scope',
+          refused({'requestId': str(uuid4()), 'request': {**request, 'query': whole_scope_query(book_ids=[catalog['books'][0]['bookId']])}, 'run': {'id': scoped, 'part': 2, 'parts': 2}}, 'risk_job_run'))
     # Every close of one date shares a retained context, so a part at another close of the date is refused too: a run is made at one close.
     approver = Client(); approver.bootstrap(); approver.call('profile', {'profile': 'approver'})
     registered = next(f for f in approver.call('workspace')['frames'] if f['at'].startswith('2020-12-18'))
@@ -99,7 +100,7 @@ def run_checks(Client, check, run_worker):
     other_close = next(f for f in risk.call('workspace')['frames'] if f['at'] == frame['at'] and f['id'] != frame['id'])
     # A context captured once the close is registered knows both closes of the date; a job at either close alone is admitted.
     both = {**context, 'contextId': risk.call('portfolio/risk/catalog', {'context': {'snapshotId': frame['id'], 'convention': 'trading_workspace_v1', 'knowledgeMode': 'current'},
-                                                                          'bookIds': [], 'portfolioIds': []})['context']['contextId']}
+                                                                          'query': whole_scope_query()})['context']['contextId']}
     at_other = risk.call('portfolio/risk/jobs', {'requestId': str(uuid4()), 'request': {**request, 'context': {**both, 'snapshotId': other_close['id']}}})
     closed = str(uuid4())
     first_closed = risk.call('portfolio/risk/jobs', {'requestId': str(uuid4()), 'request': {**request, 'context': both}, 'run': {'id': closed, 'part': 1, 'parts': 2}})
@@ -107,7 +108,7 @@ def run_checks(Client, check, run_worker):
           at_other['state'] == 'queued' and refused({'requestId': str(uuid4()), 'request': {**request, 'context': {**both, 'snapshotId': other_close['id']}},
                                                      'run': {'id': closed, 'part': 2, 'parts': 2}}, 'risk_job_run'))
     later = risk.call('portfolio/risk/catalog', {'context': {'snapshotId': frame['id'], 'convention': 'trading_workspace_v1', 'knowledgeMode': 'current'},
-                                                 'bookIds': [], 'portfolioIds': []})['context']['contextId']
+                                                 'query': whole_scope_query()})['context']['contextId']
     split = str(uuid4())
     first = risk.call('portfolio/risk/jobs', {'requestId': str(uuid4()), 'request': request, 'run': {'id': split, 'part': 1, 'parts': 2}})
     check('every part of a run is made at its one retained context',

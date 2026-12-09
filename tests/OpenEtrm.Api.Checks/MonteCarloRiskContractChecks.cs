@@ -13,7 +13,8 @@ internal static class MonteCarloRiskContractChecks
         // Use an existing explicit historical envelope solely to obtain its
         // transport fixture; a Monte Carlo request must have its own method.
         var context=new FuturesReadRequest(Guid.NewGuid(),"trading_workspace_v1","retained",Guid.NewGuid());
-        var history=new PortfolioHistoryRequest(new(context,[Guid.NewGuid()],[],[Guid.NewGuid()]),null!,null!,default,
+        var book=Guid.NewGuid();
+        var history=new PortfolioHistoryRequest(new(context,TradeQuery.ExplicitTrades([book],[],[Guid.NewGuid()])),null!,null!,default,
             "2026-01-01","2026-02-01","end_of_day","reject","reject",new('a',64));
         var p=new MonteCarloRiskPolicy(MonteCarloRiskPolicy.Version1,MonteCarloRiskPolicy.Numerics,ParametricRiskPolicy.Sample,
             ParametricRiskPolicy.Centered,ParametricRiskPolicy.Zero,ParametricRiskPolicy.Session,HistoricalRiskPolicy.Quantile,
@@ -23,7 +24,7 @@ internal static class MonteCarloRiskContractChecks
         PortfolioRiskPreview.ValidateMonteCarlo(outer,spec);
         if(outer.Detail!="holdings"||!outer.Bumps.IsEmpty||outer.Historical is not null||outer.Parametric is not null||outer.MonteCarlo!=spec)
             throw new Exception("Full Monte Carlo became a historical/FD envelope.");
-        foreach(var bad in new[]{outer with{Detail="books"},outer with{TradeIds=[]},outer with{Historical=new(history,null!)}})
+        foreach(var bad in new[]{outer with{Detail="books"},outer with{Query=TradeQuery.WholeScope([book],[])},outer with{Historical=new(history,null!)}})
             Reject(()=>PortfolioRiskPreview.ValidateMonteCarlo(bad,spec));
         Reject(()=>PortfolioRiskPreview.ValidateMonteCarlo(outer,spec with{History=history with{ExpectedManifestId=null}}));
         var json=JsonSerializer.Serialize(outer,RiskJobs.Json);

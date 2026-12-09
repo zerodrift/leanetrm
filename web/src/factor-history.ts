@@ -1,7 +1,9 @@
 import type {ChartSpec} from './chart-view.js';
 import type {RiskFactor,ExcludedPosition} from './risk-report.js';
+import {reportMatchesRiskScope,sameRiskScope,type RiskScope} from './risk-scope.js';
+import type {TradeQueryCoverage,TradeQueryV1} from './trade-query-picker.js';
 
-export type HistoryScope={context:{snapshotId:string;convention:string;knowledgeMode:string;contextId:string};bookIds:string[];portfolioIds:string[];tradeIds?:string[]|null};
+export type HistoryScope=RiskScope&{context:{snapshotId:string;convention:string;knowledgeMode:string;contextId:string};query?:TradeQueryV1;pricingPolicy?:unknown};
 export type HistoryPolicy={convention:string;numericalPolicy:string;basis:string;revisions:string;alignment:string;transform:string;missing:string;regimes:string;minimumSamples:number;priceTypes?:string[]};
 export type HistoryCapabilities={guided:{profile:Omit<HistoryPolicy,'minimumSamples'|'priceTypes'>;lookback:string;minimumSamples:number;closeTime:string;priceTypes:string[]};priceTypes:{code:string;label:string}[];profile:Omit<HistoryPolicy,'minimumSamples'>;clockPolicy:{ambiguousTime:string;invalidTime:string;resolution:string};
  calendars:{reference:unknown;label:string;from:string;to:string;clock:string;clockRule:{kind:string;ianaZone:string|null;fixedOffsetSeconds:number|null;tzdbVersion:string|null};windows:{code:string;label:string;from:string;to:string;covered:boolean}[];setupError:string|null}[];
@@ -15,7 +17,7 @@ export type HistoryManifest={id:string;forecast:{contextId:string;valuationAt:st
  samples:{id:string;from:Endpoint;to:Endpoint;changes:string[]}[];rejected:{id:string;from:Endpoint;to:Endpoint;issues:{factorId:string;endpoint:string;reason:string}[]}[];
  available:boolean;unavailableReason:string|null};
 export type HistoryReport={manifest:HistoryManifest;request:HistoryRequest;context:{contextId:string;knownAt:string;effectiveOn:string;knownThrough:number};asOf:string;snapshotId:string;engineVersion:string;
- selection:HistoryScope;scope:{bookIds:string[];portfolioIds:string[];tradeIds?:string[]|null};excludedPositions:ExcludedPosition[];columns:{id:string;factor:RiskFactor;state:string}[];
+ selection:HistoryScope;scope:{query?:TradeQueryV1;bookIds:string[];portfolioIds:string[];tradeIds?:string[]|null};queryCoverage?:TradeQueryCoverage|null;excludedPositions:ExcludedPosition[];columns:{id:string;factor:RiskFactor;state:string}[];
  coverage:{available:boolean;historyAvailable:boolean;portfolioComplete:boolean;factors:number;sessions:number;samples:number;rejected:number;minimumSamples:number;unavailableReason:string|null}};
 
 const canonical=(value:unknown)=>JSON.stringify(value,(_key,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v);
@@ -24,14 +26,12 @@ export function validateFactorHistory(report:HistoryReport,expected?:HistoryRequ
 
  const bad=()=>Error('The factor history has inconsistent context, interval or column coverage. Reread its captured inputs.');
  const m=report?.manifest,c=report?.coverage,scope=report?.request?.scope,selection=report?.selection;
- const same=(a:string[],b:string[])=>{const x=[...a].sort(),y=[...b].sort();return x.length===y.length&&x.every((v,i)=>v===y[i]);};
- const trades=(a:string[]|null|undefined,b:string[]|null|undefined)=>a==null&&b==null||Array.isArray(a)&&Array.isArray(b)&&a.length>0&&same(a,b);
  if(!m||!c||!scope||!selection||!/^[0-9a-f]{64}$/.test(m.id)||m.id!==report.request.expectedManifestId||m.policy?.convention!=='dated_factor_common_session_changes_v1'||
   m.forecast.contextId!==report.context?.contextId||m.forecast.contextId!==scope.context?.contextId||report.snapshotId!==scope.context.snapshotId||
   !Array.isArray(m.columns)||!m.columns.length||!Array.isArray(report.columns)||!Array.isArray(m.sessions)||m.sessions.length<2||
   !Array.isArray(m.samples)||!Array.isArray(m.rejected)||!Array.isArray(report.excludedPositions))throw bad();
- if(!trades(selection.tradeIds,scope.tradeIds)||selection.context.contextId!==scope.context.contextId||selection.context.snapshotId!==scope.context.snapshotId)throw bad();
- if(expected&&(!same(selection.bookIds,expected.scope.bookIds)||!same(selection.portfolioIds,expected.scope.portfolioIds)||!trades(scope.tradeIds,expected.scope.tradeIds)||
+ if(!sameRiskScope(selection,scope)||selection.context.contextId!==scope.context.contextId||selection.context.snapshotId!==scope.context.snapshotId)throw bad();
+ if(expected&&(!sameRiskScope(selection,expected.scope)||!sameRiskScope(scope,expected.scope)||
   scope.context.contextId!==expected.scope.context.contextId||scope.context.snapshotId!==expected.scope.context.snapshotId||
   ['from','to','closeTime','ambiguousTime','invalidTime','policy','calendar','pricingPolicy'].some(key=>canonical(report.request[key as keyof HistoryRequest])!==canonical(expected[key as keyof HistoryRequest]))))throw bad();
  validateHistoryPrices(m,report.request.policy);
@@ -41,7 +41,7 @@ export function validateFactorHistory(report:HistoryReport,expected?:HistoryRequ
   windows.size!==m.sessions.length-1||new Set(m.sessions.map(s=>s.close)).size!==m.sessions.length||
   c.factors!==ids.length||c.sessions!==m.sessions.length||c.samples!==m.samples.length||c.rejected!==m.rejected.length||
   c.minimumSamples!==m.policy.minimumSamples||c.historyAvailable!==m.available||c.available&&(!m.available||!c.portfolioComplete||report.excludedPositions.length>0)||
-  !same(report.scope.bookIds,scope.bookIds)||!same(report.scope.portfolioIds,scope.portfolioIds)||!trades(report.scope.tradeIds,scope.tradeIds))throw bad();
+  !Array.isArray(report.scope.bookIds)||!sameRiskScope(report.scope,scope)||!reportMatchesRiskScope({tradeIds:report.scope.tradeIds,queryCoverage:report.queryCoverage},scope))throw bad();
  for(const row of [...m.samples,...m.rejected]){
   const key=window(row.from?.at,row.to?.at);
   if(!windows.delete(key)||seen.has(row.id)||!Array.isArray(row.from?.marks)||!Array.isArray(row.to?.marks)||row.from.marks.length!==ids.length||row.to.marks.length!==ids.length)throw bad();

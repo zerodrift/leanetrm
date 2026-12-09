@@ -36,13 +36,15 @@ const setup=`(async()=>{window.calls=[];window.actor='risk';window.failSave=fals
  window.api=async(path,body)=>{calls.push({path,body});
   if(path==='portfolio/pnl/policies')return {accounting:'accounting',attribution:'greeks',factors:'factors',
    factorBump:{offered:{ticks:1,priceSteps:2,absoluteTolerance:'0.000001',deltaRelativeTolerance:'0.15',gammaRelativeTolerance:'0.1'},ticks:{min:1,max:1000},priceSteps:[2,4]},clockPolicy:'clock',timeModes:[{id:'one_calendar_day_model_decay_v1',label:'One-day model decay'},{id:'opening_to_closing_clock_v1',label:'Opening-to-closing time roll'}],
+   endpointQueryPolicies:[{id:'union_with_reclassified',label:'Union of opening & closing matches (track reclassified)',description:'Values trades matching at either endpoint and labels reclassified positions explicitly.'},{id:'closing_membership',label:'Closing-date matches only',description:'Values trades matching the query at closing and counts excluded opening matches.'}],
    clocks:[{code:'UTC',kind:'fixed_offset',fixedOffsetSeconds:0,ianaZone:null,tzdbVersion:null}]};
   if(path==='portfolio/pnl/run')return {report,...capture};if(path==='portfolio/pnl/saved')return saved;if(path.startsWith('portfolio/pnl/saved/'))return stored;
   if(path==='amounts/display'&&display)return body.map(display);
   if(path==='time/inspect')return {candidates:window.timeCandidates??[{instant:body.localTime+(body.localTime.length===16?':00Z':'Z'),offset:'+00:00'}]};
   if(path==='portfolio/pnl/save'){if(failSave)throw typeof failSave==='string'?Object.assign(Error('refused'),{code:failSave}):Error('connection lost');return {report,name:body.name,resultHash:'hash'};}throw Error(path);};
+ window.queryScope={version:1,mode:'query',scope:{portfolioIds:[],bookIds:['11111111-1111-4111-8111-111111111111']}};
  window.options={api,act:f=>{window.lastWork=f().catch(e=>errors.push(e.message));return lastWork;},busy:()=>false,canRun:()=>true,identity:()=>actor,zone:()=>'UTC',convention:()=>convention,frames:()=>frames,selected:()=>selectedFrame,
-  scope:()=>({bookIds:['book'],portfolioIds:[],tradeIds:null}),knownAt:()=>'2026-11-01T00:00:07.1234567Z',instant:x=>x,changed(){}};
+  scope:()=>({query:window.queryScope}),knownAt:()=>'2026-11-01T00:00:07.1234567Z',instant:x=>x,changed(){}};
  window.desk=setupPnlView(document.querySelector('#host'),options);await desk.load();desk.sync(true);
  window.field=label=>[...document.querySelectorAll('.pnl-controls label')].find(e=>e.firstChild.textContent===label)?.querySelector('select,input,output');
  window.button=text=>[...document.querySelectorAll('button')].find(b=>b.textContent===text);
@@ -51,7 +53,7 @@ const setup=`(async()=>{window.calls=[];window.actor='risk';window.failSave=fals
  window.texts=selector=>[...document.querySelectorAll(selector)].map(e=>e.textContent);
  window.rows=selector=>[...document.querySelectorAll(selector)].map(row=>[...row.cells].map(cell=>cell.textContent));
  window.pick=(label,value)=>{const control=field(label);control.value=value;control.dispatchEvent(new Event('change'));};
- window.run=async()=>{field('Prior date').value='opening';field('Current date').value='closing';button('Run P&L').click();await lastWork;};})()`;
+ window.run=async()=>{field('Prior date').value='opening';field('Current date').value='closing';const ep=field('Endpoint membership');if(ep&&!ep.closest('label').hidden&&!ep.value&&ep.options.length>1){ep.value='union_with_reclassified';ep.dispatchEvent(new Event('change'));}button('Run P&L').click();await lastWork;};})()`;
 const page=body=>withBrowserPage('<div id="host"></div>',body);
 
 test('fee reconciliation shows unpaid, paid, revisions and incomplete assessments separately from gross P&L',browser,()=>page(async evaluate=>{
@@ -196,7 +198,7 @@ test('the dates are the header convention\'s business days, named once by their 
  // It is written when it changes, not on every read, so that it is announced once.
  assert.equal(await evaluate("(async()=>{const written=field('Close convention').firstChild;await desk.load();return field('Close convention').firstChild===written;})()"),true);
  assert.deepEqual(await evaluate("[...document.querySelectorAll('#host > .pnl-controls > label:not([hidden])')].map(e=>e.firstChild.textContent)"),
-  ['Close convention','Prior date','Current date','Knowledge view','Known as of · UTC','Time effect']);
+  ['Close convention','Prior date','Current date','Knowledge view','Known as of · UTC','Endpoint membership','Time effect']);
  await evaluate("frames=[{id:'a',at:'2026-01-01T21:00:00Z',label:'Jan 1, 2026',session:'evening'},{id:'w',at:'2026-01-02T12:00:00Z',label:'Working snapshot · Jan 2, 12:00',session:null},"+
   "{id:'b',at:'2026-01-02T21:00:00Z',label:'Jan 2, 2026',session:'evening'},{id:'c',at:'2026-01-05T21:00:00Z',label:'Jan 5, 2026',session:'evening'}];selectedFrame='c';desk.reset();desk.load()");
  assert.deepEqual(await evaluate("[...field('Current date').options].map(o=>o.text)"),['Choose a date…','Jan 1, 2026','Working snapshot · Jan 2, 12:00','Jan 2, 2026','Jan 5, 2026']);
@@ -239,7 +241,7 @@ test('the calendar clock is asked only for one calendar day from a working snaps
  // A recorded close as the prior date: nothing to ask.
  assert.deepEqual(await evaluate(`[field('Prior date').value,${asked}]`),['opening',false]);
  // A working snapshot as the prior date: the clock is asked, nothing is chosen for the person, and a run without it is not sent.
- await evaluate("pick('Prior date','w')");
+ await evaluate("pick('Prior date','w');pick('Endpoint membership','union_with_reclassified')");
  assert.deepEqual(await evaluate(`[${asked},field('Calendar clock').value,[...field('Calendar clock').options].map(o=>o.text)]`),[true,'',['Choose a clock…','UTC']]);
  await evaluate("button('Run P&L').click();lastWork");
  assert.deepEqual(await evaluate("[errors,calls.filter(c=>c.path==='portfolio/pnl/run').length,document.querySelector('[role=status]').textContent]"),
@@ -820,4 +822,49 @@ test('sticky-moneyness P&L report formats 30-digit vol decimals, huge Greek rati
  const decayTitle=await evaluate("document.querySelector('.pnl-time .pnl-money').title");
  assert.equal(decayText,'-1,836.682');
  assert.equal(decayTitle,'-1836.68237404654315');
+}));
+
+test('dynamic P&L requires an explicit endpoint membership policy with zero silent default, hides it on explicit_trades, and renders plain queryCoverage and reclassified labels',browser,()=>page(async evaluate=>{
+ await evaluate(setup);
+ assert.equal(await evaluate("field('Endpoint membership').value"),'','no silent default endpoint policy is preselected');
+ await evaluate("field('Prior date').value='opening';field('Current date').value='closing';button('Run P&L').click();lastWork");
+ assert.deepEqual(await evaluate("[calls.filter(c=>c.path==='portfolio/pnl/run').length,errors]"),[0,['Choose an endpoint membership policy before running dynamic P&L.']]);
+ await evaluate(`errors.length=0;
+  report.queryCoverage={mode:'query',endpointQueryPolicy:'union_with_reclassified',openingMatchedCount:2,closingMatchedCount:2,evaluatedTradeCount:3,reclassifiedInCount:1,reclassifiedOutCount:1,excludedOpeningMatchCount:0,openingResolvedSetSha256:'a'.repeat(64),closingResolvedSetSha256:'b'.repeat(64),omittedProducts:[{product:'operating_right',label:'Power operating right',requiredPermission:'ReadPhysical'}]};
+  report.positions[0].endpointMembership='reclassified_in';
+  report.positions[2].endpointMembership='reclassified_out';
+  pick('Endpoint membership','union_with_reclassified');
+  button('Run P&L').click();lastWork`);
+ const dynamicCall=await evaluate("calls.filter(c=>c.path==='portfolio/pnl/run').at(-1).body");
+ assert.equal(dynamicCall.endpointQueryPolicy,'union_with_reclassified');
+ assert.equal(dynamicCall.query.mode,'query');
+ const pageText=await evaluate("document.querySelector('#host').textContent");
+ assert.match(pageText,/Union with reclassified trades/);
+ assert.match(pageText,/3 evaluated trades/);
+ assert.match(pageText,/Reclassified in/);
+ assert.match(pageText,/Reclassified out/);
+ assert.match(pageText,/Power operating right/);
+ assert.doesNotMatch(pageText,/reclassified_in|reclassified_out|union_with_reclassified|operating_right/);
+ // Switching to explicit_trades hides the endpoint membership selector and omits endpointQueryPolicy.
+ await evaluate("window.queryScope={version:1,mode:'explicit_trades',scope:{portfolioIds:[],bookIds:['11111111-1111-4111-8111-111111111111']},tradeIds:['22222222-2222-4222-8222-222222222222']};desk.sync(true);");
+ assert.equal(await evaluate("field('Endpoint membership').closest('label').hidden"),true);
+ await evaluate("errors.length=0;button('Run P&L').click();lastWork");
+ const explicitCall=await evaluate("calls.filter(c=>c.path==='portfolio/pnl/run').at(-1).body");
+ assert.equal(explicitCall.query.mode,'explicit_trades');
+ assert.equal('endpointQueryPolicy' in explicitCall,false);
+}));
+
+test('scopeMode keeps endpoint membership hidden during explicit_trades transitions while scope() is refreshing',browser,()=>page(async evaluate=>{
+ await evaluate(setup);
+ await evaluate(`(async()=>{
+  const host2=document.createElement('div');document.body.append(host2);
+  let mode='explicit_trades';
+  const view2=setupPnlView(host2,{...options,scope:()=>{throw Error('Refreshing scope');},scopeMode:()=>mode});
+  await view2.load();view2.sync(false);
+  window._epField2=host2.querySelector('#pnl-endpoint-query-policy').closest('label');
+  window._epHiddenDuringTransition=window._epField2.hidden;
+  mode='query';view2.sync(false);
+  window._epHiddenAfterQuery=window._epField2.hidden;
+ })()`);
+ assert.deepEqual(await evaluate('[window._epHiddenDuringTransition,window._epHiddenAfterQuery]'),[true,false]);
 }));

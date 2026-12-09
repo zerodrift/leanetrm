@@ -56,6 +56,26 @@ ledger facts recognized under the two cutoffs. A fee balance bridge may restate
 its opening to explain changes in unpaid balances, but labels that adjustment
 separately and does not substitute this shape for gross economic P&L.
 
+## Trade Query scope and explicit endpoint membership (D580 Phase 3)
+
+On PR branch `feat/trade-query-builder-phase3`, `POST /api/portfolio/pnl/run`
+accepts canonical `query` (`trade_query_v1`, see [trade-query.md](trade-query.md))
+and refuses legacy standalone `bookIds`/`portfolioIds`/`tradeIds` with
+`400 request_format` (D541). Dynamic queries (`mode: "query"`) MUST specify an
+explicit `endpointQueryPolicy` (`"union_with_reclassified"` or
+`"closing_membership"`): omitted or unrecognized values refuse with
+`422 pnl_endpoint_query_policy` (zero silent defaults). Under
+`"union_with_reclassified"`, trades matching at either endpoint are valued and
+labeled per holding (`both`, `opening_only`, `closing_only`, `reclassified_in`,
+`reclassified_out`, `cash_only`); under `"closing_membership"`, only closing
+matches are evaluated and `queryCoverage.excludedOpeningMatchCount` states how
+many opening-only matches were excluded. Explicit trade lists
+(`mode: "explicit_trades"`) require `endpointQueryPolicy` to be omitted/`null`
+and value the exact selected trades at both endpoints. Summary counts
+(`reclassifiedInCount`, `reclassifiedOutCount`, `evaluatedTradeCount`) derive
+directly from valued holdings (`HeldAtOpening` / `HeldAtClosing`) so summary
+metrics match per-row `endpointMembership` labels.
+
 ## Current explain and volatility policy
 
 P&L explain is incomplete. Current reporting reconciles endpoint value, cash and

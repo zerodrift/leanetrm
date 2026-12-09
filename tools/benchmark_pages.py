@@ -18,7 +18,7 @@ from urllib.parse import urlencode
 from uuid import uuid4
 
 from owned_process import stop_owned_group
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, initial_frame, whole_scope_query
 from check_risk_jobs_db import provision_worker
 from preview_fixture import fixture, trading_fixture
 
@@ -59,7 +59,7 @@ def seed_dashboard(
     }
     catalog = risk.call(
         "portfolio/risk/catalog",
-        {"context": current, "bookIds": [], "portfolioIds": []},
+        {"context": current, "query": whole_scope_query()},
     )
     retained = {
         **current,
@@ -69,7 +69,7 @@ def seed_dashboard(
     books = sorted(b["bookId"] for b in catalog["books"])
     held = risk.call(
         "portfolio/risk/catalog",
-        {"context": retained, "bookIds": books, "portfolioIds": []},
+        {"context": retained, "query": whole_scope_query(book_ids=books)},
     )
     targets = {t["id"]: t for t in held["scenarioTargets"]}
     units = {
@@ -83,7 +83,7 @@ def seed_dashboard(
             "definitionId": None,
             "expectedVersion": None,
             "name": "Synthetic benchmark delta",
-            "bookIds": books,
+            "query": whole_scope_query(book_ids=books),
             "preset": "held_contracts",
             "sizes": [{"unit": unit, "size": "0.5"} for unit in units.values()],
             "volatilityDynamics": "sticky_strike_v1",

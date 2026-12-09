@@ -172,7 +172,7 @@ internal static class CurveRiskAxisChecks
         var ownedRisk=PortfolioJointCalculation.Calculate(owned,ownedJoint,[],RiskDetail.Holdings,default);
         if(ownedRisk.Derivatives.Any(d=>d.Positions.Length!=3||d.Positions.Select(p=>p.Position.Owner).Distinct().Count()!=3))
             throw new Exception("Portfolio derivative aggregation lost distinct independent owners.");
-        var riskRequest=new PortfolioRiskRequest(new(frame.Id,null,"current"),[originalHolding.BookId],[],[],PortfolioRiskPreview.Convention,
+        var riskRequest=new PortfolioRiskRequest(new(frame.Id,null,"current"),TradeQuery.WholeScope([originalHolding.BookId],[]),[],PortfolioRiskPreview.Convention,
             RiskEngine.ExactNumericalPolicy,policy,Detail:"holdings",Stress:[]);
         var books=ImmutableArray.Create(System.Text.Json.JsonSerializer.SerializeToElement(new{id=originalHolding.BookId,name="Synthetic book"}));
         var shown=PortfolioRiskPreview.Calculate(new(riskRequest,RiskDetail.Holdings,[originalHolding.BookId],books,owned,[],[],[]){Joint=ownedJoint},default);

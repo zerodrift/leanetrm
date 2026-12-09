@@ -145,7 +145,7 @@ internal static class CurveVolTermStructureApiChecks
         var choices=RiskPricingPolicies.Choices(true,true);
         if(!choices.Any(c=>RiskPricingPolicies.Same(c.PricingPolicy,unified)))
             throw new Exception("Risk does not offer the explicitly selected unified heat-rate source.");
-        var chosen=RiskPricingPolicies.Resolve(unified,true,null);
+        var chosen=RiskPricingPolicies.Resolve(unified,true,isWholeBookScope:true);
         if(!RiskPricingPolicies.Same(chosen,unified))throw new Exception("Risk changed the stated heat-rate source.");
         stated["heatRateCalls"]!["source"]="unknown";
         var invalid=JsonSerializer.Deserialize<PortfolioValuationPolicy>(stated.ToJsonString(),RiskJobs.Json)!;
@@ -153,7 +153,7 @@ internal static class CurveVolTermStructureApiChecks
         catch(MarketDataException error)when(error.Code=="portfolio_policy"){}
         stated["heatRateCalls"]=null;
         var explicitNull=JsonSerializer.Deserialize<PortfolioValuationPolicy>(stated.ToJsonString(),RiskJobs.Json)!;
-        try{RiskPricingPolicies.Resolve(explicitNull,true,null);throw new Exception("An explicitly null heat-rate policy was admitted.");}
+        try{RiskPricingPolicies.Resolve(explicitNull,true,isWholeBookScope:true);throw new Exception("An explicitly null heat-rate policy was admitted.");}
         catch(MarketDataException error)when(error.Code=="portfolio_policy"){}
         foreach(var malformed in new[]{"{}","{\"version\":\"heat_rate_call_mark_source_v1\"}","{\"source\":\"curve_marks_log_return_held_v1\"}",
             "{\"version\":null,\"source\":\"curve_marks_log_return_held_v1\"}","{\"version\":\"heat_rate_call_mark_source_v1\",\"source\":null}",
@@ -163,7 +163,7 @@ internal static class CurveVolTermStructureApiChecks
             try
             {
                 var candidate=JsonSerializer.Deserialize<PortfolioValuationPolicy>(stated.ToJsonString(),RiskJobs.Json)!;
-                RiskPricingPolicies.Resolve(candidate,true,null);
+                RiskPricingPolicies.Resolve(candidate,true,isWholeBookScope:true);
                 throw new Exception("A malformed heat-rate policy was admitted: "+malformed);
             }
             catch(JsonException){}

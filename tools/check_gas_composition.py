@@ -5,7 +5,7 @@ from decimal import Decimal
 from fractions import Fraction
 from uuid import uuid4
 
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, initial_frame, whole_scope_query
 from preview_fixture import futures_brokers, held_gas_measures, trade_booking
 from synthetic_side_calendars import side_calendar_policy
 
@@ -69,19 +69,19 @@ def run_checks(
     print('PASS gas shares blotter, exact individual selection and retained side terms; no receipt/delivery quantity double counting',flush=True)
     c.call('profile',{'profile':'risk'})
     c.select_inputs(report['context'])
-    gas_only=c.call('portfolio/risk/catalog',{'context':retained,'bookIds':[body['bookId']],'portfolioIds':[]})
+    gas_only=c.call('portfolio/risk/catalog',{'context': retained, 'query': whole_scope_query(book_ids=[body['bookId']])})
     assert not gas_only['excludedPositions'] and any(f['id'] in gas_only['heldContractTargets'] for f in gas_only['scenarioTargets'])
     if query is not None:
         query(f"CREATE POLICY synthetic_gas_risk_hidden ON trading.gas_instruments AS RESTRICTIVE FOR SELECT TO openetrm_runtime USING(instrument_id<>'{booked['instrumentId']}');")
         try:
-            refused=c.call('portfolio/risk/catalog',{'context':retained,'bookIds':[body['bookId']],'portfolioIds':[]},expected=422)
+            refused=c.call('portfolio/risk/catalog',{'context': retained, 'query': whole_scope_query(book_ids=[body['bookId']])},expected=422)
             assert refused['code']=='risk_contract',refused
         finally:
             query('DROP POLICY synthetic_gas_risk_hidden ON trading.gas_instruments;')
         for hidden_slot in (2,0):
             query(f"CREATE POLICY synthetic_gas_member_hidden ON trading.gas_component_terms AS RESTRICTIVE FOR SELECT TO openetrm_runtime USING(NOT(instrument_id='{booked['instrumentId']}' AND slot={hidden_slot}));")
             try:
-                refused=c.call('portfolio/risk/catalog',{'context':retained,'bookIds':[body['bookId']],'portfolioIds':[]},expected=422)
+                refused=c.call('portfolio/risk/catalog',{'context': retained, 'query': whole_scope_query(book_ids=[body['bookId']])},expected=422)
                 assert refused['code']=='gas_program_membership',refused
                 refused=c.call('gas/composition/editor',{'context':context,'tradeId':booked['tradeId']},expected=422)
                 assert refused['code']=='gas_program_membership',refused
@@ -142,7 +142,7 @@ def run_checks(
           RAISE EXCEPTION 'unbound_gas_scope_accepted';
           EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'knowledge_coverage' THEN RAISE;END IF;END;END $test$;""")
     c.call('profile',{'profile':'risk'})
-    risk=c.call('portfolio/risk/catalog',{'context':shared,'bookIds':[],'portfolioIds':[]})
+    risk=c.call('portfolio/risk/catalog',{'context': shared, 'query': whole_scope_query()})
     assert not any(e['tradeId']==booked['tradeId'] for e in risk['excludedPositions'])
     assert len({f['id'] for f in risk['factors']})==len(risk['factors']), 'Shared gas factors must appear once'
     if run_worker is not None:
@@ -150,8 +150,7 @@ def run_checks(
         gas_curve=next(p['valuation']['curve'] for p in cat['locations']
                        if all(p[key]==receipt[key] for key in ('pipeline','zone','deliveryPoint','product')))
         factor=next(f for f in risk['scenarioTargets'] if f['kind']=='contract' and f['factor']['target']['curve']['code']==gas_curve and f['id'] in risk['heldContractTargets'])
-        request={'context':{**shared,'knowledgeMode':'retained','contextId':mixed['context']['contextId']},'bookIds':[],'portfolioIds':[],'bumps':[{'factor':factor['factor'],'size':'0.1','convention':risk['bumpConvention']}],
-                 'convention':risk['convention'],'numericalPolicy':risk['numericalPolicy'],'pricingPolicy':risk['pricingPolicy'],'stress':[]}
+        request={'context': {**shared,'knowledgeMode':'retained','contextId':mixed['context']['contextId']}, 'query': whole_scope_query(), 'bumps': [{'factor':factor['factor'],'size':'0.1','convention':risk['bumpConvention']}], 'convention': risk['convention'], 'numericalPolicy': risk['numericalPolicy'], 'pricingPolicy': risk['pricingPolicy'], 'stress': []}
         c.select_inputs(mixed['context'])
         interactive=c.call('portfolio/risk',request)
         from check_trade_risk import selected_scope

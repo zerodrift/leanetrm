@@ -17,7 +17,7 @@ internal static class HistoricalRiskContractChecks
         var historyPolicy=new RiskHistoryPolicy(RiskHistoryPolicy.Version1,CurveModel.NumericalPolicy,RiskHistoryPolicy.Raw,RiskHistoryPolicy.Heads,
             RiskHistoryPolicy.ExactCloses,RiskHistoryPolicy.Absolute,RiskHistoryPolicy.Complete,RiskHistoryPolicy.Fixed,2);
         var reference=new ReferenceKey(new(Guid.NewGuid(),Guid.NewGuid()),"calendar");
-        var history=new PortfolioHistoryRequest(new(context,[Guid.NewGuid()],[],[Guid.NewGuid()]),pricing,historyPolicy,reference,
+        var history=new PortfolioHistoryRequest(new(context,TradeQuery.ExplicitTrades([Guid.NewGuid()],[],[Guid.NewGuid()])),pricing,historyPolicy,reference,
             "2026-01-01","2026-02-01","16:00:00","reject","reject",new('a',64));
         var policy=new HistoricalRiskPolicy(HistoricalRiskPolicy.Version1,HistoricalRiskPolicy.Numerics,HistoricalRiskPolicy.Session,
             HistoricalRiskPolicy.Sampling,HistoricalRiskPolicy.Quantile,HistoricalRiskPolicy.Tail,HistoricalRiskPolicy.Valuation,"0.99");
@@ -32,7 +32,7 @@ internal static class HistoricalRiskContractChecks
         var normal=new PortfolioParametricRequest(history,normalPolicy,fd);
         Reject("risk_historical_scope",()=>PortfolioRiskPreview.ValidateHistorical(outer with{Parametric=normal},spec));
         Reject("risk_historical_scope",()=>PortfolioRiskPreview.ValidateHistorical(outer with{Detail="books"},spec));
-        Reject("risk_historical_scope",()=>PortfolioRiskPreview.ValidateHistorical(outer with{TradeIds=[]},spec));
+        Reject("risk_historical_scope",()=>PortfolioRiskPreview.ValidateHistorical(outer with{Query=TradeQuery.WholeScope([Guid.NewGuid()],[])},spec));
         Reject("risk_historical_scope",()=>PortfolioRiskPreview.ValidateHistorical(outer,spec with{History=history with{ExpectedManifestId=null}}));
         var comparison=new HistoricalParametricComparison(normalPolicy,fd);var compared=spec with{Comparison=comparison};
         PortfolioRiskPreview.ValidateHistorical(PortfolioRiskPreview.HistoricalRequest(compared),compared);

@@ -44,7 +44,7 @@ def verify_samples(report,paths):
 
 def request(client,manifest,paths,seed='42'):
     _,base=selected_request(client)
-    scope={key:base[key] for key in ('context','bookIds','portfolioIds')}
+    scope={key:base[key] for key in ('context','query')}
     catalog=client.call('portfolio/risk/catalog',scope,timeout=300)
     history=client.call('portfolio/risk/history',{'scope':scope,'pricingPolicy':catalog['pricingPolicy'],
         'policy':{**catalog['history']['profile'],'minimumSamples':60},

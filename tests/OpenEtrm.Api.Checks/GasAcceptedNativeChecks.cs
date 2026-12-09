@@ -50,7 +50,7 @@ internal static class GasAcceptedNativeChecks
                 throw new Exception("A future receipt must retain its exact native title business reference and holding kind without a fabricated opening position.");
             await EconomicRiskNativeChecks.VerifyGasSamples(database,connection,data,frame,[f.Id("bookId")],pricing,request,f.Text("expectedHistoricalVar"),ct,[..future]);
             await EconomicWorkerChecks.Submit(database,connection,data,frame,
-                new(new(frame.Id,TradingBlotter.Convention,"retained",context),[f.Id("bookId")],[],null),pricing,request,prepared,path,ct);
+                new(new(frame.Id,TradingBlotter.Convention,"retained",context),TradeQuery.WholeScope([f.Id("bookId")],[])),pricing,request,prepared,path,ct);
             return true;
         },default);
         Console.WriteLine("PASS accepted native gas API: exact actual movements and stated remainders, original and zero-opening receipt owners, independent carry/tail oracle and retained worker submission");

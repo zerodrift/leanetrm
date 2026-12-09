@@ -35,7 +35,7 @@ def historical_shifts(manifest, query, factors, day, convention):
 
 def run(manifest, query, admin, risk, worker, barrier):
     _, base = selected_request(risk)
-    catalog = risk.call('portfolio/risk/catalog', {k:base[k] for k in ('context','bookIds','portfolioIds')})
+    catalog = risk.call('portfolio/risk/catalog', {k:base[k] for k in ('context','query')})
     selected = [f for f in catalog['factors'] if f['role']=='DailySettlement' and f['quote']=='test_gas_outright']
     assert 0 < len(selected) <= 16, 'Expected native held gas settlement quotes in the fixture'
     original = risk.call('portfolio/risk', base)

@@ -53,8 +53,8 @@ public sealed partial class PortfolioRiskPreview
     internal static PortfolioRiskRequest MonteCarloRequest(PortfolioMonteCarloRequest body)
     {
         if(body?.History?.Scope?.Context is not {} context)throw new MarketDataException("risk_monte_carlo_scope","Choose the captured history and retained holdings.");
-        return new(context,body.History.Scope.BookIds,body.History.Scope.PortfolioIds,[],Convention,RiskEngine.ExactNumericalPolicy,
-            body.History.PricingPolicy,"holdings",[],body.History.Scope.TradeIds,MonteCarlo:body);
+        return new(context,body.History.Scope.Query,[],Convention,RiskEngine.ExactNumericalPolicy,
+            body.History.PricingPolicy,"holdings",[],MonteCarlo:body);
     }
     internal static void ValidateMonteCarlo(PortfolioRiskRequest outer,PortfolioMonteCarloRequest body)
     {
@@ -70,7 +70,7 @@ public sealed partial class PortfolioRiskPreview
             outer.Bumps.IsDefault||!outer.Bumps.IsEmpty||outer.Stress.IsDefault||!outer.Stress.IsEmpty||
             outer.VolatilityBumps is {IsDefaultOrEmpty:false}||outer.VolatilityStress is {IsDefaultOrEmpty:false}||
             !body.Factors.IsDefault&&(body.Factors.Length is <1 or >MonteCarloRisk.MaximumFactors||body.Factors.Any(f=>f is null))||
-            (outer.TradeIds is {} a?string.Join(',',a.Order()):null)!=(body.History.Scope.TradeIds is {} b?string.Join(',',b.Order()):null))
+            !CompatibleRiskQueryScope(outer.Query,body.History.Scope.Query))
             throw new MarketDataException("risk_monte_carlo_scope","Monte Carlo requires one complete captured holdings scope and an exclusive unstressed full-PV method envelope.");
     }
     private static void RequireMonteCarloWork(PortfolioValuation.Prepared portfolio,AlignedFactorHistory history,PortfolioMonteCarloRequest request)

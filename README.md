@@ -146,14 +146,19 @@ linked guide defines the supported contract and limits.
   The supported futures, option, swap and PPA booking paths admit up to 100,000
   trades per workspace; the futures Blotter pivot admits up to 100,000 position
   rows (D534). Performance above 256 trades or positions remains unqualified.
-- **Reusable server-side trade query builder (D580, Phase 0–1 on PR branch
-  `feat/trade-query-builder-phase1`; Phases 2–4 on stacked branches/planned):**
-  closed `trade_query_v1` predicate contract, account-owned saved trade queries
-  under forced RLS (`0539`–`0543`), D570 per-module official-view candidate
-  resolution across all 21 booked product families (including `iso_virtual`) at
-  the active D375 knowledge cutoff, and lifted 100,000-trade SQL scope ceilings
-  across all 15 module scope functions. Blotter/UI, Risk/P&L/Margin, and
-  Settlements/API cutovers follow on stacked branches; see
+- **Reusable server-side trade query builder (D580, Phases 0–3 on PR branches
+  `feat/trade-query-builder-phase1` through `feat/trade-query-builder-phase3`;
+  Phase 4 planned):** closed `trade_query_v1` predicate contract, account-owned
+  saved trade queries under forced RLS (`0539`–`0543`), D570 per-module
+  official-view candidate resolution across all 21 booked product families
+  (including `iso_virtual`) at the active D375 knowledge cutoff, lifted
+  100,000-trade SQL scope ceilings (`0539`–`0543`, `0545`), pre-valuation
+  Blotter and `BlotterView` v7 cutover, shared GUI Trade Query Builder across
+  Blotter, Risk, P&L, Margin and Saved Risk Run Definitions, `risk.job_trades`
+  worker snapshot verification (`0544`), explicit `endpointQueryPolicy` on
+  dynamic P&L queries, and `/api/v1/trading/*` + `/api/v1/risk/*` OpenAPI
+  parity. Settlements facets, Assistant query tools, and workspace-shared
+  read-only queries (Phase 4) remain planned; see
   [trade query builder](docs/trade-query.md).
 - **Agreements, credit and confirmations:** versioned legal entities and
   counterparties, executed agreements with retained PDF evidence, product-specific

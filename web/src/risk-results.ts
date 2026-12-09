@@ -3,7 +3,8 @@ import type {ChartSpec} from './chart-view.js';
 import {riskDeltaLabel,riskGammaLabel,sensitivityFactors,sensitivityVolatilityFactors,validateDynamicsMeasures,volatilityDynamicsLabel,volFactorMeasureLabel,volFactorScopeLabel,type NativeFxRiskFactor,type RiskFactorResult,type RiskSensitivityReport,type ExcludedPosition,type VolRiskFactorResult,type VolRiskValues,type ReportingCurrencyRisk} from './risk-report.js';
 import type {RunView,RiskJob} from './risk-view.js';
 import {runExclusions,runGaps,type RunGap} from './risk-lens.js';
-import {sameRiskScope,sameTradeSelection,type RiskScope} from './risk-scope.js';
+import {reportMatchesRiskScope,sameRiskScope,sameTradeSelection,type RiskScope} from './risk-scope.js';
+import type {TradeQueryCoverage} from './trade-query-picker.js';
 import {validateJoint,jointCharts,type JointReport} from './joint-risk.js';
 import {validateHistorical,type HistoricalView} from './historical-risk.js';
 import {validateParametric,type ParametricView} from './parametric-risk.js';
@@ -17,7 +18,7 @@ export function riskMetricLabelsFor(volatilityDynamics?:string|null):Record<Risk
 }
 export const volRiskMetricLabels:Record<VolRiskMetric,string>={sensitivity:'Vega / Model sensitivity',upPnl:'Up P&L',downPnl:'Down P&L'};
 export type ReportPresentation={state:'complete'|'incomplete'|'running'|'unavailable';unassessedDays:number;excluded:ExcludedPosition[];gaps:RunGap[];
- volatilityDynamics?:string|null;
+ volatilityDynamics?:string|null;queryCoverage?:TradeQueryCoverage|null;
  factors:RiskSensitivityReport['factors'];charts:{key:string;spec:ChartSpec}[];
  volatilityFactors:VolRiskFactorResult[];volatilityCharts:{key:string;spec:ChartSpec}[];
  reportingCurrencyRisk?:ReportingCurrencyRisk|null;
@@ -42,8 +43,12 @@ export function reportPresentation(run:RunView,metric:RiskMetric,window?:{offset
  const reports=run.parts.flatMap(p=>p.report?[p.report]:[]);
  if(!reports.length)return {state:'unavailable',...empty};
  const first=reports[0];
- if(reports.some(r=>!sameTradeSelection(r.tradeIds,first.tradeIds))||run.scope&&reports.some(r=>!sameTradeSelection(r.tradeIds,run.scope!.tradeIds)))
+ if(reports.some(r=>!sameTradeSelection(r.tradeIds,first.tradeIds))||run.scope&&reports.some(r=>!reportMatchesRiskScope(r,run.scope)))
   throw Error('The report parts do not match the run’s selected trades. Their trade scope cannot be displayed together.');
+ const coverageKeys=new Set(reports.map(r=>r.queryCoverage?`${r.queryCoverage.predicateDigest}:${r.queryCoverage.resolvedSetSha256}`:''));
+ if(coverageKeys.size!==1)
+  throw Error('The report parts do not share one resolved trade query snapshot. Their results cannot be displayed together.');
+ const queryCoverage=first.queryCoverage??null;
  if(reports.some(r=>r.context.contextId!==run.context?.contextId||r.snapshotId!==first.snapshotId||canonical(r.scenario)!==canonical(first.scenario)))
   throw Error('The report parts do not share one retained context, close and scenario. Their results cannot be displayed together.');
  for(const r of reports)validateDynamicsMeasures(r);
@@ -59,22 +64,22 @@ export function reportPresentation(run:RunView,metric:RiskMetric,window?:{offset
  if(reports.some(r=>r.monteCarlo)){
   if(reports.length!==1||run.parts.length!==1||!first.monteCarlo)throw Error('A Monte Carlo report is one complete job and cannot be combined as sensitivity parts.');
   const monteCarlo=validateMonteCarlo(first as Parameters<typeof validateMonteCarlo>[0]);
-  return {state:gaps.length||excluded.length||unassessedDays>0||!run.scope?'incomplete':monteCarlo.result.available?'complete':'unavailable',unassessedDays,excluded,gaps,volatilityDynamics,factors:[],charts:[],volatilityFactors:[],volatilityCharts:[],monteCarlo};
+  return {state:gaps.length||excluded.length||unassessedDays>0||!run.scope?'incomplete':monteCarlo.result.available?'complete':'unavailable',unassessedDays,excluded,gaps,volatilityDynamics,queryCoverage,factors:[],charts:[],volatilityFactors:[],volatilityCharts:[],monteCarlo};
  }
  if(reports.some(r=>r.historical)){
   if(reports.length!==1||run.parts.length!==1||!first.historical)throw Error('A historical report is one complete job and cannot be combined as sensitivity parts.');
   const historical=validateHistorical(first as Parameters<typeof validateHistorical>[0]);
-  return {state:gaps.length||excluded.length||unassessedDays>0||!run.scope?'incomplete':historical.result.available?'complete':'unavailable',unassessedDays,excluded,gaps,volatilityDynamics,factors:[],charts:[],volatilityFactors:[],volatilityCharts:[],historical};
+  return {state:gaps.length||excluded.length||unassessedDays>0||!run.scope?'incomplete':historical.result.available?'complete':'unavailable',unassessedDays,excluded,gaps,volatilityDynamics,queryCoverage,factors:[],charts:[],volatilityFactors:[],volatilityCharts:[],historical};
  }
  if(reports.some(r=>r.parametric)){
   if(reports.length!==1||run.parts.length!==1||!first.parametric)throw Error('A parametric report is one complete job and cannot be combined as sensitivity parts.');
   const parametric=validateParametric(first as Parameters<typeof validateParametric>[0]);
-  return {state:gaps.length||excluded.length||unassessedDays>0||!run.scope?'incomplete':parametric.result.available?'complete':'unavailable',unassessedDays,excluded,gaps,volatilityDynamics,factors:[],charts:[],volatilityFactors:[],volatilityCharts:[],parametric};
+  return {state:gaps.length||excluded.length||unassessedDays>0||!run.scope?'incomplete':parametric.result.available?'complete':'unavailable',unassessedDays,excluded,gaps,volatilityDynamics,queryCoverage,factors:[],charts:[],volatilityFactors:[],volatilityCharts:[],parametric};
  }
  if(reports.some(r=>r.joint)){
   if(reports.length!==1||run.parts.length!==1)throw Error('A joint report is one complete job and cannot be combined as sensitivity parts.');
   const joint=validateJoint(first);
-  return {state:gaps.length||excluded.length||unassessedDays>0||!run.scope?'incomplete':'complete',unassessedDays,excluded,gaps,volatilityDynamics,factors:[],volatilityFactors:[],volatilityCharts:[],joint,charts:jointCharts(joint,joint.kind==='scenarios'?'loss':metric==='gamma'?'gamma':'delta',volatilityDynamics)};
+  return {state:gaps.length||excluded.length||unassessedDays>0||!run.scope?'incomplete':'complete',unassessedDays,excluded,gaps,volatilityDynamics,queryCoverage,factors:[],charts:jointCharts(joint,joint.kind==='scenarios'?'loss':metric==='gamma'?'gamma':'delta',volatilityDynamics),volatilityFactors:[],volatilityCharts:[],joint};
  }
  const factors=reports.flatMap(sensitivityFactors);
  if(new Set(factors.map(f=>f.factor.id)).size!==factors.length)throw Error('This run states a factor more than once. Its results cannot be displayed together.');
@@ -145,7 +150,7 @@ export function reportPresentation(run:RunView,metric:RiskMetric,window?:{offset
  const fxRiskSet=new Set(reports.map(r=>canonical((r as RiskSensitivityReport).fxRisk??null)));
  if(fxRiskSet.size!==1)
   throw Error('The report parts do not share one native FX sensitivity result. Their results cannot be displayed together.');
- return {state:gaps.length||excluded.length||unassessedDays>0||!run.scope?'incomplete':'complete',unassessedDays,excluded,gaps,volatilityDynamics,factors,charts,volatilityFactors,volatilityCharts,reportingCurrencyRisk:(first as RiskSensitivityReport).reportingCurrencyRisk??null,fxRisk:(first as RiskSensitivityReport).fxRisk??null};
+ return {state:gaps.length||excluded.length||unassessedDays>0||!run.scope?'incomplete':'complete',unassessedDays,excluded,gaps,volatilityDynamics,queryCoverage,factors,charts,volatilityFactors,volatilityCharts,reportingCurrencyRisk:(first as RiskSensitivityReport).reportingCurrencyRisk??null,fxRisk:(first as RiskSensitivityReport).fxRisk??null};
 }
 
 /**

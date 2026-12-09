@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from check_booked_side_programs import runtime_query
 from check_gas_pricing import request, staged_booking
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, explicit_trades_query, initial_frame
 from preview_fixture import CURRENCY
 
 
@@ -241,7 +241,7 @@ def run_checks(url, query, manifest, run_worker, admin_load):
         endpoint = lambda context: dict(snapshotId=context['snapshotId'], convention='trading_workspace_v1', knowledgeMode='at')
         def pnl():
             cutoff = c.call('gas/quantities/read', dict(context=later, tradeId=position['tradeId'], selectionPolicy='operational_projection_v1'))['context']['knownAt']
-            request = dict(opening=endpoint(original), closing=endpoint(later), knownAt=cutoff, bookIds=[], portfolioIds=[], tradeIds=[position['tradeId']],
+            request = dict(opening=endpoint(original), closing=endpoint(later), knownAt=cutoff, query=explicit_trades_query([position['tradeId']]),
                 accountingPolicy=policies['accounting'], attributionPolicy=policies['attribution'], factorPolicy=policies['factors'], factorBump=policies['factorBump']['offered'],
                 time=dict(mode='opening_to_closing_clock_v1', policy=policies['clockPolicy'], clock=None))
             c.call('profile', dict(profile='risk'))
@@ -670,7 +670,7 @@ def worker_scope(c, query, manifest, context, booked, failures):
     c = PreviewClient(c.url)
     c.bootstrap()
     c.call('profile', dict(profile='risk'))
-    scope = dict(context={**context, 'convention': 'trading_workspace_v1'}, bookIds=[], portfolioIds=[], tradeIds=[trade])
+    scope = dict(context={**context, 'convention': 'trading_workspace_v1'}, query=explicit_trades_query([trade]))
     catalog = c.call('portfolio/risk/catalog', scope)
     request = {**scope, 'context': {**scope['context'], 'knowledgeMode': 'retained', 'contextId': catalog['context']['contextId']},
                'detail': 'holdings', 'convention': catalog['convention'], 'numericalPolicy': catalog['numericalPolicy'],
@@ -748,7 +748,7 @@ def route_values(c, context, body, booked, expected, missing, run_worker, queued
         c._cashout_probe = c.call('gas/composition/book', probe)['tradeId']
         c._cashout_probe_book = probe['bookId']
     c.call('profile', dict(profile='risk'))
-    scope = dict(context=shared, bookIds=[], portfolioIds=[], tradeIds=[trade, c._cashout_probe])
+    scope = dict(context=shared, query=explicit_trades_query([trade, c._cashout_probe]))
     catalog = c.call('portfolio/risk/catalog', scope)
     request = {**scope, 'context': {**shared, 'knowledgeMode': 'retained', 'contextId': catalog['context']['contextId']},
         'detail': 'holdings', 'convention': catalog['convention'], 'numericalPolicy': catalog['numericalPolicy'],

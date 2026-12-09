@@ -326,17 +326,67 @@ public static class RiskWorker
         payload.Remove("engineVersion");
         if(payload["convention"]?.GetValue<string>()!=PortfolioRiskPreview.Convention)
             throw new MarketDataException("risk_job_convention","The retained request requires the supported portfolio risk operation.");
-        var request=payload.Deserialize<PortfolioRiskRequest>(RiskJobs.Json)??throw new JsonException("Missing risk request.");
-        RiskJobs.RequireTradeScope(request.TradeIds,job["frame"]?["scope"]);
-        var requestContext=request.Context??throw new JsonException("Missing risk context.");
         var frame=RetainedFrames.Read(job["frame"]??throw new JsonException("Missing risk frame."));
         var catalog=job["catalogId"]!.GetValue<Guid>();var revision=job["revisionId"]!.GetValue<Guid>();
-        if(requestContext.KnowledgeMode!="retained"||requestContext.ContextId!=frame.ContextId||requestContext.SnapshotId!=frame.Id||
-            requestContext.ContextId!=job["contextId"]!.GetValue<Guid>()||frame.At!=job["valuationAt"]!.GetValue<DateTimeOffset>())
-            throw new MarketDataException("risk_job_context","The queued request and retained frame must identify the same context.");
         await using var connection=await source.OpenConnectionAsync(ct);
         await using var transaction=await connection.BeginTransactionAsync(ct);
         await using(var bind=ScheduleStore.Command(connection,"SELECT risk.bind($1,$2)",id,lease))await bind.ExecuteScalarAsync(ct);
+        var workerJobTrades=await RiskTradeScope.ReadWorkerJobTrades(connection,id,lease,ct);
+        PortfolioRiskRequest request;
+        ImmutableArray<Guid>? admittedBookIds=null;
+        ImmutableArray<Guid>? preCutoverBookIds=null;
+        ImmutableArray<Guid>? preCutoverTradeIds=null;
+        if(workerJobTrades is {} snapshot)
+        {
+            var rawBooks=payload["bookIds"]?.Deserialize<ImmutableArray<Guid>>(RiskJobs.Json)
+                ??throw new MarketDataException("risk_trade_scope","The retained job requires its admitted book scope.");
+            if(payload["portfolioIds"] is not JsonArray portfolios||portfolios.Count!=0)
+                throw new MarketDataException("risk_trade_scope","The retained job must carry canonical resolved book scope.");
+            var rawTradeIds=payload["tradeIds"]?.Deserialize<ImmutableArray<Guid>?>(RiskJobs.Json);
+            if(snapshot.Query.IsWholeBookScope)
+            {
+                if(rawTradeIds is not null)
+                    throw new MarketDataException("risk_trade_scope","A whole-book trade query job cannot carry an explicit trade subset.");
+            }
+            else
+            {
+                var expected=snapshot.Trades.Select(t=>t.TradeId).Order().ToImmutableArray();
+                if(rawTradeIds is null||!rawTradeIds.Value.Order().SequenceEqual(expected))
+                    throw new MarketDataException("risk_trade_scope","The retained job's trade fence differs from its persisted trade-revision snapshot.");
+            }
+            admittedBookIds=[..rawBooks.Order()];
+            payload.Remove("bookIds");
+            payload.Remove("portfolioIds");
+            payload.Remove("tradeIds");
+            StripInternalScopeKeys(payload["economic"]?["history"]?["scope"] as JsonObject);
+            request=payload.Deserialize<PortfolioRiskRequest>(RiskJobs.Json)??throw new JsonException("Missing risk request.");
+            var parsedRequestQuery=TradeQuery.Parse(request.Query,TradeQueryRegistry.Default.ProductCodes);
+            if(parsedRequestQuery.PredicateDigest!=snapshot.PredicateDigest)
+                throw new MarketDataException("risk_trade_scope","The retained request query differs from the persisted predicate digest.");
+            var frameScope=job["frame"]?["scope"];
+            if(frameScope?["predicateDigest"]?.GetValue<string>()!=snapshot.PredicateDigest||
+                frameScope?["resolvedSetSha256"]?.GetValue<string>()!=snapshot.ResolvedSetSha256)
+                throw new MarketDataException("risk_trade_scope","The retained frame scope differs from the persisted trade query digests.");
+            var omittedProducts=frameScope?["omittedProducts"]?.Deserialize<ImmutableArray<OmittedTradeQueryProduct>>(RiskJobs.Json)??[];
+            workerJobTrades=snapshot with{OmittedProducts=omittedProducts};
+        }
+        else
+        {
+            // Pre-cutover retained job (D541): replay read-only without rewriting stored evidence.
+            var legacyBooks=payload["bookIds"]?.Deserialize<ImmutableArray<Guid>>(RiskJobs.Json)
+                ??throw new JsonException("Missing pre-cutover bookIds.");
+            var legacyPortfolios=payload["portfolioIds"]?.Deserialize<ImmutableArray<Guid>>(RiskJobs.Json)??[];
+            var legacyTradeIds=payload["tradeIds"]?.Deserialize<ImmutableArray<Guid>?>(RiskJobs.Json);
+            RiskJobs.RequireTradeScope(legacyTradeIds,job["frame"]?["scope"]);
+            preCutoverBookIds=[..legacyBooks.Order()];
+            preCutoverTradeIds=legacyTradeIds;
+            ConvertPreCutoverPayloadToQuery(payload,legacyBooks,legacyPortfolios,legacyTradeIds);
+            request=payload.Deserialize<PortfolioRiskRequest>(RiskJobs.Json)??throw new JsonException("Missing risk request.");
+        }
+        var requestContext=request.Context??throw new JsonException("Missing risk context.");
+        if(requestContext.KnowledgeMode!="retained"||requestContext.ContextId!=frame.ContextId||requestContext.SnapshotId!=frame.Id||
+            requestContext.ContextId!=job["contextId"]!.GetValue<Guid>()||frame.At!=job["valuationAt"]!.GetValue<DateTimeOffset>())
+            throw new MarketDataException("risk_job_context","The queued request and retained frame must identify the same context.");
         var rows=await PreviewDatabase.Rows(connection,"SELECT row_to_json(t)::text FROM (SELECT * FROM market_data.revisions WHERE catalog_id=$1 AND id=$2)t",[catalog,revision],ct);
         if(rows.Length!=1)throw new PreviewDeniedException();
         var selected=rows[0];
@@ -398,7 +448,8 @@ public static class RiskWorker
         var fxTablePinsNode=job["frame"]!["fxTablePins"];
         var workerFxTables=await FxWorkspaceStore.ReadWorkerFxTables(connection,catalog,id,lease,fxTablePinsNode,ct);
         var prepared=await new PortfolioRiskPreview(database).Prepare(connection,data,frame,request,ct,markets.ToImmutable(),
-            new(connected,excluded,workerVolSurfaces,workerCurveVolBindings,workerFxTables),historyPlan,historical,retainedReport:true,retainedPriceSettings:settingsReceipts);
+            new(connected,excluded,workerVolSurfaces,workerCurveVolBindings,workerFxTables,workerJobTrades,admittedBookIds,preCutoverBookIds,preCutoverTradeIds),
+            historyPlan,historical,retainedReport:true,retainedPriceSettings:settingsReceipts);
         RiskJobs.RequireEconomicFrame(job["frame"]!["economicLifecycle"],prepared.Economic);
         if(!settingsReceipts.IsEmpty)prepared=CurveRiskSettings.Replay(prepared,settingsReceipts,ct);
         if(job["frame"]!["volatilitySettings"] is {} volatilitySettings)
@@ -424,5 +475,34 @@ public static class RiskWorker
         var loaded=new Loaded(token=>PortfolioRiskPreview.Calculate(prepared,token),context,frame.At);
         await admissions.Commit(ct);
         return loaded;
+    }
+
+    private static void StripInternalScopeKeys(JsonObject? scope)
+    {
+        if(scope is null)return;
+        scope.Remove("bookIds");
+        scope.Remove("portfolioIds");
+        scope.Remove("tradeIds");
+    }
+
+    private static void ConvertPreCutoverPayloadToQuery(JsonObject payload,ImmutableArray<Guid> bookIds,ImmutableArray<Guid> portfolioIds,ImmutableArray<Guid>? tradeIds)
+    {
+        payload.Remove("bookIds");
+        payload.Remove("portfolioIds");
+        payload.Remove("tradeIds");
+        payload["query"]=JsonSerializer.SerializeToNode(TradeQuery.FromPreCutoverScope(bookIds,portfolioIds,tradeIds),RiskJobs.Json);
+        foreach(var branch in new[]{"parametric","historical","monteCarlo","economic"})
+        {
+            if(payload[branch]?["history"]?["scope"] is JsonObject scope)
+            {
+                var b=scope["bookIds"]?.Deserialize<ImmutableArray<Guid>>(RiskJobs.Json)??[];
+                var p=scope["portfolioIds"]?.Deserialize<ImmutableArray<Guid>>(RiskJobs.Json)??[];
+                var t=scope["tradeIds"]?.Deserialize<ImmutableArray<Guid>?>(RiskJobs.Json);
+                scope.Remove("bookIds");
+                scope.Remove("portfolioIds");
+                scope.Remove("tradeIds");
+                scope["query"]=JsonSerializer.SerializeToNode(TradeQuery.FromPreCutoverScope(b,p,t),RiskJobs.Json);
+            }
+        }
     }
 }

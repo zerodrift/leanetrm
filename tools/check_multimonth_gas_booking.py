@@ -3,7 +3,7 @@ from copy import deepcopy
 from datetime import date, timedelta
 from fractions import Fraction
 from uuid import uuid4
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, explicit_trades_query, initial_frame
 from preview_fixture import trade_booking
 from synthetic_side_calendars import side_calendar_policy
 
@@ -55,7 +55,7 @@ def run_checks(url, query, manifest, run_worker):
         invalid['physicalSides'][0]['deliveryTo']=(date(2021,1,1)+timedelta(days=days)).isoformat()
         assert c.call('gas/composition/preview',invalid,expected=422)['code']=='gas_input'
     shared={**context,'convention':'trading_workspace_v1'}
-    scope=dict(context=shared,bookIds=[],portfolioIds=[],tradeIds=[booked['tradeId']])
+    scope=dict(context=shared, query=explicit_trades_query([booked['tradeId']]))
     facts=c.call('trading/positions',dict(context=shared, query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, offset=0, limit=64))
     check_native_sources(query,manifest,booked,facts['context'])
     blotter=c.call('trading/blotter',dict(context=shared,view=dict(mode='trades', query={'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, groupBy=[], measures=[], pivotConvention=None)))

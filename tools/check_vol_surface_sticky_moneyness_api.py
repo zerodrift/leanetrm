@@ -10,6 +10,7 @@
 - P&L Explain fixed-strike vs fixed-moneyness option volatility attribution + saved P&L bound-surface reauthorization."""
 from decimal import Decimal
 from uuid import uuid4
+from preview_client import whole_scope_query
 
 MODEL = 'smile_quadratic_log_moneyness_v1'
 CRR = 'american_futures_option_crr_v1'
@@ -67,12 +68,7 @@ def run_checks(*, risk, trader, editor, approver, refresh_risk_client, run_worke
 
     # 3. Sensitivity: sticky_moneyness_model_v1 vs sticky_strike_v1 on bound def_on (model_continuation_v1).
     def sens_req(pricing, dynamics=None, bump_size='0.50', extra=None):
-        body = {
-            'context': retained, 'bookIds': [book_on], 'portfolioIds': [],
-            'bumps': [{'factor': ng_factor['factor'], 'size': bump_size, 'convention': surf_cat['bumpConvention']}],
-            'convention': surf_cat['convention'], 'numericalPolicy': surf_cat['numericalPolicy'],
-            'pricingPolicy': pricing, 'stress': [], 'detail': 'holdings',
-        }
+        body = {'context': retained, 'query': whole_scope_query(book_ids=[book_on]), 'bumps': [{'factor': ng_factor['factor'], 'size': bump_size, 'convention': surf_cat['bumpConvention']}], 'convention': surf_cat['convention'], 'numericalPolicy': surf_cat['numericalPolicy'], 'pricingPolicy': pricing, 'stress': [], 'detail': 'holdings'}
         if dynamics is not None:
             body['volatilityDynamics'] = dynamics
         if extra:
@@ -131,11 +127,7 @@ def run_checks(*, risk, trader, editor, approver, refresh_risk_client, run_worke
           (combined_sm.get('volatilityDynamics'), combined_sm.get('optionWork')))
 
     # 4. Joint derivatives & joint named scenarios under sticky_moneyness_model_v1.
-    joint_deriv_req = {
-        'context': retained, 'bookIds': [book_on], 'portfolioIds': [], 'bumps': [], 'stress': [],
-        'convention': surf_cat['convention'], 'numericalPolicy': surf_cat['numericalPolicy'],
-        'pricingPolicy': surface_policy, 'volatilityDynamics': 'sticky_moneyness_model_v1', 'detail': 'books',
-        'joint': {
+    joint_deriv_req = {'context': retained, 'query': whole_scope_query(book_ids=[book_on]), 'bumps': [], 'stress': [], 'convention': surf_cat['convention'], 'numericalPolicy': surf_cat['numericalPolicy'], 'pricingPolicy': surface_policy, 'volatilityDynamics': 'sticky_moneyness_model_v1', 'detail': 'books', 'joint': {
             'convention': 'portfolio_joint_risk_v1',
             'scenarios': None,
             'derivatives': {
@@ -148,8 +140,7 @@ def run_checks(*, risk, trader, editor, approver, refresh_risk_client, run_worke
                 }],
                 'mixed': [],
             },
-        },
-    }
+        }}
     jd_sm = risk.call('portfolio/risk', joint_deriv_req, timeout=TIMEOUT)
     jd_measures = {d['formula']: d.get('measure') for d in jd_sm['joint']['derivatives']}
     check('joint derivatives under sticky_moneyness_model_v1 emit dynamics-named measures on report and derivatives',
@@ -163,11 +154,7 @@ def run_checks(*, risk, trader, editor, approver, refresh_risk_client, run_worke
 
     v_in = surf_cat['volatilityInputs'][0]
     def joint_scen_req(dynamics):
-        return {
-            'context': retained, 'bookIds': [book_on], 'portfolioIds': [], 'bumps': [], 'stress': [],
-            'convention': surf_cat['convention'], 'numericalPolicy': surf_cat['numericalPolicy'],
-            'pricingPolicy': surface_policy, 'volatilityDynamics': dynamics, 'detail': 'books',
-            'joint': {
+        return {'context': retained, 'query': whole_scope_query(book_ids=[book_on]), 'bumps': [], 'stress': [], 'convention': surf_cat['convention'], 'numericalPolicy': surf_cat['numericalPolicy'], 'pricingPolicy': surface_policy, 'volatilityDynamics': dynamics, 'detail': 'books', 'joint': {
                 'convention': 'portfolio_joint_risk_v1',
                 'scenarios': {
                     'id': 'sm_joint_check', 'version': 'v1', 'convention': 'independent_joint_absolute_curve_scenarios_v1',
@@ -178,8 +165,7 @@ def run_checks(*, risk, trader, editor, approver, refresh_risk_client, run_worke
                     }],
                 },
                 'derivatives': None,
-            },
-        }
+            }}
     js_ss = risk.call('portfolio/risk', joint_scen_req('sticky_strike_v1'), timeout=TIMEOUT)
     js_sm = risk.call('portfolio/risk', joint_scen_req('sticky_moneyness_model_v1'), timeout=TIMEOUT)
     check('joint named scenario combining curve shift + relative vol shift differs between sticky_moneyness_model_v1 and sticky_strike_v1',
@@ -231,32 +217,20 @@ def run_checks(*, risk, trader, editor, approver, refresh_risk_client, run_worke
     }, timeout=TIMEOUT)
     run_worker()
     risk_ref, _, retained_ref = refresh_risk_client()
-    ref_cat = risk_ref.call('portfolio/risk/catalog', {'context': retained_ref, 'bookIds': [book_on], 'portfolioIds': [], 'pricingPolicy': surface_policy}, timeout=TIMEOUT)
+    ref_cat = risk_ref.call('portfolio/risk/catalog', {'context': retained_ref, 'query': whole_scope_query(book_ids=[book_on]), 'pricingPolicy': surface_policy}, timeout=TIMEOUT)
     ref_vol_target = ref_cat['volSurfaceTargets'][0]['target']
     ref_small = risk_ref.call('portfolio/risk', {**sens_req(surface_policy, 'sticky_moneyness_model_v1', bump_size='0.35'), 'context': retained_ref}, timeout=TIMEOUT)
     ref_large = risk_ref.call('portfolio/risk', {**sens_req(surface_policy, 'sticky_moneyness_model_v1', bump_size='2.50'), 'context': retained_ref}, expected=422, timeout=TIMEOUT)
     jobs_before_refuse = int(query("SELECT count(*) FROM risk.jobs;")) if query is not None else None
     ref_vol_only_stress = risk_ref.call('portfolio/risk/jobs', {
         'requestId': str(uuid4()),
-        'request': {
-            'context': retained_ref, 'bookIds': [book_on], 'portfolioIds': [], 'bumps': [],
-            'stress': [{'factor': ng_factor['factor'], 'size': '2.50', 'convention': surf_cat['stressConvention']}],
-            'volatilityBumps': [{'target': ref_vol_target, 'basis': 'relative', 'size': '0.05', 'convention': surf_cat['volatilityBumpConventions']['relative']}],
-            'convention': surf_cat['convention'], 'numericalPolicy': surf_cat['numericalPolicy'],
-            'pricingPolicy': surface_policy, 'volatilityDynamics': 'sticky_moneyness_model_v1', 'detail': 'holdings',
-        },
+        'request': {'context': retained_ref, 'query': whole_scope_query(book_ids=[book_on]), 'bumps': [], 'stress': [{'factor': ng_factor['factor'], 'size': '2.50', 'convention': surf_cat['stressConvention']}], 'volatilityBumps': [{'target': ref_vol_target, 'basis': 'relative', 'size': '0.05', 'convention': surf_cat['volatilityBumpConventions']['relative']}], 'convention': surf_cat['convention'], 'numericalPolicy': surf_cat['numericalPolicy'], 'pricingPolicy': surface_policy, 'volatilityDynamics': 'sticky_moneyness_model_v1', 'detail': 'holdings'},
     }, expected=422, timeout=TIMEOUT)
     ref_joint_curve_only = risk_ref.call(
         "portfolio/risk/jobs",
         {
             "requestId": str(uuid4()),
-            "request": {
-                "context": retained_ref,
-                "bookIds": [book_on],
-                "portfolioIds": [],
-                "bumps": [],
-                "stress": [],
-                "joint": {
+            "request": {"context": retained_ref, "query": whole_scope_query(book_ids=[book_on]), "bumps": [], "stress": [], "joint": {
                     "convention": "portfolio_joint_risk_v1",
                     "scenarios": {
                         "id": "refuse_curve_only_wing",
@@ -277,13 +251,7 @@ def run_checks(*, risk, trader, editor, approver, refresh_risk_client, run_worke
                         ],
                     },
                     "derivatives": None,
-                },
-                "convention": surf_cat["convention"],
-                "numericalPolicy": surf_cat["numericalPolicy"],
-                "pricingPolicy": surface_policy,
-                "volatilityDynamics": "sticky_moneyness_model_v1",
-                "detail": "holdings",
-            },
+                }, "convention": surf_cat["convention"], "numericalPolicy": surf_cat["numericalPolicy"], "pricingPolicy": surface_policy, "volatilityDynamics": "sticky_moneyness_model_v1", "detail": "holdings"},
         },
         expected=422,
         timeout=TIMEOUT,
@@ -364,9 +332,12 @@ def run_checks(*, risk, trader, editor, approver, refresh_risk_client, run_worke
                 "openingKnownAt": cutoff,
                 "closingKnownAt": cutoff,
             },
-            "bookIds": [book_on],
-            "portfolioIds": [],
-            "tradeIds": None,
+            "query": {
+                "version": 1,
+                "mode": "query",
+                "scope": {"portfolioIds": [], "bookIds": [book_on]},
+            },
+            "endpointQueryPolicy": "union_with_reclassified",
             "accountingPolicy": policies["accounting"],
             "attributionPolicy": policies["volatilityAttribution"]
             if dynamics

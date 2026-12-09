@@ -13,7 +13,7 @@ from check_portfolio_risk import VIEW, financial
 from delivery_quantity_fixture import add_fixture as add_location
 from gas_pricing_fixture import ADMINISTRATOR
 from preview_fixture import CURRENCY, M, R, RCAT, RREV, identity
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, explicit_trades_query, initial_frame
 from synthetic_side_calendars import side_calendar_policy
 
 
@@ -146,7 +146,7 @@ def reference_routes(c, query, manifest, body, run_worker, admin_load):
 
     def routes(holdings, context, purchase, amounts, active_months, *, queued=False):
         shared = {**context, 'convention': 'trading_workspace_v1'}
-        scope = dict(context=shared, bookIds=[], portfolioIds=[], tradeIds=[held['tradeId'] for held, _ in holdings])
+        scope = dict(context=shared, query=explicit_trades_query([held['tradeId'] for held, _ in holdings]))
         catalog = risk.call('portfolio/risk/catalog', scope)
         assert not catalog['excludedPositions'], catalog['excludedPositions']
         factors = {f['deliveryFrom']: f for f in catalog['factors'] if f['curves'] == [REFERENCE_POINT + '_location']}

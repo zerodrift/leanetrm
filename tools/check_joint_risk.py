@@ -32,7 +32,7 @@ def run_checks(client, request, whole, run_worker, check):
     rejected = client.call('portfolio/risk', {**selected, 'joint': {**contract, 'scenarios': {**contract['scenarios'], 'scenarios': []}}}, expected=422)
     assert rejected['code'] == 'risk_joint_contract'
     check('an empty joint scenario set refuses rather than becoming legacy bumps')
-    catalog = client.call('portfolio/risk/catalog', {k: request[k] for k in ('context', 'bookIds', 'portfolioIds')})
+    catalog = client.call('portfolio/risk/catalog', {k: request[k] for k in ('context', 'query')})
     first = next(f for f in catalog['factors'] if f['factor'] == bump['factor'])
     second = next(f for f in catalog['factors'] if f['seriesId'] != first['seriesId'])
     other = {'factor': second['factor'], 'size': bump['size'], 'convention': bump['convention']}
@@ -76,8 +76,9 @@ def run_checks(client, request, whole, run_worker, check):
 
 
 def run_partition_checks(client, request, primary_revision, run_worker, check):
-    scope = {**request, 'bookIds': []}
-    catalog = client.call('portfolio/risk/catalog', {k: scope[k] for k in ('context', 'bookIds', 'portfolioIds')})
+    from preview_client import whole_scope_query
+    scope = {**request, 'query': whole_scope_query()}
+    catalog = client.call('portfolio/risk/catalog', {'context': scope['context'], 'query': scope['query']})
     primary = next(f for f in catalog['factors'] if f['coordinate'] == 'market_quote' and f['factor']['target']['curve']['revision']['revisionId'] == primary_revision)
     first = {'factor': primary['factor'], 'size': '0.1', 'convention': catalog['bumpConvention']}
     second = request['bumps'][0]

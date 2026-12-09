@@ -3,7 +3,7 @@ from copy import deepcopy
 from fractions import Fraction
 import json
 from uuid import uuid4
-from preview_client import PreviewClient,initial_frame
+from preview_client import PreviewClient, explicit_trades_query, initial_frame
 from preview_fixture import trade_booking
 from synthetic_side_calendars import side_calendar_policy
 
@@ -65,7 +65,7 @@ def run_checks(url,query,manifest,run_worker):
     check_native(query,manifest,saved,body)
     shared={**context,'convention':'trading_workspace_v1'}
     c.call('profile',dict(profile='risk'))
-    scope=dict(context=shared,bookIds=[],portfolioIds=[],tradeIds=[saved['tradeId']])
+    scope=dict(context=shared, query=explicit_trades_query([saved['tradeId']]))
     catalog=c.call('portfolio/risk/catalog',scope)
     assert not catalog['excludedPositions'] and len(catalog['factors'])==61
     request={**scope,'context':{**shared,'knowledgeMode':'retained','contextId':catalog['context']['contextId']},'detail':'holdings',

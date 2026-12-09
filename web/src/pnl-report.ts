@@ -4,14 +4,27 @@ import {amountText} from './amount-display.js';
 import {compareDecimalStrings} from './analytics-model.js';
 import {currencyKey} from './currency-labels.js';
 import {bridgeChart} from './pnl-bridge.js';
-import {displayDate} from './market-view.js';
+import {displayDate,friendly} from './market-view.js';
 import {riskDeltaLabel,riskGammaLabel,volatilityDynamicsLabel} from './risk-report.js';
-import {amount,estimates,isZero,unavailable,type Contribution,type Currency,type Endpoint,type GreekEffect,type Position,type Report,type Total,type Values} from './pnl-model.js';
+import {amount,estimates,isZero,unavailable,type Contribution,type Currency,type Endpoint,type GreekEffect,type PnlQueryCoverage,type Position,type Report,type Total,type Values} from './pnl-model.js';
+import {formatOmittedProductsNotice} from './trade-query-picker.js';
 
 type Shown={instant:(at:string)=>string;currency:number;chooseCurrency:(index:number)=>void};
 const currencyId=(c:Currency)=>currencyKey({code:c.code,...c.revision});
 const section=(name:string,heading:string)=>{const part=node('section');part.className='pnl-section '+name;part.append(node('h3',heading));return part;};
 const states:Record<string,string>={continuing:'Held',new:'New',closed:'Closed',cash_only:'Cash only'};
+const endpointPolicies:Record<string,string>={union_with_reclassified:'Union with reclassified trades',closing_membership:'Closing membership'};
+const memberships:Record<string,string>={both:'Both endpoints',opening_only:'Opening only',closing_only:'Closing only',reclassified_in:'Reclassified in',reclassified_out:'Reclassified out',cash_only:'Cash only'};
+function queryCoverageNote(qc:PnlQueryCoverage|null|undefined):string|null{
+ if(!qc)return null;
+ const parts:string[]=[];
+ if(qc.endpointQueryPolicy)parts.push(`Endpoint membership · ${endpointPolicies[qc.endpointQueryPolicy]??friendly(qc.endpointQueryPolicy)}`);
+ parts.push(`${qc.evaluatedTradeCount} evaluated ${qc.evaluatedTradeCount===1?'trade':'trades'} (${qc.openingMatchedCount} matched opening · ${qc.closingMatchedCount} matched closing)`);
+ if(qc.reclassifiedInCount)parts.push(`${qc.reclassifiedInCount} reclassified in`);
+ if(qc.reclassifiedOutCount)parts.push(`${qc.reclassifiedOutCount} reclassified out`);
+ if(qc.excludedOpeningMatchCount)parts.push(`${qc.excludedOpeningMatchCount} opening-only excluded`);
+ return parts.join(' · ');
+}
 function coverage(values:Values){
  const prior=values.openingUnassessedDays??0,current=values.closingUnassessedDays??0;
  if(!Number.isSafeInteger(prior)||prior<0||!Number.isSafeInteger(current)||current<0||values.incomplete!==undefined&&values.incomplete!==(prior>0||current>0))
@@ -39,6 +52,10 @@ function greek(effect:GreekEffect,unavailable='Unavailable',missing=(count:numbe
 export function drawReport(host:HTMLElement,report:Report,shown:Shown){
  if(!report.totals.length){
   host.append(node('p',comparedDates(report,shown)),node('p','No gross holdings or cash in this scope.'));
+  const qcNote=queryCoverageNote(report.queryCoverage);
+  if(qcNote)host.append(node('p',qcNote));
+  const omitted=formatOmittedProductsNotice(report.queryCoverage?.omittedProducts);
+  if(omitted)host.append(node('p',omitted));
   if(report.reportingCurrency)host.append(reportingCurrencySection(report));
   if(report.commissions)host.append(commissionsSection(report));
   return;
@@ -122,6 +139,10 @@ function hero(report:Report,total:Total,rows:number,shown:Shown){
  if(coverage(total.values))result.append(node('p',coverage(total.values)));
  period.append(node('span',report.scope.books.map(b=>b.name).join(' · ')+' · '+report.scope.tradeSelection),node('strong',comparedDates(report,shown)),
   node('span',rows===1?'1 holding or cash item':`${rows} holdings and cash items`));
+ const qcNote=queryCoverageNote(report.queryCoverage);
+ if(qcNote)period.append(node('span',qcNote));
+ const omitted=formatOmittedProductsNotice(report.queryCoverage?.omittedProducts);
+ if(omitted)period.append(node('span',omitted));
  if(report.volatilityDynamics)period.append(node('span',`Option volatility dynamics · ${volatilityDynamicsLabel(report.volatilityDynamics)}`));
  if(report.opening.context.knownAt===report.closing.context.knownAt)period.append(node('span',`Known as of ${shown.instant(report.opening.context.knownAt)}`));
  else period.append(node('span',`Prior known as of ${shown.instant(report.opening.context.knownAt)}`),node('span',`Current known as of ${shown.instant(report.closing.context.knownAt)}`));
@@ -279,7 +300,8 @@ function positionsSection(report:Report,all:Position[]){
     const control=node('button',name(p));control.type='button';control.className='pnl-holding';control.dataset.holding=id;control.setAttribute('aria-expanded',String(open.has(id)));
     control.onclick=()=>{if(!open.delete(id))open.add(id);draw();};holding=control;
    }
-   for(const value of [holding,books.get(p.position.bookId)??'—',priced.length?pricedOn(priced,', '):'—',[states[p.state]??p.state,coverage(p.values)].filter(Boolean).join(' · '),amount(p.values.openingValue),
+   const memberTag=p.endpointMembership==='reclassified_in'||p.endpointMembership==='reclassified_out'?memberships[p.endpointMembership]:'';
+   for(const value of [holding,books.get(p.position.bookId)??'—',priced.length?pricedOn(priced,', '):'—',[states[p.state]??p.state,memberTag,coverage(p.values)].filter(Boolean).join(' · '),amount(p.values.openingValue),
     amount(p.values.closingValue),amount(p.values.cash),...(paid?[p.values.commissions?amount(p.values.commissions):'—']:[]),amount(p.values.economicPnl),explained(p),amount(p.values.residual)]){const cell=node('td');cell.append(value);row.append(cell);}
    body.append(row);if(open.has(id))body.append(detail(p));
   }

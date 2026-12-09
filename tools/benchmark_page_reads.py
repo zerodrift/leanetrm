@@ -18,7 +18,7 @@ from uuid import uuid4
 from benchmark_interval_series import environment
 from benchmark_ppa_http import ProcessRssSampler
 from check_async_workbench_http import PROTOCOL, Stream
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, initial_frame, whole_scope_query
 
 SAMPLES = 7
 PROBE_DELAY = 0.05
@@ -120,7 +120,7 @@ def run_benchmark(url, query, manifest, *, dotnet, api_pid):
     view = {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}
     blotter = c.call('trading/blotter', {'context': current, 'view': view})
     context = {**current, 'knowledgeMode': 'retained', 'contextId': blotter['context']['contextId']}
-    scope = {'context': context, 'bookIds': [], 'portfolioIds': []}
+    scope = {'context': context, 'query': whole_scope_query()}
     catalog = c.call('portfolio/risk/catalog', scope)
     factor = next(f for f in catalog['factors'] if 'future' in f['curves'])
     risk = {**scope, 'convention': catalog['convention'], 'numericalPolicy': catalog['numericalPolicy'],

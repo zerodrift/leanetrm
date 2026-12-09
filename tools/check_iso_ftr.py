@@ -9,6 +9,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
+from preview_client import whole_scope_query
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = "0527_iso_ftr_obligations.sql"
@@ -973,7 +974,7 @@ def run_checks(
     }
     risk_cat = risk_client.call(
         "portfolio/risk/catalog",
-        {"context": retained_ctx, "bookIds": [book1_id, book2_id], "portfolioIds": []},
+        {"context": retained_ctx, "query": whole_scope_query(book_ids=[book1_id, book2_id])},
     )
     node_c_factor = next(
         (
@@ -987,23 +988,13 @@ def run_checks(
         f"pjm_node_c_cong missing from portfolio/risk/catalog: {risk_cat['factors']}"
     )
 
-    risk_req = {
-        "context": retained_ctx,
-        "bookIds": [book1_id, book2_id],
-        "portfolioIds": [],
-        "detail": "holdings",
-        "stress": [],
-        "convention": risk_cat["convention"],
-        "numericalPolicy": risk_cat["numericalPolicy"],
-        "pricingPolicy": risk_cat["pricingPolicy"],
-        "bumps": [
+    risk_req = {"context": retained_ctx, "query": whole_scope_query(book_ids=[book1_id, book2_id]), "detail": "holdings", "stress": [], "convention": risk_cat["convention"], "numericalPolicy": risk_cat["numericalPolicy"], "pricingPolicy": risk_cat["pricingPolicy"], "bumps": [
             {
                 "factor": node_c_factor,
                 "size": "0.5",
                 "convention": risk_cat["bumpConvention"],
             }
-        ],
-    }
+        ]}
     risk_rep = risk_client.call("portfolio/risk", risk_req)
     ftr_factor_rows = [
         r
@@ -1239,7 +1230,7 @@ def run_checks(
     }
     ny_cat = risk_client.call(
         "portfolio/risk/catalog",
-        {"context": ny_ctx, "bookIds": [book1_id], "portfolioIds": []},
+        {"context": ny_ctx, "query": whole_scope_query(book_ids=[book1_id])},
     )
     hudv_factor = next(
         f["factor"]
@@ -1248,23 +1239,13 @@ def run_checks(
     )
     ny_risk = risk_client.call(
         "portfolio/risk",
-        {
-            "context": ny_ctx,
-            "bookIds": [book1_id],
-            "portfolioIds": [],
-            "detail": "holdings",
-            "stress": [],
-            "convention": ny_cat["convention"],
-            "numericalPolicy": ny_cat["numericalPolicy"],
-            "pricingPolicy": ny_cat["pricingPolicy"],
-            "bumps": [
+        {"context": ny_ctx, "query": whole_scope_query(book_ids=[book1_id]), "detail": "holdings", "stress": [], "convention": ny_cat["convention"], "numericalPolicy": ny_cat["numericalPolicy"], "pricingPolicy": ny_cat["pricingPolicy"], "bumps": [
                 {
                     "factor": hudv_factor,
                     "size": "0.5",
                     "convention": ny_cat["bumpConvention"],
                 }
-            ],
-        },
+            ]},
     )
     ny_pos_risk = next(
         r["values"]

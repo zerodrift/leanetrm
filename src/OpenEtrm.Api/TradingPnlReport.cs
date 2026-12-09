@@ -13,10 +13,12 @@ using OpenEtrm.Rates;
 namespace OpenEtrm.Api;
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record TradingPnlRequest(FuturesReadRequest Opening,FuturesReadRequest Closing,ImmutableArray<Guid> BookIds,
-    ImmutableArray<Guid> PortfolioIds,ImmutableArray<Guid>? TradeIds,string AccountingPolicy,string AttributionPolicy,string FactorPolicy,string? KnownAt,PnlTimeSelection Time,
+public sealed record TradingPnlRequest(FuturesReadRequest Opening,FuturesReadRequest Closing,[property:JsonRequired]JsonElement Query,
+    string AccountingPolicy,string AttributionPolicy,string FactorPolicy,string? KnownAt,PnlTimeSelection Time,
     PnlBumpSelection? FactorBump)
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public string? EndpointQueryPolicy{get;init;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     public PnlKnowledgeSelection? Knowledge{get;init;}
     public PortfolioValuationPolicy? PricingPolicy{get;init;}
@@ -50,6 +52,13 @@ public sealed record PnlTimeSelection(string Mode,string Policy,ClockRule? Clock
 
 internal sealed class TradingPnlReport(PreviewDatabase database)
 {
+    internal const string EndpointPolicyUnionWithReclassified="union_with_reclassified";
+    internal const string EndpointPolicyClosingMembership="closing_membership";
+    private static readonly object[] EndpointQueryPolicies=[
+        new{id=EndpointPolicyUnionWithReclassified,label="Union with reclassified trades",
+            description="Values every trade matching the query at opening or closing at both endpoints so attribute reclassification stays visible instead of appearing as new or closed P&L."},
+        new{id=EndpointPolicyClosingMembership,label="Closing membership",
+            description="Restricts both endpoints to trades matching the query at the closing endpoint and reports any opening-only matches as excluded."}];
     // The factor policy: the request states its own bump, in trading ticks or in price steps where holdings declare one,
     // and the agreement its estimates must reach.
     internal const string SelectedBump="held_primitive_prices_selected_bump_central_v1";
@@ -119,6 +128,7 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
         configuredFactors=ConfiguredBump,priceSettingsVersion=CurveRiskSettingsSelection.Version1,
         pricingPolicy=NativePricing,surfaceBoundPricingPolicy=SurfaceBoundPricing,feePolicy=CommissionPnl.Policy,factorBump=new{offered=Offered,ticks=new{min=1,max=PnlFactorBump.MaximumTicks},priceSteps=PnlFactorBump.SelectablePriceSteps},
         timeModes=TimeModes,knowledgeModes=new[]{new{id=PnlKnowledge.Original,label="As known at each endpoint"},new{id=PnlKnowledge.Restated,label="Restated at one cutoff"}},
+        endpointQueryPolicies=EndpointQueryPolicies,
         clockPolicy=ClockChange.FrozenInputs,clocks=Clocks(),maxAxes=RiskEngine.MaxSensitivityAxes,coverage=Covered+" "+Remaining};
     // What one request selects: its bump, and the agreement its deltas and gammas must reach.
     internal sealed record FactorSelection(PnlFactorBump? Bump,FiniteDifferenceTolerance Delta,FiniteDifferenceTolerance Gamma);
@@ -230,7 +240,7 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
     }
 
     // What a request and its two frames decide by themselves: its policies, the order of its dates, its factor
-    // selection, its trade and book selections and its time effect. A run refused here has captured and read nothing.
+    // selection, its trade query and endpoint membership policy and its time effect. A run refused here has captured and read nothing.
     internal static (FactorSelection Selection,TimeEffect? Time) Admit(TradingPnlRequest request,InputFrame opening,InputFrame closing)
     {
         VolSurfaceDynamics.ValidateOptional(request.VolatilityDynamics);
@@ -254,11 +264,21 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
         var selection=Select(request);
         PortfolioValuation.ValidatePolicy(Pricing(request));
         request.Fx?.Require();
-        if(request.TradeIds is {} ids&&(ids.IsDefaultOrEmpty||ids.Length>RiskTradeScope.MaxSelected||ids.Any(i=>i==Guid.Empty)||ids.Distinct().Count()!=ids.Length))
-            throw Error("risk_trade_scope","Choose distinct trades, or explicitly select the whole book scope.");
+        var parsedQuery=TradeQuery.Parse(request.Query,TradeQueryRegistry.Default.ProductCodes);
+        RequireEndpointQueryPolicy(parsedQuery,request.EndpointQueryPolicy);
         var time=RequestTime(request.Time,opening.Close is not null,opening.At,closing.At);
-        BookScope.RequireSelection(request.BookIds,request.PortfolioIds);
         return (selection,time);
+    }
+    internal static void RequireEndpointQueryPolicy(ParsedTradeQuery query,string? endpointQueryPolicy)
+    {
+        if(query.Mode==TradeQuery.ModeQuery)
+        {
+            if(endpointQueryPolicy is not (EndpointPolicyUnionWithReclassified or EndpointPolicyClosingMembership))
+                throw Error("pnl_endpoint_query_policy","Dynamic P&L trade queries require an explicit endpointQueryPolicy ('union_with_reclassified' or 'closing_membership').");
+            return;
+        }
+        if(endpointQueryPolicy is not null)
+            throw Error("pnl_endpoint_query_policy","Explicit trade lists do not accept an endpointQueryPolicy.");
     }
     private static MarketDataException UnsupportedContext()=>
         Error("pnl_context","Select increasing closes, nondecreasing knowledge cutoffs and the explicit supported P&L policies.");
@@ -268,26 +288,73 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
     // opening holdings are valued under it, by the rule that decides where a risk request takes the choice.
     internal static string? NamedDynamics(TradingPnlRequest request,PortfolioValuation.Prepared? opening)=>
         request.VolatilityDynamics??(opening is {} held&&PortfolioRiskPreview.VolatilityDynamicsApply(held)?VolSurfaceDynamics.StickyStrike:null);
+    private sealed record EndpointQueryMatch(TradeQueryResolution Resolution,ImmutableArray<Guid> BookIds);
+    private Task<EndpointQueryMatch> ResolveEndpointQuery(NpgsqlConnection connection,TradingView view,ParsedTradeQuery query,CancellationToken ct)=>
+        database.TemporaryView(connection,"pnl_query_resolve",async()=>
+        {
+            await view.Bind(connection,database.Manifest.CatalogId,ct);
+            await TradingContext.Bind(connection,database.Manifest.CatalogId,view.CalculationFrame,view.Context,ct);
+            var resolution=await TradeQueryStore.Resolve(connection,database.Manifest.CatalogId,query,TradeQueryRegistry.Default,ct);
+            var chosen=resolution.ResolvedBookIds.Order().ToImmutableArray();
+            if(chosen.IsEmpty)throw Error("pnl_position","Select readable books before running P&L.");
+            return new EndpointQueryMatch(resolution,chosen);
+        },ct);
     internal async Task<object> Run(NpgsqlConnection connection,TradingView opening,TradingView closing,TradingPnlRequest request,CancellationToken ct)
     {
         var (selection,time)=Admit(request,opening.Frame,closing.Frame);
-        PnlKnowledge.Require(PnlKnowledge.Resolve(request),opening.Context,closing.Context);
+        var parsedQuery=TradeQuery.Parse(request.Query,TradeQueryRegistry.Default.ProductCodes);
+        var canonicalRequest=request with{Query=TradeQuery.FromCanonicalJson(parsedQuery.CanonicalJson)};
+        PnlKnowledge.Require(PnlKnowledge.Resolve(canonicalRequest),opening.Context,closing.Context);
         if(SchedulePreview.ParseAt(opening.Context.KnownAt)>SchedulePreview.ParseAt(closing.Context.KnownAt))throw UnsupportedContext();
+        ImmutableArray<Guid>? effectiveTradeFilter;
+        ImmutableHashSet<Guid> openingMatchIds;
+        ImmutableHashSet<Guid> closingMatchIds;
+        ImmutableArray<OmittedTradeQueryProduct> combinedOmittedProducts;
+        if(parsedQuery.Mode==TradeQuery.ModeExplicitTrades)
+        {
+            effectiveTradeFilter=parsedQuery.TradeIds;
+            openingMatchIds=ImmutableHashSet<Guid>.Empty;
+            closingMatchIds=ImmutableHashSet<Guid>.Empty;
+            combinedOmittedProducts=[];
+        }
+        else
+        {
+            var openResolved=await ResolveEndpointQuery(connection,opening,parsedQuery,ct);
+            var closeResolved=await ResolveEndpointQuery(connection,closing,parsedQuery,ct);
+            openingMatchIds=openResolved.Resolution.AllTradeIds;
+            closingMatchIds=closeResolved.Resolution.AllTradeIds;
+            combinedOmittedProducts=[..openResolved.Resolution.OmittedProducts
+                .Concat(closeResolved.Resolution.OmittedProducts)
+                .Distinct()
+                .OrderBy(o=>o.Product,StringComparer.Ordinal)];
+            if(parsedQuery.IsWholeBookScope&&canonicalRequest.EndpointQueryPolicy==EndpointPolicyUnionWithReclassified)
+            {
+                effectiveTradeFilter=null;
+            }
+            else if(canonicalRequest.EndpointQueryPolicy==EndpointPolicyUnionWithReclassified)
+            {
+                effectiveTradeFilter=[..openingMatchIds.Union(closingMatchIds).Order()];
+            }
+            else
+            {
+                effectiveTradeFilter=[..closingMatchIds.Order()];
+            }
+        }
         // Endpoint pricing does not qualify custody's time, knowledge, reservation
         // or independent-cash bridge. Check both retained cuts before valuing
         // either endpoint, including agreements born inside the selected window.
-        await RequireServiceContinuation(connection,opening,closing.Frame.At,request,ct);
-        await RequireServiceContinuation(connection,closing,closing.Frame.At,request,ct);
+        await RequireServiceContinuation(connection,opening,closing.Frame.At,parsedQuery.Scope.BookIds,parsedQuery.Scope.PortfolioIds,effectiveTradeFilter,ct);
+        await RequireServiceContinuation(connection,closing,closing.Frame.At,parsedQuery.Scope.BookIds,parsedQuery.Scope.PortfolioIds,effectiveTradeFilter,ct);
         var timeDiagnostics=new List<object>();var timeValues=new List<ExactMoney>();var missingTime=false;
-        var first=await Read(connection,opening,request,ct,request.VolatilityDynamics);
+        var first=await Read(connection,opening,canonicalRequest,parsedQuery,effectiveTradeFilter,ct,canonicalRequest.VolatilityDynamics);
         // A recorded prior close's clock is read with its endpoint, and decided before the closing endpoint is prepared.
         time??=ConventionTime(first.Convention!,opening.Frame.At);
-        var last=await Read(connection,closing,request,ct);
-        if(request.Rates is not null)
+        var last=await Read(connection,closing,canonicalRequest,parsedQuery,effectiveTradeFilter,ct);
+        if(canonicalRequest.Rates is not null)
         {
             first=WithRateInputs(first,ct);last=WithRateInputs(last,ct);
         }
-        if(request.TradeIds is {} selected&&!selected.ToHashSet().SetEquals(first.Trades.Concat(last.Trades).Select(t=>t.TradeId)))
+        if(parsedQuery.Mode==TradeQuery.ModeExplicitTrades&&!parsedQuery.TradeIdSet!.SetEquals(first.Trades.Concat(last.Trades).Select(t=>t.TradeId)))
             throw Error("risk_trade_scope","Every selected trade must be available in the named books at one or both endpoints.");
         var evidence=ImmutableArray.CreateBuilder<PnlGreekRun>();var movements=ImmutableArray.CreateBuilder<PnlFactorMovement>();
         var volMovements=ImmutableArray.CreateBuilder<PnlVolatilityMovement>();
@@ -508,16 +575,59 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
         var currencyLabels=await ReferenceDisplay.Read(connection,[],ct,
             report.Positions.Select(p=>p.Accounting.Currency).Concat(commissions.Rows.Select(r=>r.Currency)).Concat(fxCurrencies));
         object? reportingCurrency=fxReport is null?null:FxReportingStore.Wire(fxReport,fx!.Diagnostics,fxCommissionBridge,currencyLabels);
-        var result=new{id=Guid.NewGuid(),version="trading_pnl_report_v2",engineVersion=RiskJobs.EngineVersion,valuationPolicy=Pricing(request),
+        var openingValuedIds=report.Positions.Where(p=>p.Accounting.HeldAtOpening).Select(p=>p.Accounting.Position.TradeId).ToHashSet();
+        var closingValuedIds=report.Positions.Where(p=>p.Accounting.HeldAtClosing).Select(p=>p.Accounting.Position.TradeId).ToHashSet();
+        var evaluatedTradeIds=report.Positions.Select(p=>p.Accounting.Position.TradeId).ToHashSet();
+        string EndpointMembership(PnlAttributionPosition row)
+        {
+            if(parsedQuery.Mode==TradeQuery.ModeExplicitTrades)
+                return row.Accounting.HeldAtOpening?row.Accounting.HeldAtClosing?"both":"opening_only":row.Accounting.HeldAtClosing?"closing_only":"cash_only";
+            var tid=row.Accounting.Position.TradeId;
+            var inOpen=openingMatchIds.Contains(tid);
+            var inClose=closingMatchIds.Contains(tid);
+            if(inOpen&&inClose)return "both";
+            if(!inOpen&&inClose)return row.Accounting.HeldAtOpening?"reclassified_in":"closing_only";
+            if(inOpen&&!inClose)return row.Accounting.HeldAtClosing?"reclassified_out":"opening_only";
+            return "cash_only";
+        }
+        var reclassifiedInCount=parsedQuery.Mode==TradeQuery.ModeQuery
+            ?closingMatchIds.Count(id=>!openingMatchIds.Contains(id)&&openingValuedIds.Contains(id)):0;
+        var reclassifiedOutCount=parsedQuery.Mode==TradeQuery.ModeQuery&&canonicalRequest.EndpointQueryPolicy==EndpointPolicyUnionWithReclassified
+            ?openingMatchIds.Count(id=>!closingMatchIds.Contains(id)&&closingValuedIds.Contains(id)):0;
+        var excludedOpeningMatchCount=parsedQuery.Mode==TradeQuery.ModeQuery&&canonicalRequest.EndpointQueryPolicy==EndpointPolicyClosingMembership
+            ?openingMatchIds.Count(id=>!closingMatchIds.Contains(id)):0;
+        var tradeSelectionLabel=parsedQuery.Mode==TradeQuery.ModeExplicitTrades
+            ?"Selected trades"
+            :parsedQuery.IsWholeBookScope&&canonicalRequest.EndpointQueryPolicy==EndpointPolicyUnionWithReclassified
+                ?"All trades in the selected books"
+                :"Filtered trade query";
+        var queryCoverage=new
+        {
+            predicateDigest=parsedQuery.PredicateDigest,
+            isWholeBookScope=parsedQuery.IsWholeBookScope,
+            mode=parsedQuery.Mode,
+            endpointQueryPolicy=canonicalRequest.EndpointQueryPolicy,
+            openingMatchedCount=parsedQuery.Mode==TradeQuery.ModeQuery?openingMatchIds.Count:first.Trades.Length,
+            closingMatchedCount=parsedQuery.Mode==TradeQuery.ModeQuery?closingMatchIds.Count:last.Trades.Length,
+            evaluatedTradeCount=evaluatedTradeIds.Count,
+            reclassifiedInCount,
+            reclassifiedOutCount,
+            excludedOpeningMatchCount,
+            openingResolvedSetSha256=TradeQuery.ComputeResolvedSetDigest(first.Trades.Select(t=>(t.TradeId,t.Revision))),
+            closingResolvedSetSha256=TradeQuery.ComputeResolvedSetDigest(last.Trades.Select(t=>(t.TradeId,t.Revision))),
+            omittedProducts=combinedOmittedProducts
+        };
+        var result=new{id=Guid.NewGuid(),version="trading_pnl_report_v2",engineVersion=RiskJobs.EngineVersion,valuationPolicy=Pricing(canonicalRequest),
             volatilityDynamics=named,
             deltaMeasure=named is null?null:VolSurfaceDynamics.DeltaMeasure(named),
             gammaMeasure=named is null?null:VolSurfaceDynamics.GammaMeasure(named),
             mixedGammaMeasure=named is null?null:VolSurfaceDynamics.MixedGammaMeasure(named),
-            vegaMeasure=request.VolatilityDynamics is null?null:VolSurfaceDynamics.VegaMeasure(request.VolatilityDynamics),
-            request,scope=new{books=first.BookDescriptions.Concat(last.BookDescriptions).DistinctBy(b=>b.Id("id")).ToArray(),tradeSelection=request.TradeIds is null?"All trades in the selected books":"Selected trades"},
+            vegaMeasure=canonicalRequest.VolatilityDynamics is null?null:VolSurfaceDynamics.VegaMeasure(canonicalRequest.VolatilityDynamics),
+            request=canonicalRequest,scope=new{books=first.BookDescriptions.Concat(last.BookDescriptions).DistinctBy(b=>b.Id("id")).ToArray(),tradeSelection=tradeSelectionLabel,query=canonicalRequest.Query,endpointQueryPolicy=canonicalRequest.EndpointQueryPolicy},
+            queryCoverage,
             policies,reportingCurrency,commissions=CommissionPnlStore.Wire(commissions,currencyLabels),opening=new{opening.Frame.Id,opening.Frame.Name,opening.Frame.At,opening.Context,close=Close(first)},
             closing=new{closing.Frame.Id,closing.Frame.Name,closing.Frame.At,closing.Context,close=Close(last)},
-            time=new{request.Time.Mode,status=missingTime?"unavailable":"complete",clock=time.Clock,
+            time=new{canonicalRequest.Time.Mode,status=missingTime?"unavailable":"complete",clock=time.Clock,
                 totals=missingTime?null:timeValues.GroupBy(v=>v.Currency).Select(g=>new{currency=g.Key,value=Money(g.Aggregate((a,b)=>a.Add(b)))}).ToArray(),partitions=timeDiagnostics},
             factors=factorDetails,
             priceSettings,
@@ -535,11 +645,12 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
                     rateFactorEffects=rateMovements.Select(m=>m.Axis).Where(axis=>rows.Any(r=>r.Contributions.Any(c=>c.Axes.Contains(axis)))).Select(axis=>new{axis,
                         rho=Greek(TradingPnlAttribution.Effect(rows,RiskEngine.CentralRho,axis)),rhoPerBasisPoint=Greek(TradingPnlAttribution.RhoPerBasisPoint(rows,axis))}),
                     greekCoverage=rows.SelectMany(r=>r.Contributions).Any(c=>c.Amount is null)?"partial":
-                        request.VolatilityDynamics is null?"selected_price_factors":"selected_price_and_volatility_factors"};
+                        canonicalRequest.VolatilityDynamics is null?"selected_price_factors":"selected_price_and_volatility_factors"};
             }).ToArray(),
             positions=listed.Select(p=>new{position=p.Row.Accounting.Position,tradeReference=p.Held?.TradeReference,instrumentReference=p.Held?.InstrumentReference,
                 p.Row.Accounting.OpeningMissingAssessments,p.Row.Accounting.ClosingMissingAssessments,
-                state=p.Row.Accounting.HeldAtOpening?p.Row.Accounting.HeldAtClosing?"continuing":"closed":p.Row.Accounting.HeldAtClosing?"new":"cash_only",values=Values([p.Row]),
+                state=p.Row.Accounting.HeldAtOpening?p.Row.Accounting.HeldAtClosing?"continuing":"closed":p.Row.Accounting.HeldAtClosing?"new":"cash_only",
+                endpointMembership=EndpointMembership(p.Row),values=Values([p.Row]),
                 contributions=p.Row.Contributions.Select(c=>new{c.Formula,c.Measure,label=greeks.Single(g=>g.Formula==c.Formula).Label,c.Axes,c.Units,c.FactorUnits,c.Estimate,
                     perBasisPoint=c.PerBasisPoint is null?null:Money(c.PerBasisPoint),
                     amount=c.Amount is null?null:Money(c.Amount),c.UnavailableReason})}).ToArray(),
@@ -562,24 +673,26 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
         return new PnlCalculated(JsonSerializer.SerializeToElement(result,RiskJobs.Json),receipts){FxSources=fxReceipts};
     }
 
-    private async Task RequireServiceContinuation(NpgsqlConnection connection,TradingView view,DateTimeOffset through,TradingPnlRequest request,CancellationToken ct)
+    private async Task RequireServiceContinuation(NpgsqlConnection connection,TradingView view,DateTimeOffset through,
+        ImmutableArray<Guid> bookIds,ImmutableArray<Guid> portfolioIds,ImmutableArray<Guid>? tradeFilter,CancellationToken ct)
     {
+        if(tradeFilter is {IsEmpty:true})return;
         await using(var save=ScheduleStore.Command(connection,"SAVEPOINT pnl_custody_fence"))await save.ExecuteNonQueryAsync(ct);
         try
         {
             await view.Bind(connection,database.Manifest.CatalogId,ct);
             await TradingContext.Bind(connection,database.Manifest.CatalogId,view.CalculationFrame,view.Context,ct);
-            var books=BookScope.Select(await BookScope.Read(connection,database.Manifest.CatalogId,ct),request.BookIds,request.PortfolioIds)
+            var books=BookScope.Select(await BookScope.Read(connection,database.Manifest.CatalogId,ct),bookIds,portfolioIds)
                 .Select(b=>b.Id("id")).Order().ToArray();
             if(books.Length==0)return;
             await using(var transport=ScheduleStore.Command(connection,
                 "SELECT security.gas_transport_financial_projection_fence($1,$2,$3,$4,$5::uuid[],$6::uuid[])",database.Manifest.CatalogId,
-                view.Context.ContextId!.Value,view.Frame.At,through,books,(object?)request.TradeIds?.ToArray()??DBNull.Value))
+                view.Context.ContextId!.Value,view.Frame.At,through,books,(object?)tradeFilter?.ToArray()??DBNull.Value))
                 if(Equals(await transport.ExecuteScalarAsync(ct),true))
                     throw Error("gas_transport_financial_pnl","Cross-clock Transport P&L requires qualified market-value, expiry and independent cash continuation. Current-clock valuation and price stress remain available.");
             await using var fence=ScheduleStore.Command(connection,
                 "SELECT security.gas_park_custody_projection_fence($1,$2,$3,$4,$5::uuid[],$6::uuid[])",database.Manifest.CatalogId,
-                view.Context.ContextId!.Value,view.Frame.At,through,books,request.TradeIds?.ToArray()??Array.Empty<Guid>());
+                view.Context.ContextId!.Value,view.Frame.At,through,books,tradeFilter?.ToArray()??Array.Empty<Guid>());
             if(Equals(await fence.ExecuteScalarAsync(ct),true))
                 throw Error("gas_custody_pnl","Cross-clock custody P&L requires a separately qualified continuation for custody, title-preserving reservations and independent cash. Current-clock valuation and market stress remain available.");
         }
@@ -591,26 +704,28 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
     }
 
     // A report selects no gas valuation policy, so books that hold independently owned gas are reported only by trade.
-    private async Task<Endpoint> Read(NpgsqlConnection connection,TradingView view,TradingPnlRequest request,CancellationToken ct,string? volatilityDynamics=null)
+    private async Task<Endpoint> Read(NpgsqlConnection connection,TradingView view,TradingPnlRequest request,ParsedTradeQuery parsedQuery,
+        ImmutableArray<Guid>? tradeFilter,CancellationToken ct,string? volatilityDynamics=null)
     {
-        try{return await ReadView(connection,view,request,ct,volatilityDynamics);}
+        try{return await ReadView(connection,view,request,parsedQuery,tradeFilter,ct,volatilityDynamics);}
         catch(MarketDataException e)when(e.Code=="gas_owned_policy_required")
         {
-            throw new MarketDataException(e.Code,"These books hold independently owned gas, which a P&L report does not value. Name the trades to report instead.",e);
+            throw new MarketDataException(e.Code,"These books hold independently owned gas, which a P&L report does not value. Name the trades or narrow the trade query to report instead.",e);
         }
     }
     // Each date is read in a view of its own. A whole-book date admits its exact source there, and the request's one
     // source slot is free again for the other date once that source has been required.
-    private Task<Endpoint> ReadView(NpgsqlConnection connection,TradingView view,TradingPnlRequest request,CancellationToken ct,string? volatilityDynamics=null)=>
+    private Task<Endpoint> ReadView(NpgsqlConnection connection,TradingView view,TradingPnlRequest request,ParsedTradeQuery parsedQuery,
+        ImmutableArray<Guid>? tradeFilter,CancellationToken ct,string? volatilityDynamics=null)=>
         database.TemporaryView(connection,"pnl_endpoint",async()=>
         {
             await view.Bind(connection,database.Manifest.CatalogId,ct);
             await TradingContext.Bind(connection,database.Manifest.CatalogId,view.CalculationFrame,view.Context,ct);
             var books=await BookScope.Read(connection,database.Manifest.CatalogId,ct);
-            var selectedBooks=BookScope.Select(books,request.BookIds,request.PortfolioIds);
+            var selectedBooks=BookScope.Select(books,parsedQuery.Scope.BookIds,parsedQuery.Scope.PortfolioIds);
             var chosen=selectedBooks.Select(b=>b.Id("id")).Order().ToImmutableArray();
             if(chosen.IsEmpty)throw Error("pnl_position","Select readable books before running P&L.");
-            var available=await RiskTradeScope.Read(connection,database.Manifest.CatalogId,chosen,ct,request.TradeIds);
+            var available=await RiskTradeScope.Read(connection,database.Manifest.CatalogId,chosen,ct,tradeFilter);
             if(!available.AllAvailable)throw new PreviewDeniedException();
             var convention=view.Frame.Close is {} close?await CloseConventions.Read(connection,database.Manifest.CatalogId,close,ct):null;
             var frame=view.CalculationFrame;var data=await MarketInputSelection.Root(database,connection,frame,ct,referenceScope:ReferenceReadScope.TradeValuation);
@@ -621,13 +736,15 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
             {
                 // An empty point attests complete coverage of its books. A whole-book date proves that they hold no
                 // independently owned gas here, as preparation proves it for a date that holds trades.
-                if(request.TradeIds is null)await GasOwnedPortfolio.RequireScope(connection,database,frame,chosen,configured:false,ct);
+                if(parsedQuery.IsWholeBookScope)await GasOwnedPortfolio.RequireScope(connection,database,frame,chosen,configured:false,ct);
                 point=new(view.Context.ContextId!.Value,frame.Id,frame.At,SchedulePreview.ParseAt(view.Context.KnownAt),[],[],PnlAccountingCoverage.Complete);
             }
             else
             {
+                if(parsedQuery.IsWholeBookScope&&tradeFilter is not null)
+                    await GasOwnedPortfolio.RequireScope(connection,database,frame,chosen,configured:false,ct);
                 prepared=await new PortfolioValuation(database).Prepare(connection,data,frame,data.Snapshot(frame),view.Context,chosen,
-                    Pricing(request),[],[],ct,selection:request.TradeIds is null?null:new RiskTradeSelection(available.Trades),accounting:true,volatilityDynamics:volatilityDynamics);
+                    Pricing(request),[],[],ct,selection:tradeFilter is null?null:new RiskTradeSelection(available.Trades),accounting:true,volatilityDynamics:volatilityDynamics);
                 if(!prepared.Excluded.IsEmpty)throw Error("pnl_incomplete_valuation","A full P&L report cannot omit unvalued holdings. Resolve their valuation before running this scope.");
                 if(volatilityDynamics is not null&&!prepared.VolSurfaceBindings.IsEmpty)
                 {
@@ -638,9 +755,9 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
                 }
             }
             await RequireBound(connection,view,ct);
-            var cash=await CashLedger(connection,view.CalculationFrame,SchedulePreview.ParseAt(view.Context.KnownAt),chosen,request.TradeIds,ct);
-            var commissions=await CommissionPnlStore.Read(connection,database.Manifest.CatalogId,view.CalculationFrame,SchedulePreview.ParseAt(view.Context.KnownAt),chosen,request.TradeIds,cash,ct);
-            return new Endpoint(view,convention,point,prepared,available.Trades,chosen,selectedBooks,cash,request.TradeIds,commissions){OpeningVolShocks=openingVolShocks};
+            var cash=await CashLedger(connection,view.CalculationFrame,SchedulePreview.ParseAt(view.Context.KnownAt),chosen,tradeFilter,ct);
+            var commissions=await CommissionPnlStore.Read(connection,database.Manifest.CatalogId,view.CalculationFrame,SchedulePreview.ParseAt(view.Context.KnownAt),chosen,tradeFilter,cash,ct);
+            return new Endpoint(view,convention,point,prepared,available.Trades,chosen,selectedBooks,cash,tradeFilter,commissions){OpeningVolShocks=openingVolShocks};
         },ct);
     // An exact amount as the shared amount display reads it; the page asks the backend for its display text.
     private static object Money(ExactMoney m)=>new{amount=m.ToExactString(),currency=m.Currency};

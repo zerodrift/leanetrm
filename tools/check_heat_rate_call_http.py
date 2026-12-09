@@ -5,7 +5,7 @@ from copy import deepcopy
 from fractions import Fraction
 from uuid import uuid4
 
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, explicit_trades_query, initial_frame, whole_scope_query
 from preview_fixture import trade_booking
 
 
@@ -96,7 +96,7 @@ def run_checks(client, query, manifest, *, run_worker: Callable[[], object] | No
     valued = client.call('heat-rate-calls/get', selected, timeout=60)['position']
     assert valued['unavailableReason'] is None and Fraction(valued['presentValue']) > 0, valued
     legacy_value=valued["presentValue"]
-    legacy_scope=dict(context=dict(snapshotId=frame, convention='trading_workspace_v1', knowledgeMode='current'), bookIds=[command['bookId']], portfolioIds=[])
+    legacy_scope=dict(context=dict(snapshotId=frame, convention='trading_workspace_v1', knowledgeMode='current'), query=whole_scope_query(book_ids=[command['bookId']]))
     client.call('profile', {'profile': 'risk'})
     legacy_cut=client.call('portfolio/risk/catalog', legacy_scope, timeout=60)['context']['contextId']
     setup_without_curve_marks=client.call('portfolio/risk/setup',legacy_scope,timeout=60)
@@ -240,8 +240,7 @@ def run_checks(client, query, manifest, *, run_worker: Callable[[], object] | No
     assert Fraction(hrc_blotter[cross_book['tradeId']]['presentValue']) * 2 == Fraction(revalued['presentValue']), hrc_blotter
     # Cross-book portfolio risk over all three trades evaluates the shared unit strip once per scenario (D516).
     client.call('profile', {'profile': 'risk'})
-    risk_scope = dict(context=workspace, bookIds=[command['bookId'], book_b], portfolioIds=[],
-        tradeIds=[saved['tradeId'], written['tradeId'], cross_book['tradeId']])
+    risk_scope = dict(context=workspace, query=explicit_trades_query([saved['tradeId'], written['tradeId'], cross_book['tradeId']], book_ids=[command['bookId'], book_b]))
     risk_catalog = client.call('portfolio/risk/catalog', risk_scope, timeout=60)
     assert len(risk_catalog['factors']) >= 1, risk_catalog
     risk_request = dict(**risk_scope, detail='holdings', convention=risk_catalog['convention'],

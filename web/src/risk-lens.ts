@@ -1,5 +1,6 @@
 import {projectionPolicyLabels} from './projection-policy.js';
-import {sameTradeSelection} from './risk-scope.js';
+import {sameRiskScope} from './risk-scope.js';
+import type {TradeQueryV1} from './trade-query-picker.js';
 // The risk lens of the Blotter desk (blotter-desk.md, Risk report inline; D222): what a run's results say of each position, of the run
 // as a whole and of its change chart, as the desk shows them beside the positions. Each factor's results are its own, so this picks and
 // labels the backend's exact strings and never adds, nets or scales them across factors, parts or positions.
@@ -79,17 +80,16 @@ export function runExclusions(reports:readonly RiskReport[]):ExcludedPosition[]{
   return lists[0];
 }
 
-/** Where a Blotter read was made: its market context, its close's time and frame, and the books and portfolios it was asked for. */
-export type ReadPlace={contextId:string;asOf:string;snapshotId:string;bookIds:readonly string[];portfolioIds:readonly string[];tradeIds?:readonly string[]|null};
-const sameIds=(a:readonly string[],b:readonly string[])=>{const x=[...a].sort(byText),y=[...b].sort(byText);return x.length===y.length&&x.every((id,i)=>id===y[i]);};
+/** Where a Blotter read was made: its market context, its close's time and frame, and the TradeQueryV1 (or pre-cutover scope) it was asked for. */
+export type ReadPlace={contextId:string;asOf:string;snapshotId:string;query?:TradeQueryV1|null;bookIds?:readonly string[];portfolioIds?:readonly string[];tradeIds?:readonly string[]|null};
 /**
  * Whether a run's results belong to the read on screen (D222): made at its market context and close, each part's report at its close's
- * frame, which a context shared by every close of a date cannot tell apart, and asked for its books and portfolios. A run that does not
- * state its books is never taken for the read's: anything else is made elsewhere.
+ * frame, which a context shared by every close of a date cannot tell apart, and asked for its books, portfolios and trade query. A run that does not
+ * state its scope is never taken for the read's: anything else is made elsewhere.
  */
 export function madeHere(run:RunView,read:ReadPlace):boolean{
-  return run.context?.contextId===read.contextId&&run.asOf===read.asOf&&run.scope!==undefined&&sameIds(run.scope.bookIds,read.bookIds)
-    &&sameIds(run.scope.portfolioIds,read.portfolioIds)&&sameTradeSelection(run.scope.tradeIds,read.tradeIds)&&run.parts.every(p=>!p.report||p.report.snapshotId===read.snapshotId);
+  return run.context?.contextId===read.contextId&&run.asOf===read.asOf&&run.scope!==undefined&&sameRiskScope(run.scope,read)
+    &&run.parts.every(p=>!p.report||p.report.snapshotId===read.snapshotId);
 }
 
 /** A part of a run that returned no results, once none of its parts is under way, and why, in the words the desk states it with. */

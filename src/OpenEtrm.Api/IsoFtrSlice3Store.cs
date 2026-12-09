@@ -938,10 +938,18 @@ internal sealed class IsoFtrSlice3Store(PreviewDatabase database)
             ? null
             : ExactDecimal.Parse(request.PostedCreditLimit);
 
-        var books = request.BookIds ?? [];
-        var portfolios = request.PortfolioIds ?? [];
-        var obligations = await IsoFtrPositions.Read(connection, database.Manifest, books, portfolios, ct);
-        var options = await IsoFtrOptionPositions.Read(connection, database.Manifest, books, portfolios, ct);
+        var parsedQuery = TradeQuery.Parse(request.Query, TradeQueryRegistry.Default.ProductCodes);
+        var resolution = await TradeQueryStore.Resolve(connection, database.Manifest.CatalogId, parsedQuery, TradeQueryRegistry.Default, ct);
+        var books = resolution.Query.Scope.BookIds;
+        var portfolios = resolution.Query.Scope.PortfolioIds;
+        var matchedObligations = resolution.TradeIdsFor(IsoFtrPositions.Type);
+        var matchedOptions = resolution.TradeIdsFor(IsoFtrOptionPositions.Type);
+        var obligations = matchedObligations.IsEmpty
+            ? ImmutableArray<IsoFtrPosition>.Empty
+            : await IsoFtrPositions.Read(connection, database.Manifest, books, portfolios, ct, trades: matchedObligations);
+        var options = matchedOptions.IsEmpty
+            ? ImmutableArray<IsoFtrOptionPosition>.Empty
+            : await IsoFtrOptionPositions.Read(connection, database.Manifest, books, portfolios, ct, trades: matchedOptions);
 
         var creditInputs = ImmutableArray.CreateBuilder<IsoFtrCreditPositionInput>();
         var excluded = ImmutableArray.CreateBuilder<MarginExcludedPositionView>();
@@ -1201,7 +1209,8 @@ internal sealed class IsoFtrSlice3Store(PreviewDatabase database)
             summaries,
             updatedContracts,
             compLines,
-            excluded.ToImmutable());
+            excluded.ToImmutable(),
+            resolution.ToCoverage());
     }
 
     private static readonly AmountFormat CreditRateFormat = new(6, CashTieRule.ToEven, false, true);

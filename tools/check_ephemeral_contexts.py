@@ -1,4 +1,5 @@
 """The installed application has runtime contexts and no saved-context contract."""
+from preview_client import whole_scope_query
 
 
 def check_schema(query):
@@ -130,11 +131,9 @@ def run_checks(url,query,manifest,browser=None,run_worker=None):
         risk=PreviewClient(url);risk.bootstrap();risk.call('profile',{'profile':'risk'});risk=open_tab(risk)
         selected=initial_frame(risk.call('workspace'),'2020-12-18')
         policy={'snapshotId':selected['id'],'convention':'trading_workspace_v1','knowledgeMode':'current'}
-        catalog=risk.call('portfolio/risk/catalog',{'context':policy,'bookIds':[],'portfolioIds':[]})
+        catalog=risk.call('portfolio/risk/catalog',{'context': policy, 'query': whole_scope_query()})
         references=risk.last_read_references.copy();source=catalog['context'];factor=catalog['factors'][0]
-        calculation={'context':policy | {'knowledgeMode':'retained','contextId':source['contextId']},'bookIds':[],'portfolioIds':[],
-            'detail':'books','convention':catalog['convention'],'numericalPolicy':catalog['numericalPolicy'],'pricingPolicy':catalog['pricingPolicy'],
-            'bumps':[{'factor':factor['factor'],'size':'0.1','convention':catalog['bumpConvention']}],'stress':[]}
+        calculation={'context': policy | {'knowledgeMode':'retained','contextId':source['contextId']}, 'query': whole_scope_query(), 'detail': 'books', 'convention': catalog['convention'], 'numericalPolicy': catalog['numericalPolicy'], 'pricingPolicy': catalog['pricingPolicy'], 'bumps': [{'factor':factor['factor'],'size':'0.1','convention':catalog['bumpConvention']}], 'stress': []}
         command={'requestId':str(uuid4()),'request':calculation}
         job=risk.call('portfolio/risk/jobs',command,headers={'X-OpenETRM-Read-References':json.dumps(references)})
         assert job['state']=='queued',job
@@ -157,7 +156,7 @@ def run_checks(url,query,manifest,browser=None,run_worker=None):
         # A directory authorizes each owner without spending one browser-proof
         # slot per internal source. The selected job still exposes its exact cut.
         for _ in range(8):
-            listing=risk.call('portfolio/risk/catalog',{'context':policy,'bookIds':[],'portfolioIds':[]})
+            listing=risk.call('portfolio/risk/catalog',{'context': policy, 'query': whole_scope_query()})
             extra=json.loads(json.dumps(command));extra['requestId']=str(uuid4());extra['request']['context']['contextId']=listing['context']['contextId']
             latest=risk.call('portfolio/risk/jobs',extra)
         directory=reader.call('portfolio/risk/jobs')

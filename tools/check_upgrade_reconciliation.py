@@ -19,7 +19,7 @@ from urllib.request import urlopen
 from uuid import uuid4
 
 from check_frozen_migrations import list_release_tags
-from preview_client import PreviewClient
+from preview_client import PreviewClient, scope_query, whole_scope_query
 from upgrade_reconcile import (
     load_intended_changes,
     reconcile,
@@ -909,9 +909,12 @@ def _capture_snapshot(
                 "knowledgeMode": "at",
             },
             "knownAt": pnl_cutoff,
-            "bookIds": book_ids,
-            "portfolioIds": [],
-            "tradeIds": trade_ids,
+            "query": scope_query(book_ids=book_ids, trade_ids=trade_ids),
+            **(
+                {"endpointQueryPolicy": "union_with_reclassified"}
+                if trade_ids is None
+                else {}
+            ),
             "accountingPolicy": policies["accounting"],
             "attributionPolicy": policies["attribution"],
             "factorPolicy": policies["factors"],
@@ -1028,7 +1031,7 @@ def _capture_snapshot(
     }
     catalog = risk_client.call(
         "portfolio/risk/catalog",
-        {"context": retained_context, "bookIds": [], "portfolioIds": []},
+        {"context": retained_context, "query": whole_scope_query()},
         timeout=120,
     )
     factors = sorted(
@@ -1047,8 +1050,7 @@ def _capture_snapshot(
         chunk = factors[offset : offset + MAX_HOLDINGS_BUMPS]
         risk_request: dict[str, Any] = {
             "context": retained_context,
-            "bookIds": [],
-            "portfolioIds": [],
+            "query": whole_scope_query(),
             "detail": "holdings",
             "convention": catalog["convention"],
             "numericalPolicy": catalog["numericalPolicy"],

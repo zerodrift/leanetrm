@@ -1,5 +1,5 @@
 """Independent HTTP checks for the bounded durable PPA consumer."""
-from preview_client import PreviewClient
+from preview_client import PreviewClient, whole_scope_query
 
 
 def run_checks(url, query, manifest, benchmark=False, api_pid=None, dotnet=None):
@@ -375,9 +375,9 @@ def composed_checks(fixture,query,manifest):
     fixture.client.call('profile',{'profile':'risk'})
     fixture.client.select_inputs(workspace['catalog']['context'])
     try:
-        catalog=fixture.client.call('portfolio/risk/catalog',dict(context=retained,bookIds=[book],portfolioIds=[]))
+        catalog=fixture.client.call('portfolio/risk/catalog',dict(context=retained, query=whole_scope_query(book_ids=[book])))
         factor=next(f for f in catalog['factors'] if manifest['ppaBookings']['capacity'] in f['curves'])
-        request=dict(context=retained,bookIds=[book],portfolioIds=[],bumps=[dict(factor=factor['factor'],size='0.1',convention=catalog['bumpConvention'])],convention=catalog['convention'],numericalPolicy=catalog['numericalPolicy'],pricingPolicy=catalog['pricingPolicy'],stress=[])
+        request=dict(context=retained, query=whole_scope_query(book_ids=[book]), bumps=[dict(factor=factor['factor'],size='0.1',convention=catalog['bumpConvention'])], convention=catalog['convention'], numericalPolicy=catalog['numericalPolicy'], pricingPolicy=catalog['pricingPolicy'], stress=[])
         report=fixture.client.call('portfolio/risk',request)
         from check_trade_risk import selected_scope
         selected_scope(fixture.client,request,receipt['tradeId'],report)

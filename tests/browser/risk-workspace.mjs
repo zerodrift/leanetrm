@@ -136,13 +136,13 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
   await check('P&L explain follows the header date when the reload opens a retained report',`location.hash.startsWith('#risk/job/')&&${offersHeader}`,pnlCloses);
   await click('#nav-risk');await wait(idle);
  }
- const book=await evaluate("document.querySelector('#risk-workspace-books option').value");await set('#risk-workspace-books',book);await wait(idle);
+ const book=await evaluate("document.querySelector('#risk-workspace-books option').value");await set('#risk-workspace-books',book);await click('#risk-workspace-scope-apply');await wait(idle);
  await click('#nav-risk-scenarios');await wait(idle);
  await click('#workspace-risk-form input[value=custom]');await set('#workspace-risk-factor',await evaluate(`${catalog}.scenarioTargets.find(t=>t.kind==='contract').id`));await set('#workspace-risk-bump','0.05');await click('#workspace-risk-run');await wait(idle);
  await wait(idle,60000);
  await check('a finished run shows its report',`document.querySelector('#page-title').textContent==='Reports'&&!${off('#risk-workspace-results')}`);
  await check('a Risk-owned book selection reaches the backend and shows only the selected holdings',`(()=>{const report=window.__workspaceRiskReads.findLast(r=>r.path==='/api/portfolio/risk').data;return report.factors.some(f=>f.positions.length>0)&&report.factors.every(f=>f.positions.every(p=>p.bookId===${JSON.stringify(book)}));})()`);
- await set('#risk-workspace-books','');await wait(idle);
+ await click('#risk-workspace-query-clear');await click('#risk-workspace-scope-apply');await wait(idle);
 
  const single=new URL(link).hash.split('/').at(-1);
  await selectRecentJob({wait,set},single,'#workspace-risk-job-history');await wait(idle);
@@ -185,14 +185,12 @@ async function tradeSelection({command,evaluate,wait,click,set,check,shot,idle,u
  const scopePage="window.__workspaceRiskReads.findLast(r=>r.path==='/api/portfolio/risk/scope').data";
  const book=await evaluate(`${scopePage}.trades.find(t=>t.available).bookId`);
  const portfolio=await evaluate(`${scopePage}.books.find(b=>b.id===${JSON.stringify(book)}).portfolio_id`);
- await set('#risk-workspace-portfolios',portfolio);await wait(idle);
- await set('#risk-workspace-books',book);await wait(idle);
+ await set('#risk-workspace-portfolios',portfolio);await set('#risk-workspace-books',book);await click('#risk-workspace-scope-apply');await wait(idle);
  await check('selecting a portfolio and book lists that book’s trades',
   `(()=>{const page=${scopePage};return page.trades.length>0&&page.trades.every(t=>t.bookId===${JSON.stringify(book)})&&document.querySelector('#risk-workspace-trades').options.length>0&&[...document.querySelectorAll('#risk-workspace-books-picker .scope-option input')].every(o=>page.books.find(b=>b.id===o.value)?.portfolio_id===${JSON.stringify(portfolio)});})()`);
- await set('#risk-workspace-trade-mode','selected');await wait(idle);
- await check('an empty individual selection cannot run whole-book risk',"document.querySelector('#risk-jobs-new').disabled&&document.querySelector('#risk-workspace-trade-help').textContent.includes('Select at least one trade')");
+ await evaluate("document.querySelector('#risk-scope-editor').open=true;document.querySelector('#risk-workspace-explicit-panel').open=true;true");
  const trade=await evaluate("[...document.querySelector('#risk-workspace-trades').options].find(o=>!o.disabled).value");
- await set('#risk-workspace-trades',trade);await wait(idle);
+ await set('#risk-workspace-trades',trade);await click('#risk-workspace-trades-apply');await wait(idle);
  await click('#risk-jobs-new');await wait("!document.querySelector('#workspace-risk-fields').disabled&&"+idle);
  const target=await evaluate("window.__workspaceRiskReads.findLast(r=>r.path==='/api/portfolio/risk/catalog').data.scenarioTargets.find(t=>t.kind==='contract').id");
  await click('#workspace-risk-form input[value=custom]');await set('#workspace-risk-factor',target);await set('#workspace-risk-bump','0.05');await click('#workspace-risk-run');
@@ -211,14 +209,14 @@ async function tradeSelection({command,evaluate,wait,click,set,check,shot,idle,u
  try{await wait(`performance.timeOrigin!==${origin}&&document.querySelector('#risk-workspace-results .risk-coverage')&&${idle}`,60000);}
  catch(error){console.error('TRADE_RELOAD_STATE',JSON.stringify(await evaluate(`({origin:performance.timeOrigin,before:${origin},hash:location.hash,busy:document.body.getAttribute('aria-busy'),error:document.querySelector('#error')?.textContent,note:document.querySelector('#risk-workspace-note')?.textContent,result:document.querySelector('#risk-workspace-results')?.textContent})`)));await shot('risk-joint-trade-reload-failure');throw error;}
  await check('a queued trade subset survives a retained link and reload without widening its captured selection',
-  `(()=>{const j=window.__workspaceRiskReads.findLast(r=>r.data?.id===${JSON.stringify(job)}&&r.data?.result).data;return JSON.stringify(j.scope.tradeIds)===${JSON.stringify(JSON.stringify([trade]))}&&j.result.inputs.positions.every(p=>p.tradeId===${JSON.stringify(trade)})&&document.querySelector('#risk-workspace-results').textContent.includes('1 selected trade');})()`);
+  `(()=>{const j=window.__workspaceRiskReads.findLast(r=>r.data?.id===${JSON.stringify(job)}&&r.data?.result).data;return JSON.stringify(j.scope.query?.tradeIds)===${JSON.stringify(JSON.stringify([trade]))}&&j.result.inputs.positions.every(p=>p.tradeId===${JSON.stringify(trade)})&&document.querySelector('#risk-workspace-results').textContent.includes('1 selected trade');})()`);
  await set('#snapshot',frame);await wait(idle);
- await set('#risk-workspace-portfolios',portfolio);await wait(idle);await set('#risk-workspace-books',book);await wait(idle);
+ await click('#risk-workspace-query-clear');await set('#risk-workspace-portfolios',portfolio);await set('#risk-workspace-books',book);await click('#risk-workspace-scope-apply');await wait(idle);
  await click('#risk-workspace-refresh');await wait(idle);
  await check('a retained subset is never automatically opened as the whole-book report at the same close',
-  "document.querySelector('#risk-workspace-trade-mode').value==='all'&&document.querySelector('#risk-workspace-note').textContent.includes('No completed recent report')&&document.querySelector('#risk-workspace-results').textContent.includes('No report selected')",
-  "({mode:document.querySelector('#risk-workspace-trade-mode').value,note:document.querySelector('#risk-workspace-note').textContent,results:document.querySelector('#risk-workspace-results').textContent,hash:location.hash,scope:window.__workspaceRiskReads.filter(r=>r.path==='/api/portfolio/risk/scope').map(r=>({count:r.data.total,ctx:r.data.contextId}))})");
- await set('#risk-workspace-books','');await wait(idle);await set('#risk-workspace-portfolios','');await wait(idle);
+  "document.querySelector('#risk-workspace-query-switch-dynamic').closest('.tqp-explicit-banner').hidden&&document.querySelector('#risk-workspace-note').textContent.includes('No completed recent report')&&document.querySelector('#risk-workspace-results').textContent.includes('No report selected')",
+  "({explicitHidden:document.querySelector('#risk-workspace-query-switch-dynamic')?.closest('.tqp-explicit-banner')?.hidden,note:document.querySelector('#risk-workspace-note').textContent,results:document.querySelector('#risk-workspace-results').textContent,hash:location.hash,scope:window.__workspaceRiskReads.filter(r=>r.path==='/api/portfolio/risk/scope').map(r=>({count:r.data.total,ctx:r.data.contextId}))})");
+ await click('#risk-workspace-query-clear');await click('#risk-workspace-scope-apply');await wait(idle);
  await click('#nav-market');await wait(idle);await click('#nav-risk-runs');await wait(idle);
  await check('a Risk view chosen from another page stays when a recent report opens',`document.querySelector('#page-title').textContent==='Run history'&&${off('#risk-workspace-results')}&&!${off('.risk-report-library')}`);
 }

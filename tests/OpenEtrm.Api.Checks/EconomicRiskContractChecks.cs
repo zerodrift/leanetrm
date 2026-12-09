@@ -20,7 +20,8 @@ internal static class EconomicRiskContractChecks
                 LifecycleProjectionPolicy.Numerics,LifecycleProjectionPolicy.HeldNonPrice,LifecycleProjectionPolicy.DeclaredCurveExpiry,LifecycleProjectionPolicy.RetainPhysical),[]);
         var policy=new LifecycleEconomicRiskPolicy(LifecycleEconomicRiskPolicy.Deterministic,"0.99",HistoricalRiskPolicy.Quantile,HistoricalRiskPolicy.Tail);
         var deterministic=new PortfolioEconomicRiskRequest(projection,policy,null,null,[]);
-        var outer=new PortfolioRiskRequest(context,[Guid.NewGuid()],[],[],PortfolioRiskPreview.Convention,RiskEngine.ExactNumericalPolicy,pricing,"holdings",[],Economic:deterministic);
+        var book=Guid.NewGuid();
+        var outer=new PortfolioRiskRequest(context,TradeQuery.WholeScope([book],[]),[],PortfolioRiskPreview.Convention,RiskEngine.ExactNumericalPolicy,pricing,"holdings",[],Economic:deterministic);
         PortfolioRiskPreview.ValidateEconomic(outer,deterministic);
         var explicitNominal=projection with{Implementation=PortfolioEconomicProjectionRequest.Version2,CashAccumulationSelections=[]};
         explicitNominal.Validate();
@@ -45,7 +46,7 @@ internal static class EconomicRiskContractChecks
         Reject("risk_economic_scope",()=>PortfolioRiskPreview.ValidateEconomic(outer with{Stress=default},deterministic));
         Reject("risk_economic_scope",()=>PortfolioRiskPreview.ValidateEconomic(outer,deterministic with{Factors=default}));
         var reference=new ReferenceKey(new(Guid.NewGuid(),Guid.NewGuid()),"calendar");
-        var history=new PortfolioHistoryRequest(new(context,outer.BookIds,[],null),pricing,
+        var history=new PortfolioHistoryRequest(new(context,outer.Query),pricing,
             new(RiskHistoryPolicy.Version1,CurveModel.NumericalPolicy,RiskHistoryPolicy.Raw,RiskHistoryPolicy.Heads,RiskHistoryPolicy.ExactCloses,
                 RiskHistoryPolicy.Absolute,RiskHistoryPolicy.Complete,RiskHistoryPolicy.Fixed,2),reference,
             "2026-01-01","2026-02-01","16:00:00","reject","reject",new('a',64));
@@ -53,7 +54,7 @@ internal static class EconomicRiskContractChecks
         var historical=deterministic with{Policy=policy with{Implementation=LifecycleEconomicRiskPolicy.Historical},History=history};
         PortfolioRiskPreview.ValidateEconomic(outer with{Economic=historical},historical);
         Reject("risk_economic_scope",()=>PortfolioRiskPreview.ValidateEconomic(outer,historical with{History=history with{ExpectedManifestId=null}}));
-        Reject("risk_economic_scope",()=>PortfolioRiskPreview.ValidateEconomic(outer,historical with{History=history with{Scope=history.Scope with{TradeIds=[]}}}));
+        Reject("risk_economic_scope",()=>PortfolioRiskPreview.ValidateEconomic(outer,historical with{History=history with{Scope=history.Scope with{Query=TradeQuery.ExplicitTrades([book],[],[Guid.NewGuid()])}}}));
         Reject("risk_economic_scope",()=>PortfolioRiskPreview.ValidateEconomic(outer with{Historical=new(history,new(HistoricalRiskPolicy.Version1,HistoricalRiskPolicy.Numerics,
             HistoricalRiskPolicy.Session,HistoricalRiskPolicy.Sampling,HistoricalRiskPolicy.Quantile,HistoricalRiskPolicy.Tail,HistoricalRiskPolicy.Valuation,"0.99"))},historical));
         Reject("risk_economic_policy",()=>PortfolioRiskPreview.ValidateEconomic(outer,deterministic with{Policy=policy with{Implementation="parametric"}}));
@@ -67,7 +68,7 @@ internal static class EconomicRiskContractChecks
         if(JsonSerializer.Serialize(outer with{Economic=null},RiskJobs.Json).Contains("economic",StringComparison.Ordinal))
             throw new Exception("An absent economic envelope changed legacy serialized requests.");
         var empty=new PortfolioValuation.Prepared(context.SnapshotId,new("2026-01-01",0,"2026-01-02T00:00:00Z",context.ContextId),pricing,[],[],[],[]);
-        var unprepared=new PortfolioRiskPreview.Prepared(outer,RiskDetail.Holdings,outer.BookIds,[],empty,[],[],[]);
+        var unprepared=new PortfolioRiskPreview.Prepared(outer,RiskDetail.Holdings,[book],[],empty,[],[],[]);
         Reject("risk_economic_scope",()=>PortfolioRiskPreview.Calculate(unprepared,default));
         var proof=new PreparedLifecyclePortfolio(projection,JsonSerializer.SerializeToElement(new{openingAt="2026-01-01T00:00:00Z",closeAt="2026-01-02T00:00:00Z"}),[],empty,
             [JsonSerializer.SerializeToElement(new{owner="synthetic",revision=2})],[],[]);

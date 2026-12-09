@@ -28,11 +28,11 @@ async function run(driver){
  const readTrade=async(c,label)=>evaluate(`post('tickets/trade',{context:${q(context(label))},product:'physical_gas_park_loan',tradeId:${q(c.tradeId)},bindingId:${q(c.instrumentId)},revision:1})`);
  let catalog;
  const value=async(c,label,expectedBase,expectedUp=expectedBase,expectedDown=expectedBase)=>{
-  if(!catalog)catalog=await evaluate(`post('portfolio/risk/catalog',{context:{...${q(context(label))},convention:'trading_workspace_v1'},bookIds:[${q(c.bookId)}],portfolioIds:[]})`);
+  if(!catalog)catalog=await evaluate(`post('portfolio/risk/catalog',{context:{...${q(context(label))},convention:'trading_workspace_v1'},query:{version:1,mode:'query',scope:{bookIds:[${q(c.bookId)}],portfolioIds:[]}}})`);
   const factor=catalog.scenarioTargets.find(t=>t.kind==='contract'&&t.factor?.target?.curve?.code==='future'&&t.factor?.target?.contract?.id===f.contractId)?.factor;
   if(!factor)throw Error('The native catalog omitted the exact saved principal factor.');
   const pricingPolicy={...catalog.pricingPolicy,gasOwned:{implementation:'gas_owned_mark_to_market_v1',scope:'all_independent_owners_in_selected_books_v1',cashDiscounting:'captured_currency_default_v1',timingPolicy:'linear_utc_day_discount_ratio_v1'}};
-  const report=await evaluate(`post('portfolio/risk',{context:{...${q(context(label))},convention:'trading_workspace_v1'},bookIds:[${q(c.bookId)}],portfolioIds:[],bumps:[{factor:${q(factor)},size:'1',convention:${q(catalog.bumpConvention)}}],stress:[],convention:${q(catalog.convention)},numericalPolicy:${q(catalog.numericalPolicy)},pricingPolicy:${q(pricingPolicy)},detail:'holdings'})`);
+  const report=await evaluate(`post('portfolio/risk',{context:{...${q(context(label))},convention:'trading_workspace_v1'},query:{version:1,mode:'query',scope:{bookIds:[${q(c.bookId)}],portfolioIds:[]}},bumps:[{factor:${q(factor)},size:'1',convention:${q(catalog.bumpConvention)}}],stress:[],convention:${q(catalog.convention)},numericalPolicy:${q(catalog.numericalPolicy)},pricingPolicy:${q(pricingPolicy)},detail:'holdings'})`);
   const totals=report.factors[0].totals;
   for(const [name,expected]of [['base',expectedBase],['up',expectedUp],['down',expectedDown]]){
    const actual=totals.reduce((sum,row)=>sum+Number(row.values[name]),0);
@@ -49,10 +49,11 @@ async function run(driver){
   for(const id of previous)await click(picker+' input[type=checkbox][value="'+id+'"]',60000);
   if(!await evaluate(`document.querySelector('${picker} input[type=checkbox][value="${c.bookId}"]').checked`))await click(picker+' input[type=checkbox][value="'+c.bookId+'"]',60000);
   if(await evaluate(`document.querySelector('${picker}').open`))await click(picker+'>summary');
+  await click('#risk-workspace-scope-apply',60000);
   await wait("[...document.querySelector('#risk-workspace-pricing-policy').options].some(o=>o.value==='native-gas-v1')&&"+idle,60000);
   await set('#risk-workspace-pricing-policy','native-gas-v1');await wait(idle,60000);
   await click('#risk-jobs-new',60000);await wait("document.querySelector('#workspace-risk-fields')?.disabled===false&&"+idle,60000);
-  const captured=await evaluate(`calls.findLast(c=>c.path==='/api/portfolio/risk/catalog'&&c.status===200&&c.body.bookIds?.length===1&&c.body.bookIds[0]===${q(c.bookId)}&&c.body.pricingPolicy?.gasOwned)`);
+  const captured=await evaluate(`calls.findLast(c=>c.path==='/api/portfolio/risk/catalog'&&c.status===200&&c.body.query?.mode==='query'&&c.body.query?.scope?.bookIds?.length===1&&c.body.query?.scope?.bookIds[0]===${q(c.bookId)}&&c.body.pricingPolicy?.gasOwned)`);
   if(!captured)throw Error('The normal Risk catalog did not retain the explicitly selected independent ownership policy.');
   const target=captured.result.scenarioTargets.find(t=>t.kind==='contract'&&t.factor?.target?.curve?.code==='future'&&t.factor?.target?.contract?.id===f.contractId);
   if(!target)throw Error('The normal Risk catalog omitted the held exact gas factor.');
@@ -61,7 +62,7 @@ async function run(driver){
   await wait("document.querySelector('#workspace-risk-run').disabled===false&&"+idle,60000);
   await click('#workspace-risk-run',60000);await wait(`calls.filter(c=>c.path==='/api/portfolio/risk').length>${count}&&document.querySelector('#risk-workspace-results [data-state=complete]')&&${idle}`,60000);
   const actual=await evaluate("calls.filter(c=>c.path==='/api/portfolio/risk').at(-1)");
-  if(actual.status!==200||actual.body.bookIds.length!==1||actual.body.bookIds[0]!==c.bookId||actual.body.tradeIds!==null||
+  if(actual.status!==200||actual.body.query?.mode!=='query'||actual.body.query?.scope?.bookIds?.length!==1||actual.body.query?.scope?.bookIds[0]!==c.bookId||
    JSON.stringify(actual.body.pricingPolicy)!==JSON.stringify(captured.result.pricingPolicy))throw Error('The normal Risk run lost its exact whole-book policy or scope.');
   const positions=actual.result.inputs.positions;
   if(positions.length!==(c.receiver?3:2)||positions.some(p=>p.owner.kind!==2||p.instrumentType==='physical_gas_park_loan')||

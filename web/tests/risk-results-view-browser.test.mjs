@@ -82,7 +82,7 @@ test('volatility surface shock results render Vega and Relative vega separately 
       totals:[{bookId:'A',book:'Options desk',measure:'futures_option_pv',measureLabel:'Futures option PV',values:relVal}],
       positions:[{tradeId:'t1',bindingId:'b1',bookId:'A',book:'Options desk',tradeReference:'TR-1',instrumentReference:'ON-C3',instrumentType:'futures_option',measure:'futures_option_pv',measureLabel:'Futures option PV',values:relVal}]},
     ]};
-   const scope={context:{snapshotId:'s1',contextId:'c1'},bookIds:['A'],portfolioIds:[],tradeIds:null};
+   const scope={context:{snapshotId:'s1',contextId:'c1'},query:{version:1,mode:'query',scope:{portfolioIds:[],bookIds:['11111111-1111-4111-8111-111111111111']}}};
    const risk=setupRisk({api:async(path,body)=>{if(path==='portfolio/risk/catalog')return catalog;if(path==='portfolio/risk/jobs')return [];if(path==='portfolio/risk'){sent.push(body);return volReport;}throw Error('unexpected '+path);},
     act:async w=>w(),busy:()=>false,zone:()=>'UTC',profile:()=>'risk',canRun:()=>true,canRecordShockDefaults:()=>false,scope:()=>scope,onDenied(){},onChange(){}});
    const mountHost=document.createElement('div');document.body.append(mountHost);risk.mountInto(mountHost);
@@ -173,7 +173,7 @@ test('carry-over clears hidden stale volatility inputs when bound surfaces disap
     heldInstruments:1,work:{positionCount:1,uniqueValuations:1,scenarioCount:3,preparationScenarioCount:1,rebuiltCurveNodes:0,reusedCurveNodes:0,repeatedInstrumentReferences:0,quantityApplications:1,unitPricerCalls:3},connectedScenarios:[],
     factors:[{factor:curveTarget,bump:'0.25',totals:[],positions:[]}]};
    const risk=setupRisk({api:async(path,body)=>{if(path==='portfolio/risk/catalog')return makeCatalog();if(path==='portfolio/risk/jobs')return [];if(path==='portfolio/risk'){sent.push(body);return curveReport;}throw Error('unexpected '+path);},
-    act:async w=>w(),busy:()=>false,zone:()=>'UTC',profile:()=>'risk',canRun:()=>true,canRecordShockDefaults:()=>false,scope:()=>({context:{snapshotId:snap,contextId:'c1'},bookIds:['A'],portfolioIds:[],tradeIds:null}),onDenied(){},onChange(){}});
+    act:async w=>w(),busy:()=>false,zone:()=>'UTC',profile:()=>'risk',canRun:()=>true,canRecordShockDefaults:()=>false,scope:()=>({context:{snapshotId:snap,contextId:'c1'},query:{version:1,mode:'query',scope:{portfolioIds:[],bookIds:['11111111-1111-4111-8111-111111111111']}}}),onDenied(){},onChange(){}});
    const mountHost=document.createElement('div');document.body.append(mountHost);risk.mountInto(mountHost);
    await risk.open();
    const $=s=>document.querySelector(s);
@@ -229,7 +229,7 @@ test('Risk offers Option volatility dynamics under vol_surface_bound_v1 starting
     heldInstruments:1,work:{positionCount:1,uniqueValuations:1,scenarioCount:3,preparationScenarioCount:1,rebuiltCurveNodes:0,reusedCurveNodes:0,repeatedInstrumentReferences:0,quantityApplications:1,unitPricerCalls:3},connectedScenarios:[],
     factors:[{factor:curveTarget,bump:'0.25',totals:[{bookId:'A',book:'Options desk',measure:'futures_option_pv',measureLabel:'Futures option PV',values:val}],positions:[]}]};
    const risk=setupRisk({api:async(path,body)=>{if(path==='portfolio/risk/catalog')return makeCatalog();if(path==='portfolio/risk/jobs')return [];if(path==='portfolio/risk'){sent.push(body);return smReport;}throw Error('unexpected '+path);},
-    act:async w=>w(),busy:()=>false,zone:()=>'UTC',profile:()=>'risk',canRun:()=>true,canRecordShockDefaults:()=>false,scope:()=>({context:{snapshotId:snap,contextId:'c1'},bookIds:['A'],portfolioIds:[],tradeIds:null}),onDenied(){},onChange(){}});
+    act:async w=>w(),busy:()=>false,zone:()=>'UTC',profile:()=>'risk',canRun:()=>true,canRecordShockDefaults:()=>false,scope:()=>({context:{snapshotId:snap,contextId:'c1'},query:{version:1,mode:'query',scope:{portfolioIds:[],bookIds:['11111111-1111-4111-8111-111111111111']}}}),onDenied(){},onChange(){}});
    const mountHost=document.createElement('div');document.body.append(mountHost);risk.mountInto(mountHost);
    await risk.open();
    const $=s=>document.querySelector(s);
@@ -334,7 +334,7 @@ test('Risk offers progressive-disclosure expiry slices and model parameters, blo
     ]};
    const risk=setupRisk({api:async(path,body)=>{if(path==='portfolio/risk/catalog')return catalog;if(path==='portfolio/risk/jobs')return [];if(path==='portfolio/risk'){sent.push(body);return report;}throw Error('unexpected '+path);},
     act:async w=>{try{await w();}catch(e){lastError=e instanceof Error?e.message:String(e);}},busy:()=>false,zone:()=>'UTC',profile:()=>'risk',canRun:()=>true,canRecordShockDefaults:()=>false,
-    scope:()=>({context:{snapshotId:'s1',contextId:'c1'},bookIds:['A'],portfolioIds:[],tradeIds:null}),onDenied(){},onChange(){}});
+    scope:()=>({context:{snapshotId:'s1',contextId:'c1'},query:{version:1,mode:'query',scope:{portfolioIds:[],bookIds:['11111111-1111-4111-8111-111111111111']}}}),onDenied(){},onChange(){}});
    const mountHost=document.createElement('div');document.body.append(mountHost);risk.mountInto(mountHost);
    await risk.open();
    const $=s=>document.querySelector(s);
@@ -423,7 +423,7 @@ test('carry-over clears dropped per-slice selection without morphing to whole-su
     bumpConvention:'symmetric_bump_v1',stressConvention:'parent_additive_v1',convention:'portfolio_instrument_repricing_v1',numericalPolicy:'exact_v1',
     context:{contextId:'c1',effectiveOn:'2026-10-16',knownAt:'2026-10-16T17:00:00Z',knownThrough:1},asOf:'2026-10-16T17:00:00Z'});
    const risk=setupRisk({api:async(path)=>{if(path==='portfolio/risk/catalog')return makeCatalog();if(path==='portfolio/risk/jobs')return [];throw Error('unexpected '+path);},
-    act:async w=>w(),busy:()=>false,zone:()=>'UTC',profile:()=>'risk',canRun:()=>true,canRecordShockDefaults:()=>false,scope:()=>({context:{snapshotId:snap,contextId:'c1'},bookIds:['A'],portfolioIds:[],tradeIds:null}),onDenied(){},onChange(){}});
+    act:async w=>w(),busy:()=>false,zone:()=>'UTC',profile:()=>'risk',canRun:()=>true,canRecordShockDefaults:()=>false,scope:()=>({context:{snapshotId:snap,contextId:'c1'},query:{version:1,mode:'query',scope:{portfolioIds:[],bookIds:['11111111-1111-4111-8111-111111111111']}}}),onDenied(){},onChange(){}});
    const mountHost=document.createElement('div');document.body.append(mountHost);risk.mountInto(mountHost);
    await risk.open();
    const $=s=>document.querySelector(s);

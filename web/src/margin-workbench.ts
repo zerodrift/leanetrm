@@ -5,6 +5,15 @@ import {
  auditDetails,clearingMethodLabel,isoCreditGroupLabel,marginComponentLabel,marginExclusionReasonLabel,
  marginMethodFamilyLabel,marginResultKindLabel,provenanceLabel
 } from './display-labels.js';
+import {
+ emptyTradeQuery,
+ formatOmittedProductsNotice,
+ formatTradeQuerySummary,
+ parseTradeQueryV1,
+ setupTradeQueryPicker,
+ type TradeQueryCoverage,
+ type TradeQueryV1,
+} from './trade-query-picker.js';
 
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 
@@ -69,6 +78,7 @@ export type MarginEvaluateResponse={
  valuationAtUtc:string;knowledgeCutoffUtc:string;provenanceNotice:string;
  currencySummaries:MarginCurrencySummary[];contracts:MarginContractAttribution[];
  components:MarginComponentLine[];excludedPositions:MarginExcludedPosition[];
+ queryCoverage?:TradeQueryCoverage|null;
 };
 
 type MethodologyId='NativeScenarioScan'|'LocalSpanRiskArray'|'BcbsIoscoSchedule'|'IsoPjmFtrCredit'|'IsoErcotCrrCredit';
@@ -104,7 +114,7 @@ const fallbackMethodLabels:Record<string,string>={
 };
 
 /**
- * Interactive Futures Margin & ISO FTR Credit Analytics workbench (Risk -> Margin, D532, D567).
+ * Interactive Futures Margin & ISO FTR Credit Analytics workbench (Risk -> Margin, D532, D567, D580).
  * Presentation-only: all valuations, scenario PV shocks, SPAN risk arrays, BCBS-IOSCO schedules,
  * ISO FTR/CRR credit assessments and deterministic SHA-256 audit receipts are produced by the managed backend.
  */
@@ -124,7 +134,7 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
  let comparisonStatement:MarginClearingComparisonStatement|undefined;
  let clearingStatus='';
 
- let scopeValue='all';
+ let activeQuery:TradeQueryV1=emptyTradeQuery();
  let methodology:MethodologyId='NativeScenarioScan';
  let grossPositionMargined=false;
  let shockFraction='0.10';
@@ -152,10 +162,18 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
 
  const provenance=node('section',undefined,'margin-provenance-banner');provenance.dataset.margin='provenance';
  const statusLine=node('p',undefined,'margin-message');statusLine.dataset.margin='message';statusLine.setAttribute('role','status');
+ const scopeCard=node('section',undefined,'margin-config-card margin-scope-card');scopeCard.dataset.margin='scope-card';
+ const scopeSummary=node('span','All authorized trades');scopeSummary.dataset.margin='scope-summary';
+ const scopeDetails=node('details',undefined,'risk-scope-editor');scopeDetails.dataset.margin='scope-editor';
+ const scopeDetailsSummary=node('summary');scopeDetailsSummary.append('Trade query scope · ',scopeSummary);
+ const pickerHost=node('div');pickerHost.dataset.margin='query-picker';
+ const queryBar=node('div',undefined,'tqp-chips-bar');queryBar.dataset.margin='query-bar';queryBar.hidden=true;
+ scopeDetails.append(scopeDetailsSummary,pickerHost);
+ scopeCard.append(scopeDetails,queryBar);
  const configCard=node('section',undefined,'margin-config-card');configCard.dataset.margin='config-card';
  const resultsHost=node('div',undefined,'margin-results');resultsHost.dataset.margin='results';
 
- root.append(provenance,statusLine,configCard,resultsHost);
+ root.append(provenance,statusLine,scopeCard,configCard,resultsHost);
 
  const isDisabled=()=>o.busy()||working;
  const cleanIso=(iso:string)=>iso.replace(/(\.\d{3})\d+/,'$1');
@@ -166,6 +184,32 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
  const contractLabel=(c:MarginContractAttribution)=>`${c.exchangeCode} ${c.productCode} · ${c.maturityPeriod} (${c.futuresSeriesCode})`;
 
  const sameCurrency=(a:string|null|undefined,b:string|null|undefined)=>!!a&&!!b&&a.trim().toUpperCase()===b.trim().toUpperCase();
+
+ const queryPicker=setupTradeQueryPicker({
+  host:pickerHost,
+  chipsHost:queryBar,
+  idPrefix:'margin',
+  applyLabel:'Apply query scope',
+  api:o.api,
+  busy:()=>isDisabled()||!catalog,
+  readContext:()=>{try{const ctx=o.context();return ctx.snapshotId?ctx:undefined;}catch{return undefined;}},
+  readOnlySaved:()=>catalog?!catalog.working:false,
+  onApply:next=>{
+   activeQuery=parseTradeQueryV1(next);
+   evaluation=undefined;
+   clearAllCharts();clearAllTables();resultsHost.replaceChildren();
+   updateScopeDisplay();
+   statusLine.textContent='Trade query updated. Click "Run margin assessment" to evaluate the matching positions.';
+  },
+  onStatus:text=>{statusLine.textContent=text;},
+  onError:error=>{statusLine.textContent=error instanceof Error?error.message:String(error);},
+ });
+
+ function updateScopeDisplay(){
+  const fallback=catalog?{books:catalog.books.map(b=>({id:b.id,name:b.name,portfolioId:b.portfolioId,portfolio:b.portfolioName})),portfolios:catalog.portfolios.map(p=>({id:p.id,name:p.name}))}:undefined;
+  scopeSummary.textContent=formatTradeQuerySummary(activeQuery,queryPicker.catalog()??fallback);
+  queryPicker.renderChips(activeQuery,evaluation?.queryCoverage);
+ }
 
  function clearTable(name:TableName){
   const grid=tables.get(name);if(!grid)return;
@@ -220,6 +264,7 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
 
  function renderConfigCard(){
   configCard.replaceChildren();
+  scopeCard.hidden=!catalog;
   if(!catalog){
    configCard.append(node('p','Select an active market close to inspect visible futures books and run margin analytics.','exchange-intake-empty'));
    return;
@@ -227,7 +272,7 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
 
   const form=node('form',undefined,'margin-config-form');form.dataset.margin='config-form';form.noValidate=true;
   const header=node('div',undefined,'margin-config-head');
-  header.append(node('h3','Portfolio scope & explicit margin parameters'));
+  header.append(node('h3','Explicit margin & credit parameters'));
   const reloadBtn=node('button','Reload portfolio catalog','secondary');
   reloadBtn.type='button';reloadBtn.dataset.margin='reload-catalog';reloadBtn.disabled=isDisabled();
   reloadBtn.onclick=()=>{if(!isDisabled())void loadCatalog();};
@@ -236,32 +281,13 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
 
   const topGrid=node('div',undefined,'margin-config-grid');
 
-  const scopeLabel=node('label','Book / portfolio scope');
-  const scopeSel=node('select');scopeSel.dataset.margin='scope';
-  scopeSel.append(new Option(`All visible futures books (${catalog.totalFuturesPositions} positions)`,'all'));
-  if(catalog.portfolios.length){
-   const pg=document.createElement('optgroup');pg.label='Portfolios';
-   for(const p of catalog.portfolios)pg.append(new Option(`${p.name} (${p.bookCount} books · ${p.futuresCount} positions)`,`portfolio:${p.id}`));
-   scopeSel.append(pg);
-  }
-  if(catalog.books.length){
-   const bg=document.createElement('optgroup');bg.label='Books';
-   for(const b of catalog.books)bg.append(new Option(`${b.name} · ${b.portfolioName} (${b.futuresCount} positions)`,`book:${b.id}`));
-   scopeSel.append(bg);
-  }
-  const hasScope=[...scopeSel.options].some(opt=>opt.value===scopeValue);
-  if(!hasScope)scopeValue='all';
-  scopeSel.value=scopeValue;
-  scopeSel.onchange=()=>{scopeValue=scopeSel.value;};
-  scopeLabel.append(scopeSel);
-
   const methodLabel=node('label','Margin methodology');
   const methodSel=node('select');methodSel.dataset.margin='methodology';
   for(const m of catalog.methodologies)methodSel.append(new Option(m.label,m.id));
   methodSel.value=methodology;
   methodLabel.append(methodSel);
 
-  topGrid.append(scopeLabel,methodLabel);
+  topGrid.append(methodLabel);
   form.append(topGrid);
 
   const methodDesc=node('p',undefined,'margin-method-summary');methodDesc.dataset.margin='method-summary';
@@ -416,8 +442,7 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
   try{ctx=o.context();}catch(err){return err instanceof Error?err.message:String(err);}
   if(!ctx.snapshotId)return 'Select an active market close before running margin analytics.';
 
-  const bookIds=scopeValue.startsWith('book:')?[scopeValue.slice(5)]:null;
-  const portfolioIds=scopeValue.startsWith('portfolio:')?[scopeValue.slice(10)]:null;
+  const query=parseTradeQueryV1(activeQuery);
 
   if(methodology==='NativeScenarioScan'){
    const shock=shockFraction.trim();
@@ -425,7 +450,7 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
    const maint=maintenanceRatio.trim();
    if(maint&&!isPositiveDecimal(maint))return 'Maintenance ratio must be a positive decimal or left blank.';
    return {
-    context:ctx,methodology,bookIds,portfolioIds,grossPositionMargined,
+    context:ctx,methodology,query,grossPositionMargined,
     shockFraction:shock,maintenanceRatio:maint||null
    };
   }
@@ -437,7 +462,7 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
    if(!isPositiveDecimal(extC))return 'Supply an explicit extreme move cover fraction (0..1, for example 0.35) for 16-Scenario SPAN.';
    if(!isPositiveDecimal(imr))return 'Supply an explicit initial/maintenance ratio (≥ 1.0, for example 1.10) for 16-Scenario SPAN.';
    return {
-    context:ctx,methodology,bookIds,portfolioIds,grossPositionMargined,
+    context:ctx,methodology,query,grossPositionMargined,
     priceScanFraction:scan,intraCommoditySpreadRate:intra,extremeMoveMultiplier:extM,
     extremeMoveCoverFraction:extC,initialToMaintenanceRatio:imr
    };
@@ -449,7 +474,7 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
    if(!isNonNegDecimal(adder))return 'Supply an explicit non-negative undiversified adder per MWh (for example 0.05).';
    if(lim&&!isNonNegDecimal(lim))return 'Posted credit limit must be non-negative or left blank.';
    return {
-    context:ctx,methodology,bookIds,portfolioIds,isoMarketCode:'pjm',
+    context:ctx,methodology,query,isoMarketCode:'pjm',
     parameterSetVersion:rule,minimumPerMwhFloor:floor,undiversifiedAdderPerMwh:adder,
     postedCreditLimit:lim||null
    };
@@ -462,7 +487,7 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
    if(!isNonNegDecimal(floor))return 'Supply an explicit non-negative minimum per-MWh floor (for example 0.15).';
    if(lim&&!isNonNegDecimal(lim))return 'Posted credit limit must be non-negative or left blank.';
    return {
-    context:ctx,methodology,bookIds,portfolioIds,isoMarketCode:'ercot',
+    context:ctx,methodology,query,isoMarketCode:'ercot',
     parameterSetVersion:rule,forwardAuctionExposureMultiplier:fwd,
     negativeObligationBufferMultiplier:neg,minimumPerMwhFloor:floor,
     postedCreditLimit:lim||null
@@ -472,7 +497,7 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
   if(!isPositiveDecimal(addOn))return 'Supply an explicit positive commodity add-on rate (for example 0.15) for BCBS–IOSCO schedule.';
   if(!isNonNegDecimal(ngr))return 'Supply an explicit Net-to-Gross ratio between 0 and 1 (for example 0.60) for BCBS–IOSCO schedule.';
   return {
-   context:ctx,methodology,bookIds,portfolioIds,grossPositionMargined:false,
+   context:ctx,methodology,query,grossPositionMargined:false,
    direction,commodityAddOnRate:addOn,netToGrossRatio:ngr
   };
  }
@@ -487,6 +512,7 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
    const matchedCcy=res.currencySummaries.find(s=>sameCurrency(s.currencyCode,selectedCurrency)||sameCurrency(s.currencyDisplayCode,selectedCurrency));
    selectedCurrency=matchedCcy?.currencyCode??res.currencySummaries[0]?.currencyCode;
    selectedContractKey=undefined;
+   updateScopeDisplay();
    renderResults();
    const ccyNote=res.currencySummaries.length
     ?res.currencySummaries.map(s=>`${s.portfolioInitialMargin} ${s.currencyDisplayCode}`).join(', ')
@@ -502,6 +528,15 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
  function renderResults(){
   clearAllCharts();clearAllTables();resultsHost.replaceChildren();
   if(!evaluation)return;
+
+  if(evaluation.queryCoverage){
+   const qc=evaluation.queryCoverage;
+   const qcParts=[`Evaluated query matched ${qc.totalMatchedTrades} ${qc.totalMatchedTrades===1?'trade':'trades'}`];
+   const omitted=formatOmittedProductsNotice(qc.omittedProducts);
+   if(omitted)qcParts.push(omitted);
+   const banner=node('p',qcParts.join(' · '),'field-help');banner.dataset.margin='query-coverage';
+   resultsHost.append(banner);
+  }
 
   if(!evaluation.currencySummaries.length){
    resultsHost.append(node('p','No valued positions were available in the selected scope for this methodology.','exchange-intake-empty'));
@@ -747,8 +782,11 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
    if(ticket!==epoch)return false;
    catalog=data;
    evaluation=undefined;
+   queryPicker.setBooksFallback(data.books.map(b=>({id:b.id,name:b.name,portfolio_id:b.portfolioId,portfolio:b.portfolioName})));
+   void queryPicker.loadCatalog(true).then(()=>{if(ticket===epoch)updateScopeDisplay();}).catch(()=>undefined);
    renderProvenance();
    renderConfigCard();
+   updateScopeDisplay();
    clearAllCharts();clearAllTables();resultsHost.replaceChildren();
    statusLine.textContent=`Ready · ${data.valuedFuturesPositions} valued native futures position(s) across ${data.books.length} book(s). Review explicit parameters and click "Run margin assessment".`;
    return true;
@@ -867,21 +905,23 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
  function sync(){
   const disabled=isDisabled();
   root.querySelectorAll<HTMLButtonElement|HTMLInputElement|HTMLSelectElement>('button,input,select').forEach(el=>{
-   if(!el.closest('.standard-data-grid')&&!el.closest('.table-filters')&&!el.closest('.grid-column-filters'))el.disabled=disabled;
+   if(!el.closest('.standard-data-grid')&&!el.closest('.table-filters')&&!el.closest('.grid-column-filters')&&!el.closest('.trade-query-picker')&&!el.closest('.tqp-chips-bar'))el.disabled=disabled;
   });
+  queryPicker.sync();
  }
 
  function reset(){
   epoch++;actionToken++;working=false;
   catalog=undefined;evaluation=undefined;selectedCurrency=undefined;selectedContractKey=undefined;
   clearingStatements=[];comparisonStatement=undefined;clearingStatus='';
-  scopeValue='all';methodology='NativeScenarioScan';grossPositionMargined=false;
+  activeQuery=emptyTradeQuery();methodology='NativeScenarioScan';grossPositionMargined=false;
   shockFraction='0.10';maintenanceRatio='';priceScanFraction='0.10';intraCommoditySpreadRate='0';
   extremeMoveMultiplier='3.0';extremeMoveCoverFraction='0.35';initialToMaintenanceRatio='1.10';
   direction='Posted';commodityAddOnRate='0.15';netToGrossRatio='0.60';
   isoParameterSetVersion='pjm_tariff_2026_v1';isoMinimumPerMwhFloor='0.10';isoUndiversifiedAdderPerMwh='0.05';
   isoForwardAuctionExposureMultiplier='0.50';isoNegativeObligationBufferMultiplier='1.25';isoPostedCreditLimit='';
   clearAllCharts();clearAllTables();layouts.clear();
+  queryPicker.reset();queryPicker.setQuery(activeQuery);scopeCard.hidden=true;updateScopeDisplay();
   provenance.replaceChildren();configCard.replaceChildren();resultsHost.replaceChildren();statusLine.textContent='';
  }
 

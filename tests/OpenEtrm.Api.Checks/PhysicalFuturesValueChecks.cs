@@ -74,7 +74,7 @@ internal static class PhysicalFuturesValueChecks
             var sameTerms=new OpenEtrm.MarketData.Gas.GasPhysicalDeliveryTerms(Guid.NewGuid(),original.Series,original.Quantity,original.Currency,
                 original.Location,original.From,original.To,original.CashDueAt,underlying,original.Carrying,original.Implementation);
             PhysicalMarkInterpretation.Require(FuturesPhysicalBasisValueBinding.SameDeliverable,underlying,data,nativeProfile with{Terms=sameTerms},data);
-            var setupScope=new PortfolioRiskCatalogRequest(new(frame.Id,TradingBlotter.Convention,"retained",context.ContextId),books,[],trades);
+            var setupScope=new PortfolioRiskCatalogRequest(new(frame.Id,TradingBlotter.Convention,"retained",context.ContextId),TradeQuery.FromPreCutoverScope(books,[],trades));
             var setup=JsonSerializer.SerializeToElement(await new PortfolioRiskPreview(database).EconomicSetup(connection,data,frame,setupScope,ct),RiskJobs.Json);
             PhysicalOptionPolicyChecks.RequireBindingFlags(setup);
             if(!setup.TryGetProperty("physicalBindings",out var groups)||groups.GetProperty("options").GetArrayLength()!=0)
@@ -133,7 +133,7 @@ internal static class PhysicalFuturesValueChecks
             }
             Console.WriteLine("PASS original secondary market source: exact already-prepared graph retained for ordinary and input-only physical branches");
             Console.WriteLine("PASS actual physical economic source: complete A/B factor and retained input-only source graphs, same ordinary opening value");
-            var scopeRequest=new PortfolioRiskCatalogRequest(new(frame.Id,TradingBlotter.Convention,"retained",context.ContextId),books,[],trades);
+            var scopeRequest=new PortfolioRiskCatalogRequest(new(frame.Id,TradingBlotter.Convention,"retained",context.ContextId),TradeQuery.FromPreCutoverScope(books,[],trades));
             var history=new PortfolioHistoryRequest(scopeRequest,pricing,new(RiskHistoryPolicy.Version1,CurveModel.NumericalPolicy,RiskHistoryPolicy.Raw,
                 RiskHistoryPolicy.Heads,RiskHistoryPolicy.ExactCloses,RiskHistoryPolicy.Absolute,RiskHistoryPolicy.Complete,RiskHistoryPolicy.Fixed,2),
                 new(data.ReferenceRevision,"source_business_days"),"2026-10-14","2026-10-17","16:00:00","reject","reject");

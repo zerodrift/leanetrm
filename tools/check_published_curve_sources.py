@@ -4,7 +4,7 @@ from copy import deepcopy
 from fractions import Fraction
 from uuid import uuid4
 
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, initial_frame, whole_scope_query
 from preview_fixture import trade_booking
 
 
@@ -107,19 +107,15 @@ def run_checks(url, manifest, query, run_worker):
     assert Fraction(detail['valuation']['presentValue']) == expected * 10
     client.call('profile', {'profile': 'risk'})
     selected = {**context, 'convention': 'trading_workspace_v1'}
-    risk_catalog = client.call('portfolio/risk/catalog', {'context': selected, 'bookIds': [terms['bookId']], 'portfolioIds': []})
+    risk_catalog = client.call('portfolio/risk/catalog', {'context': selected, 'query': whole_scope_query(book_ids=[terms['bookId']])})
 
     def output_axis(code):
         return next(t['factor'] for t in risk_catalog['scenarioTargets'] if t['factor']['coordinate'] == 'computed_output'
             and t['factor']['target']['curve']['code'] == code and t['factor']['target']['kind'] == 'parallel')
 
     parent_axis, child_axis = output_axis(parent['code']), output_axis(child['code'])
-    request = {'context': {**selected, 'knowledgeMode': 'retained', 'contextId': risk_catalog['context']['contextId']},
-        'bookIds': [terms['bookId']], 'portfolioIds': [], 'detail': 'holdings',
-        'bumps': [{'factor': parent_axis, 'size': '0.1', 'convention': risk_catalog['bumpConvention']}],
-        'stress': [{'factor': parent_axis, 'size': '1', 'convention': risk_catalog['stressConvention']},
-                   {'factor': child_axis, 'size': '2', 'convention': risk_catalog['stressConvention']}],
-        'convention': risk_catalog['convention'], 'numericalPolicy': risk_catalog['numericalPolicy'], 'pricingPolicy': risk_catalog['pricingPolicy']}
+    request = {'context': {**selected, 'knowledgeMode': 'retained', 'contextId': risk_catalog['context']['contextId']}, 'query': whole_scope_query(book_ids=[terms['bookId']]), 'detail': 'holdings', 'bumps': [{'factor': parent_axis, 'size': '0.1', 'convention': risk_catalog['bumpConvention']}], 'stress': [{'factor': parent_axis, 'size': '1', 'convention': risk_catalog['stressConvention']},
+                   {'factor': child_axis, 'size': '2', 'convention': risk_catalog['stressConvention']}], 'convention': risk_catalog['convention'], 'numericalPolicy': risk_catalog['numericalPolicy'], 'pricingPolicy': risk_catalog['pricingPolicy']}
     risk = client.call('portfolio/risk', request)
     value = next(p['values'] for p in risk['factors'][0]['positions'] if p['tradeId'] == booked['tradeId'])
     assert Fraction(value['base']) == (expected + 3) * 10

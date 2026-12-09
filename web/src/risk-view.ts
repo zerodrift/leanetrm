@@ -21,7 +21,8 @@ import type {ShockOwner} from './shock-defaults.js';
 import {valuationReason} from './valuation-status.js';
 import {trackEdits} from './edit-tracking.js';
 import type {SidePanel} from './side-panel.js';
-import {sameRiskScope,sameTradeSelection,type RiskScope} from './risk-scope.js';
+import {reportMatchesRiskScope,sameRiskScope,type RiskScope} from './risk-scope.js';
+import {parseTradeQueryV1,type TradeQueryCoverage,type TradeQueryV1} from './trade-query-picker.js';
 import {setupJointEditor,type JointChoices} from './joint-risk-editor.js';
 import {validateHistorical,type HistoricalRequest,type HistoricalContainer} from './historical-risk.js';
 import {validateParametric,type ParametricRequest,type ParametricContainer} from './parametric-risk.js';
@@ -38,8 +39,8 @@ type Catalog={limits:RiskLimits;pricingPolicy:unknown;scenarioTargets:ScenarioTa
   volatilityStressConventions?:VolSurfaceStressConventions;
   heldContractTargets:string[];heldCurveTargets:string[];
   heldContractsWithoutTarget:string[];heldCurvesWithoutTarget:string[];excludedPositions:ExcludedPosition[];bumpConvention:string;stressConvention:string;
-  convention:string;numericalPolicy:string;context:FinancialContext;asOf:string;joint?:JointCapabilities};
-type Scope={context:unknown;bookIds:string[];portfolioIds:string[];tradeIds?:string[]|null};
+  convention:string;numericalPolicy:string;context:FinancialContext;asOf:string;joint?:JointCapabilities;queryCoverage?:TradeQueryCoverage|null};
+type Scope={context:unknown;query:TradeQueryV1};
 type StressLayer={kind:'curve';id:string;shift:ScenarioShift;label:string;unit:string}|{kind:'vol';id:string;sliceId:string;sliceLabel:string;basis:VolSurfaceShockBasis;parameter?:string;parameterLabel?:string;shift:VolSurfaceShift;label:string};
 type StagedVolBump={id:string;sliceId:string;sliceLabel:string;basis:VolSurfaceShockBasis;parameter?:string;parameterLabel?:string;collinearWithBasis?:string|null;bump:VolSurfaceBump;label:string};
 export type RiskCalculationRequest=Scope&{pricingPolicy:unknown;bumps:ScenarioShift[];stress:ScenarioShift[];convention:string;numericalPolicy:string;
@@ -933,7 +934,7 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
     // What was run is no longer an edit: the run answers it, and the setup it was carried over in is the run's.
     edits.clear();get('risk-carried').hidden=true;
     const current:Run={key:++runs,queued,making:!queued,parts:plan.parts.map(request=>({request})),context:catalog!.context,asOf:catalog!.asOf,setup:plan.setup,choices:choicesNow(),
-      scope:{bookIds:[...scope!.bookIds],portfolioIds:[...scope!.portfolioIds],...(scope!.tradeIds===undefined?{}:{tradeIds:scope!.tradeIds===null?null:[...scope!.tradeIds]})},
+      scope:{query:parseTradeQueryV1(scope!.query),bookIds:[...scope!.query.scope.bookIds],portfolioIds:[...scope!.query.scope.portfolioIds]},
       ...(queued&&plan.parts.length>1?{id:crypto.randomUUID()}:{})};
     run=current;
     sync();
@@ -1197,7 +1198,7 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
       const report=part.job?(await call<Job>(`portfolio/risk/jobs/${part.job.id}`)).result:await call<RiskReport>('portfolio/risk',part.request);
       if(version!==generation)return;
       if(!report)throw Error('The completed job result is unavailable. Refresh its retained outcome.');
-      if(!sameTradeSelection(report.tradeIds,current.scope?.tradeIds))throw Error('The exported report must match the run’s selected trades.');
+      if(!reportMatchesRiskScope(report,current.scope))throw Error('The exported report must match the run’s selected trades.');
       if(report.snapshotId!==part.report?.snapshotId||report.context.contextId!==part.report?.context.contextId||(report.volatilityDynamics??null)!==(part.report?.volatilityDynamics??null)||JSON.stringify(report.reportingCurrencyRisk??null)!==JSON.stringify(part.report?.reportingCurrencyRisk??null)||JSON.stringify(report.fxRisk??null)!==JSON.stringify(part.report?.fxRisk??null)||JSON.stringify(report.joint?.request)!==JSON.stringify(part.report?.joint?.request)||JSON.stringify(report.parametric?.request)!==JSON.stringify(part.report?.parametric?.request)||JSON.stringify(report.historical?.request)!==JSON.stringify(part.report?.historical?.request)||JSON.stringify(report.monteCarlo?.request)!==JSON.stringify(part.report?.monteCarlo?.request))throw Error('The exported report must retain the captured close, context and calculation request.');
       projectionPolicyLabels(report.projectionPolicies);
       parts.push(report);
@@ -1248,7 +1249,7 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
       if((!request.parametric&&!request.historical&&!request.monteCarlo)||!sameRiskScope(selected,request)||JSON.stringify(selected.context)!==JSON.stringify(request.context))throw Error('The statistical scope changed. Prepare its history again.');
       forgetRun();const version=++generation;
       run={key:++runs,queued,making:!queued,parts:[{request:cloneRead(request)}],context,asOf,
-        scope:{bookIds:[...selected.bookIds],portfolioIds:[...selected.portfolioIds],tradeIds:selected.tradeIds??null}};
+        scope:{query:parseTradeQueryV1(selected.query),bookIds:[...selected.query.scope.bookIds],portfolioIds:[...selected.query.scope.portfolioIds]}};
       const current=run;sync();if(queued)await queue(current,version);else await runNow(current,version,signal);
     },
     async reviewJob(id:string,anchor?:Job){const version=generation;if(!await readHistory(version))return;await review(id,anchor);},

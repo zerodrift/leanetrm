@@ -7,7 +7,7 @@ import json
 import re
 from uuid import uuid4
 from assistant_context import check_guard, migration_body
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, explicit_trades_query, initial_frame
 from preview_fixture import trade_booking
 from synthetic_side_calendars import side_calendar_policy
 from check_booked_side_programs import runtime_query, capture_context
@@ -317,7 +317,7 @@ def valuation_checks(c, query, manifest, run_worker, frame, context, body, trade
     # The retained risk worker reproduces the total; a shock moves only fixed, undelivered physical days.
     c.call('profile', {'profile': 'risk'})
     shared = {**working, 'convention': 'trading_workspace_v1'}
-    scope = dict(context=shared, bookIds=[], portfolioIds=[], tradeIds=[trade_id])
+    scope = dict(context=shared, query=explicit_trades_query([trade_id]))
     catalog = c.call('portfolio/risk/catalog', scope)
     assert not catalog['excludedPositions'], catalog['excludedPositions']
     def covered(factor):
@@ -417,7 +417,7 @@ def expired_mark_checks(c, context, body, forward):
     ticket = c.call('tickets/trade', dict(context={**working, 'convention': context['convention']}, tradeId=booked['tradeId'], bindingId=booked['instrumentId'], revision=1), expected=422)
     assert ticket['code'] == 'delivery_mark_final_settlement', ticket
     c.call('profile', {'profile': 'risk'})
-    scope = dict(context=working, bookIds=[], portfolioIds=[], tradeIds=[booked['tradeId'], forward['tradeId']])
+    scope = dict(context=working, query=explicit_trades_query([booked['tradeId'], forward['tradeId']]))
     catalog = c.call('portfolio/risk/catalog', scope)
     assert [(e['tradeId'], e['reason']) for e in catalog['excludedPositions']] == [(booked['tradeId'], 'delivery_mark_final_settlement')], catalog['excludedPositions']
     c.call('profile', {'profile': 'trader'})
@@ -539,7 +539,7 @@ def refusal_checks(c, query, manifest, frame, body, trade_id, binding, forward, 
         assert plan and all(r['presentValue'] is None and r['lifecycle']['unavailableReason'] == code for r in plan), plan
     # A portfolio of the in-term trade and the old one refuses its total rather than omitting the old trade.
     c.call('profile', {'profile': 'risk'})
-    scope = dict(context=working, bookIds=[], portfolioIds=[], tradeIds=[trade_id, old['tradeId']])
+    scope = dict(context=working, query=explicit_trades_query([trade_id, old['tradeId']]))
     mixed = c.call('portfolio/risk/catalog', scope)
     assert not mixed['excludedPositions'], mixed['excludedPositions']
     request = {**scope, 'context': {**working, 'knowledgeMode': 'retained', 'contextId': mixed['context']['contextId']}, 'detail': 'holdings', 'convention': mixed['convention'],
@@ -547,7 +547,7 @@ def refusal_checks(c, query, manifest, frame, body, trade_id, binding, forward, 
                'bumps': [dict(factor=mixed['factors'][0]['factor'], size='1', convention=mixed['bumpConvention'])]}
     refused = c.call('portfolio/risk', request, expected=422)
     assert refused['code'] == 'gas_delivery_lifecycle', refused
-    assert not c.call('portfolio/risk/catalog', dict(context=working, bookIds=[], portfolioIds=[], tradeIds=[trade_id]))['excludedPositions']
+    assert not c.call('portfolio/risk/catalog', dict(context=working, query=explicit_trades_query([trade_id])))['excludedPositions']
     c.call('profile', {'profile': 'trader'})
     print('PASS trade-specific refusals stay on their own Blotter and inspector rows; a portfolio holding an old-lifecycle trade after its start refuses', flush=True)
 

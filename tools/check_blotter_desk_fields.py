@@ -409,7 +409,7 @@ def check_held_targets(c, check, desk_context, swap_context, rows, when):
     held = held_contracts(c, swap_context, rows)
     c.call('profile', {'profile': 'risk'})
     try:
-        catalog = c.call('portfolio/risk/catalog', {'context': desk_context, 'bookIds': [], 'portfolioIds': []})
+        catalog = c.call('portfolio/risk/catalog', {'context': desk_context, 'query': whole_scope_query()})
     finally:
         c.call('profile', {'profile': 'trader'})
     targets = {t['id']: t for t in catalog['scenarioTargets']}
@@ -448,8 +448,7 @@ def check_held_run(c, check, catalog, desk_context, rows):
     bumps = [{'factor': targets[i]['factor'], 'size': '0.01', 'convention': catalog['bumpConvention']} for i in catalog['heldContractTargets']]
 
     def request(part):
-        return {'context': retained, 'bookIds': [], 'portfolioIds': [], 'detail': 'holdings', 'stress': [], 'bumps': part,
-                'convention': catalog['convention'], 'numericalPolicy': catalog['numericalPolicy'], 'pricingPolicy': catalog['pricingPolicy']}
+        return {'context': retained, 'query': whole_scope_query(), 'detail': 'holdings', 'stress': [], 'bumps': part, 'convention': catalog['convention'], 'numericalPolicy': catalog['numericalPolicy'], 'pricingPolicy': catalog['pricingPolicy']}
     c.call('profile', {'profile': 'risk'})
     try:
         c.select_inputs(catalog['context'])

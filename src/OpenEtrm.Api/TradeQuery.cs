@@ -270,6 +270,32 @@ public static partial class TradeQuery
             },
             Web);
 
+    public static JsonElement ExplicitTrades(ImmutableArray<Guid> bookIds, ImmutableArray<Guid> portfolioIds, ImmutableArray<Guid> tradeIds) =>
+        JsonSerializer.SerializeToElement(
+            new
+            {
+                version = SchemaVersion,
+                mode = ModeExplicitTrades,
+                scope = new
+                {
+                    portfolioIds = portfolioIds.IsDefault ? Array.Empty<Guid>() : portfolioIds.ToArray(),
+                    bookIds = bookIds.IsDefault ? Array.Empty<Guid>() : bookIds.ToArray(),
+                },
+                tradeIds = tradeIds.IsDefault ? Array.Empty<Guid>() : tradeIds.Order().ToArray(),
+            },
+            Web);
+
+    public static JsonElement FromPreCutoverScope(ImmutableArray<Guid> bookIds, ImmutableArray<Guid> portfolioIds, ImmutableArray<Guid>? tradeIds) =>
+        tradeIds is { IsDefaultOrEmpty: false } selected
+            ? ExplicitTrades(bookIds, portfolioIds, selected)
+            : WholeScope(bookIds, portfolioIds);
+
+    public static JsonElement FromCanonicalJson(string canonicalJson)
+    {
+        using var doc = JsonDocument.Parse(canonicalJson);
+        return doc.RootElement.Clone();
+    }
+
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     public static readonly ImmutableArray<string> ValidLifecycleStatuses =
@@ -583,7 +609,10 @@ public static partial class TradeQuery
         return true;
     }
 
-    public static string ComputeResolvedSetDigest(IEnumerable<TradeQueryCandidate> trades)
+    public static string ComputeResolvedSetDigest(IEnumerable<TradeQueryCandidate> trades) =>
+        ComputeResolvedSetDigest(trades.Select(t => (t.TradeId, t.Revision)));
+
+    public static string ComputeResolvedSetDigest(IEnumerable<(Guid TradeId, int Revision)> trades)
     {
         var ordered = trades
             .OrderBy(t => t.TradeId.ToString("D"), StringComparer.Ordinal)

@@ -5,7 +5,7 @@ import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
-from preview_client import PreviewClient
+from preview_client import PreviewClient, whole_scope_query
 import select
 import subprocess
 from owned_process import stop_owned_group
@@ -30,12 +30,9 @@ def selected_request(client):
     workspace = client.call('workspace')
     frame = next(f for f in workspace['frames'] if f['at'].startswith('2020-12-18'))
     context = {'snapshotId': frame['id'], 'convention': 'trading_workspace_v1', 'knowledgeMode': 'current'}
-    catalog = client.call('portfolio/risk/catalog', {'context': context, 'bookIds': [], 'portfolioIds': []})
+    catalog = client.call('portfolio/risk/catalog', {'context': context, 'query': whole_scope_query()})
     context = {**context, 'knowledgeMode': 'retained', 'contextId': catalog['context']['contextId']}
-    request = {'context': context, 'bookIds': [], 'portfolioIds': [], 'detail': 'holdings',
-               'convention': catalog['convention'], 'numericalPolicy': catalog['numericalPolicy'], 'pricingPolicy': catalog['pricingPolicy'],
-               'bumps': [{'factor': f['factor'], 'size': '0.1', 'convention': catalog['bumpConvention']} for f in catalog['factors'][:2]],
-               'stress': []}
+    request = {'context': context, 'query': whole_scope_query(), 'detail': 'holdings', 'convention': catalog['convention'], 'numericalPolicy': catalog['numericalPolicy'], 'pricingPolicy': catalog['pricingPolicy'], 'bumps': [{'factor': f['factor'], 'size': '0.1', 'convention': catalog['bumpConvention']} for f in catalog['factors'][:2]], 'stress': []}
     return frame, request
 
 

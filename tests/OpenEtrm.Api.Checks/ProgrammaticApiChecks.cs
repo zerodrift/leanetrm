@@ -289,6 +289,13 @@ internal static class ProgrammaticApiChecks
         Require(blotterViewProps?["query"]?["$ref"]?.GetValue<string>() == "#/components/schemas/TradeQueryV1"
                 && !blotterViewProps!.ContainsKey("bookIds") && !blotterViewProps.ContainsKey("portfolioIds"),
             "FuturesBlotterView must use TradeQueryV1 query without legacy bookIds/portfolioIds.");
+        foreach (var riskPath in new[] { "/api/v1/risk/catalog", "/api/v1/risk/calculate", "/api/v1/risk/jobs" })
+        {
+            var riskProps = paths[riskPath]?["post"]?["requestBody"]?["content"]?["application/json"]?["schema"]?["properties"]?.AsObject();
+            Require(riskProps?["query"]?["$ref"]?.GetValue<string>() == "#/components/schemas/TradeQueryV1"
+                    && !riskProps!.ContainsKey("bookIds") && !riskProps.ContainsKey("portfolioIds") && !riskProps.ContainsKey("tradeIds"),
+                $"POST {riskPath} must use TradeQueryV1 query without legacy bookIds/portfolioIds/tradeIds.");
+        }
 
         var allowed = ProgrammaticAccess.AllowedScopes.ToHashSet(StringComparer.Ordinal);
         foreach (var (path, itemNode) in paths)

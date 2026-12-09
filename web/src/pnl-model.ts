@@ -1,6 +1,7 @@
 import {node} from './risk-report-elements.js';
 import {amountText} from './amount-display.js';
 import {compareDecimalStrings} from './analytics-model.js';
+import type {OmittedTradeQueryProduct,TradeQueryV1} from './trade-query-picker.js';
 
 /** The trading P&L report as the backend states it. An amount is exact text; its display text is the backend's too. */
 export type Currency={code:string;revision:{catalogId:string;revisionId:string}};
@@ -20,7 +21,7 @@ export type VolatilityFactor={axis:string;label:string;seriesCode:string;product
  opening:{volatility:string;futures:string};closing:{volatility:string;futures?:string}|null;smileSlide:string|null;change:{volatility:string}|null;unavailableReason:string|null};
 export type RateFactor={axis:string;label:string;bump:{basisPoints:string;size:string};change:string|null;unavailableReason:string|null};
 export type MissingAssessment={sourceSlot:number;day:string;owner:string;ownerOrdinal:number;reason:string};
-export type Position={position:{tradeId:string;bindingId:string;bookId:string};tradeReference:string|null;instrumentReference:string|null;state:string;values:Values;
+export type Position={position:{tradeId:string;bindingId:string;bookId:string};tradeReference:string|null;instrumentReference:string|null;state:string;endpointMembership?:string|null;values:Values;
  openingMissingAssessments?:MissingAssessment[];closingMissingAssessments?:MissingAssessment[];contributions:Contribution[]};
 export type Total={currency:Currency;currencyLabel:string;values:Values;bridge:Step[];factorEffects:{axis:string;delta:GreekEffect;gamma:GreekEffect}[];
  volatilityFactorEffects?:{axis:string;vega:GreekEffect}[];rateFactorEffects?:{axis:string;rho:GreekEffect;rhoPerBasisPoint:GreekEffect}[];greekCoverage:string};
@@ -43,14 +44,30 @@ export type ReportingCurrencyPnl={currency:Currency;currencyLabel?:string;numeri
  positions:{position:{tradeId:string;bindingId:string;bookId:string};values:ReportingCurrencyAmounts|null;errorCode:string|null;detail:string|null}[];
  diagnostics:{query?:unknown;code:string;detail:string}[];
  rates:{query:{currency:Currency;at:string;knownAt:string;use:string};queryCurrencyLabel?:string;numerator:string;denominator:string;legs:{kind?:string;inverse:boolean;tableId?:string;revision?:number;baseCurrency?:Currency;baseCurrencyLabel?:string;quoteCurrency?:Currency;quoteCurrencyLabel?:string;valueDate?:string}[]}[]};
-export type Report={id:string;version:string;scope:{books:{id:string;name:string}[];tradeSelection:string};
+export type PnlQueryCoverage={
+ predicateDigest:string;
+ isWholeBookScope:boolean;
+ mode:'query'|'explicit_trades';
+ endpointQueryPolicy:string|null;
+ openingMatchedCount:number;
+ closingMatchedCount:number;
+ evaluatedTradeCount:number;
+ reclassifiedInCount:number;
+ reclassifiedOutCount:number;
+ excludedOpeningMatchCount:number;
+ openingResolvedSetSha256:string;
+ closingResolvedSetSha256:string;
+ omittedProducts:OmittedTradeQueryProduct[];
+};
+export type Report={id:string;version:string;scope:{books:{id:string;name:string}[];tradeSelection:string;query?:TradeQueryV1|null;endpointQueryPolicy?:string|null};
+ queryCoverage?:PnlQueryCoverage|null;
  rateFactors?:RateFactor[];
  volatilityDynamics?:string|null;deltaMeasure?:string|null;gammaMeasure?:string|null;mixedGammaMeasure?:string|null;vegaMeasure?:string|null;
  commissions?:CommissionBridge;
  reportingCurrency?:ReportingCurrencyPnl|null;
  opening:Endpoint;closing:Endpoint;
  time:{mode:string;status:string;clock?:CalendarClock|null;totals:{currency:Currency;value:Money}[]|null;partitions:{status:string;detail?:string;clock:{at:string;calendar?:{zone:string}}}[]};
- policies:{coverage:string;volatilityDynamics?:string|null;timeModes:{id:string;label:string}[]};factors:Factor[];volatilityFactors?:VolatilityFactor[];totals:Total[];positions:Position[]};
+ policies:{coverage:string;volatilityDynamics?:string|null;timeModes:{id:string;label:string}[];endpointQueryPolicies?:{id:string;label:string;description:string}[]};factors:Factor[];volatilityFactors?:VolatilityFactor[];totals:Total[];positions:Position[]};
 export const reportVersion='trading_pnl_report_v2';
 
 export const isZero=(m:Money)=>compareDecimalStrings(m.amount,'0')===0;

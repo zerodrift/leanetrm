@@ -5,7 +5,7 @@ import {browserAvailable,browserTestTimeout,withBrowserPage} from './browser-pag
 const markup=(await readFile(new URL('../src/index.html',import.meta.url),'utf8')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,'');
 
 const openEditor=`(async()=>{
-  const scope={context:{snapshotId:'synthetic-snapshot',contextId:'synthetic-context'},bookIds:[],portfolioIds:[]};
+  const scope={context:{snapshotId:'synthetic-snapshot',contextId:'synthetic-context'},query:{version:1,mode:'query',scope:{portfolioIds:[],bookIds:[]}}};
   const target={id:'synthetic-target',label:'Synthetic contract',coordinate:'market_quote',kind:'contract',unit:'USD',priceUnit:{},factor:{coordinate:'market_quote',target:{}},
   shockDefault:{status:'missing',size:null,reason:'Synthetic curve without a default shock.',sources:[]}};
   const catalog={context:{contextId:'synthetic-context',effectiveOn:'2026-01-01',knownThrough:1},asOf:'2026-01-01T00:00:00Z',

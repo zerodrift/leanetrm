@@ -138,9 +138,9 @@ internal static class GasParkCustodyWorkerChecks
             // The selected shared market scenario is independent of custody's
             // point. Provider cash has no declared commodity-price dependency.
             var factor=new CurveRiskAxisRequest("market_quote",new("contract",new(data.DefinitionRevision,"future"),Contract:new(data.DefinitionRevision,fixture.Id("contractId"))));
-            var request=new PortfolioRiskRequest(new(frame.Id,TradingBlotter.Convention,"retained",context),[book],[],
-                [new(factor,"1",ConnectedRiskBump.Convention)],PortfolioRiskPreview.Convention,RiskEngine.ExactNumericalPolicy,policy,"holdings",[],
-                TradeIds:fixture.GetProperty("selectedTrade").GetBoolean()?[trade]:null);
+            var request=new PortfolioRiskRequest(new(frame.Id,TradingBlotter.Convention,"retained",context),
+                TradeQuery.FromPreCutoverScope([book],[],fixture.GetProperty("selectedTrade").GetBoolean()?[trade]:null),
+                [new(factor,"1",ConnectedRiskBump.Convention)],PortfolioRiskPreview.Convention,RiskEngine.ExactNumericalPolicy,policy,"holdings",[]);
             var calculator=new PortfolioRiskPreview(database);var prepared=await calculator.Prepare(connection,data,frame,request,ct);
             Memberships(prepared.Portfolio,fixture,trade,agreement.Id("instrumentId"));
             if(prepared.Portfolio.InstantDiscountInputs.Any(p=>p.Input.DiscountFactor!=ExactDecimal.Parse("1")))
@@ -203,7 +203,7 @@ internal static class GasParkCustodyWorkerChecks
         var closingKnownAt=source.KnownAt??throw new Exception("Retain the exact certified P&L knowledge cut.");
         var restated=SchedulePreview.ParseAt(openingKnownAt)==SchedulePreview.ParseAt(closingKnownAt);
         var request=new TradingPnlRequest(new(opening.Id,TradingBlotter.Convention,"retained",openingSource.ContextId),
-            new(frame.Id,TradingBlotter.Convention,"retained",source.ContextId),[book],[],[trade],TradingPnlAccounting.Version1,
+            new(frame.Id,TradingBlotter.Convention,"retained",source.ContextId),TradeQuery.ExplicitTrades([book],[],[trade]),TradingPnlAccounting.Version1,
             TradingPnlAttribution.OpeningGreeks,TradingPnlReport.SelectedBump,restated?closingKnownAt:null,
             new(TradingPnlReport.Roll,ClockChange.FrozenInputs,null),new(1,2,"0.000001","0.15","0.1"))
         {
@@ -218,7 +218,7 @@ internal static class GasParkCustodyWorkerChecks
         if(!refused)throw new Exception("Custody requires an explicit whole-report cross-clock P&L refusal even when its remaining service components are empty.");
         // An unrelated empty book reaches the pre-existing P&L position refusal.
         // This also proves both absence-probe savepoints restore their bindings.
-        var excluded=request with{BookIds=[Guid.Parse("d1000000-0000-0000-0000-000000000002")],TradeIds=null};
+        var excluded=request with{Query=TradeQuery.WholeScope([Guid.Parse("d1000000-0000-0000-0000-000000000002")],[]),EndpointQueryPolicy=TradingPnlReport.EndpointPolicyUnionWithReclassified};
         try
         {
             await new TradingPnlReport(database).Run(connection,TradingView.Retained(opening,openingSource),TradingView.Retained(frame,source),excluded,ct);

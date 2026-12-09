@@ -134,7 +134,7 @@ internal static class GasOperatorPhysicalValueChecks
                     throw new Exception("The complete five-owner active/zero scope must open at8P, close at7P and lose exactlyP without phantom zero owners.");
             }
             await EconomicRiskNativeChecks.VerifyGasSamples(database,connection,data,frame,books,pricing,request,f.Text("expectedHistoricalVar"),ct);
-            await EconomicWorkerChecks.Submit(database,connection,data,frame,new(new(frame.Id,TradingBlotter.Convention,"retained",context),books,[],null),
+            await EconomicWorkerChecks.Submit(database,connection,data,frame,new(new(frame.Id,TradingBlotter.Convention,"retained",context),TradeQuery.WholeScope(books,[])),
                 pricing,request,prepared,path,ct,includeCancellation:true);
             return true;
         },default);

@@ -24,7 +24,7 @@ from check_swap_settlement import (
     held_row,
 )
 from lifecycle_swap_client import SYNTHETIC_SWAP_REVIEW, LifecycleSwapClient
-from preview_client import PreviewClient
+from preview_client import PreviewClient, whole_scope_query
 from preview_fixture import CAT, REV, R, identity, installed_tzdb, trade_booking
 from synthetic_side_calendars import all_dates_policy
 
@@ -608,8 +608,8 @@ def run_checks(url,query=None,manifest=None,*,run_worker):
     c.call('swaps/quantity-schedule',dict(context=old_context,tradeId=power_saved['tradeId'],revision=1),expected=422)
     c.call('profile',{'profile':'risk'})
     selected={**context,'convention':'trading_workspace_v1'}
-    risk_catalog=c.call('portfolio/risk/catalog',dict(context=selected,bookIds=[body['bookId']],portfolioIds=[]))
-    risk=c.call('portfolio/risk',dict(context={**selected,'knowledgeMode':'retained','contextId':risk_catalog['context']['contextId']},bookIds=[body['bookId']],portfolioIds=[],detail='holdings',bumps=[dict(factor=f['factor'],size='0.1',convention=risk_catalog['bumpConvention']) for f in risk_catalog['factors']],stress=[],convention=risk_catalog['convention'],numericalPolicy=risk_catalog['numericalPolicy'],pricingPolicy=risk_catalog['pricingPolicy']))
+    risk_catalog=c.call('portfolio/risk/catalog',dict(context=selected, query=whole_scope_query(book_ids=[body['bookId']])))
+    risk=c.call('portfolio/risk',dict(context={**selected,'knowledgeMode':'retained','contextId':risk_catalog['context']['contextId']}, query=whole_scope_query(book_ids=[body['bookId']]), detail='holdings', bumps=[dict(factor=f['factor'],size='0.1',convention=risk_catalog['bumpConvention']) for f in risk_catalog['factors']], stress=[], convention=risk_catalog['convention'], numericalPolicy=risk_catalog['numericalPolicy'], pricingPolicy=risk_catalog['pricingPolicy']))
     power_factors=[f for f in risk['factors'] if any(p['tradeId']==power_saved['tradeId'] and Decimal(p['values']['delta'])!=0 for p in f['positions'])]
     assert sorted(Decimal(next(p['values']['delta'] for p in f['positions'] if p['tradeId']==power_saved['tradeId'])) for f in power_factors)==[720,745]
     c.call('profile',{'profile':'trader'})

@@ -3,7 +3,7 @@ from synthetic_side_calendars import all_dates_policy
 from decimal import Decimal, localcontext, ROUND_HALF_EVEN
 from fractions import Fraction
 from uuid import uuid4
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, initial_frame, whole_scope_query
 from preview_fixture import trade_booking
 
 
@@ -54,7 +54,7 @@ def run_checks(url,manifest,demo,query,run_worker):
     assert Fraction(reopened['valuation']['presentValue'])==Fraction(factor*100)
     assert query(f"SELECT s.reference_revision_id FROM trading.swap_trade_revisions r JOIN trading.swap_instruments i ON(i.catalog_id,i.instrument_id)=(r.catalog_id,r.instrument_id) JOIN trading.swap_floating_sides s ON(s.catalog_id,s.id)=(i.catalog_id,i.floating_side_id) WHERE r.trade_id='{booked['tradeId']}';")==demo['referenceRevisionId']
     client.call('profile',{'profile':'risk'})
-    scope={'context':{**context,'convention':'trading_workspace_v1'},'bookIds':[book],'portfolioIds':[]}
+    scope={'context': {**context,'convention':'trading_workspace_v1'}, 'query': whole_scope_query(book_ids=[book])}
     catalog=client.call('portfolio/risk/catalog',scope)
     assert len(catalog['factors'])==1
     risk_request={**scope,'context':{**scope['context'],'knowledgeMode':'retained','contextId':catalog['context']['contextId']},'detail':'holdings',

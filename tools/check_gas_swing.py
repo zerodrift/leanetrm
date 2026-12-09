@@ -10,7 +10,7 @@ from check_booked_side_programs import runtime_query
 from check_fact_anchor_upgrade import run_checks as check_upgrade_guard
 from check_gas_pricing import request, staged_booking
 from native_read_transport import select_context_inputs
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, explicit_trades_query, initial_frame
 from synthetic_side_calendars import side_calendar_policy
 
 
@@ -453,7 +453,7 @@ def workload_values(url, query, manifest, run_worker, samples, lengths):
         assert read_seconds<15
         print(f'WORKLOAD {length} retained {read_seconds:.3f}s PV {editor["presentValue"]} '
               f'API peak {max((rss for t,rss in samples if t>=start),default=0)} KiB',flush=True)
-        scope = dict(context=dict(context,snapshotId=risk_frame['id'],convention='trading_workspace_v1'),bookIds=[],portfolioIds=[],tradeIds=[saved['tradeId']])
+        scope = dict(context=dict(context,snapshotId=risk_frame['id'],convention='trading_workspace_v1'), query=explicit_trades_query([saved['tradeId']]))
         catalog = risk.call('portfolio/risk/catalog',scope)
         months = 3 if length==90 else 12
         assert not catalog['excludedPositions'] and len(catalog['factors'])==len(catalog['volatilityInputs'])==months

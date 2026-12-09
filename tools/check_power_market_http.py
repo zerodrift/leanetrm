@@ -3,6 +3,7 @@ from copy import deepcopy
 from fractions import Fraction
 from uuid import uuid4
 from exact_values import fraction
+from preview_client import explicit_trades_query
 
 
 def run_checks(client, original, hedge_trade_id, context):
@@ -32,13 +33,13 @@ def run_checks(client, original, hedge_trade_id, context):
     assert fraction(client.call(route+'preview',request)['valuation']['value'])==expected
     saved=client.call(route+'book',request,timeout=60)
     assert fraction(client.call(route+'valuation',dict(snapshotId=frame,tradeId=saved['tradeId']))['valuation']['value'])==expected
-    scope=dict(context=context,bookIds=[request['bookId']],portfolioIds=[],tradeIds=[saved['tradeId'],hedge_trade_id])
+    scope=dict(context=context, query=explicit_trades_query([saved['tradeId'],hedge_trade_id], book_ids=[request['bookId']]))
     risks=client.call('portfolio/risk/catalog',scope)
     factors=[t for t in risks['scenarioTargets'] if t['kind']=='parallel'
         and t['factor']['target']['curve']['code']==price['curveCode']]
     assert len(factors)==1
     selected=dict(context,knowledgeMode='retained',contextId=risks['context']['contextId'])
-    report=client.call(route+'hedges',dict(context=selected,bookIds=scope['bookIds'],
+    report=client.call(route+'hedges',dict(context=selected,bookIds=[request['bookId']],
         operatingTradeId=saved['tradeId'],hedgeTradeIds=[hedge_trade_id],
         bumps=[dict(factor=factors[0]['factor'],size='1',convention=risks['bumpConvention'])],
         convention='operating_right_price_hedge_v1',numericalPolicy=risks['numericalPolicy'],

@@ -9,6 +9,7 @@
 - Queued worker replay matches interactive results bit-for-bit with CalibrationTreePrices == 0."""
 from decimal import Decimal
 from uuid import uuid4
+from preview_client import whole_scope_query
 
 TIMEOUT = 300
 
@@ -47,14 +48,7 @@ def run_checks(*, risk, run_worker, book_on, surface_policy, surf_cat, ng_factor
     slice0_target = slice0['target']
 
     def risk_req(vol_bumps, vol_stress=None, bumps=None, dynamics='sticky_strike_v1'):
-        body = {
-            'context': retained, 'bookIds': [book_on], 'portfolioIds': [],
-            'bumps': bumps or [], 'stress': [],
-            'volatilityBumps': vol_bumps,
-            'volatilityDynamics': dynamics,
-            'convention': surf_cat['convention'], 'numericalPolicy': surf_cat['numericalPolicy'],
-            'pricingPolicy': surface_policy, 'detail': 'holdings',
-        }
+        body = {'context': retained, 'query': whole_scope_query(book_ids=[book_on]), 'bumps': bumps or [], 'stress': [], 'volatilityBumps': vol_bumps, 'volatilityDynamics': dynamics, 'convention': surf_cat['convention'], 'numericalPolicy': surf_cat['numericalPolicy'], 'pricingPolicy': surface_policy, 'detail': 'holdings'}
         if vol_stress:
             body['volatilityStress'] = vol_stress
         return body

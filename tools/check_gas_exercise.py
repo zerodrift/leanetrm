@@ -6,7 +6,7 @@ import json
 import time
 from uuid import uuid4
 from check_gas_pricing import request, staged_booking
-from preview_client import PreviewClient
+from preview_client import PreviewClient, explicit_trades_query
 from synthetic_side_calendars import side_calendar_policy
 
 
@@ -165,7 +165,7 @@ def curve_marks(c,query,manifest,context,fixed,base,plain,run_worker,browse):
     risk=PreviewClient(c.url)
     risk.bootstrap()
     risk.call('profile',dict(profile='risk'))
-    scope=dict(context=shared,bookIds=[],portfolioIds=[],tradeIds=[plain['tradeId'],saved['tradeId']])
+    scope=dict(context=shared, query=explicit_trades_query([plain['tradeId'],saved['tradeId']]))
     excluded=risk.call('portfolio/risk/catalog',scope)['excludedPositions']
     assert [(r['tradeId'],r['reason']) for r in excluded]==[(saved['tradeId'],'exercise_marks')],excluded
     assert holding(saved)['unavailableReason']=='exercise_marks'
@@ -189,7 +189,7 @@ def curve_marks(c,query,manifest,context,fixed,base,plain,run_worker,browse):
     third=value-Fraction(c.call('gas/composition/preview',two)['presentValue'])
     assert round(third*10000)==29474419,third
     assert Fraction(holding(saved)['presentValue'])==value
-    priced={**scope,'tradeIds':[saved['tradeId']]}
+    priced={**scope,'query':explicit_trades_query([saved['tradeId']])}
     catalog=risk.call('portfolio/risk/catalog',priced)
     assert not catalog['excludedPositions']
     request={**priced,'context':{**shared,'knowledgeMode':'retained','contextId':catalog['context']['contextId']},'detail':'holdings',
@@ -223,12 +223,12 @@ def curve_marks(c,query,manifest,context,fixed,base,plain,run_worker,browse):
         return c.call('gas/composition/book',spread)
     zero=spread('-3.20')
     positive=spread('0')
-    checked={**scope,'tradeIds':[zero['tradeId'],positive['tradeId']]}
+    checked={**scope,'query':explicit_trades_query([zero['tradeId'],positive['tradeId']])}
     def exclusions():
         return [(r['tradeId'],r['reason']) for r in risk.call('portfolio/risk/catalog',checked)['excludedPositions']]
     assert exclusions()==[(positive['tradeId'],'exercise_marks')]
     assert Fraction(holding(zero)['presentValue'])==96000
-    zero_scope={**scope,'tradeIds':[zero['tradeId']]}
+    zero_scope={**scope,'query':explicit_trades_query([zero['tradeId']])}
     zero_catalog=risk.call('portfolio/risk/catalog',zero_scope)
     point_factor,=[f for f in zero_catalog['factors'] if f['curves']==[point]]
     zero_request={**request,**zero_scope,'context':{**shared,'knowledgeMode':'retained','contextId':zero_catalog['context']['contextId']},
@@ -247,7 +247,7 @@ def curve_marks(c,query,manifest,context,fixed,base,plain,run_worker,browse):
     assert exclusions()==[]
     negative=spread('-4.20')
     assert holding(negative)['unavailableReason']=='exercise_model_scope'
-    base_scope={**scope,'tradeIds':[negative['tradeId'],positive['tradeId']]}
+    base_scope={**scope,'query':explicit_trades_query([negative['tradeId'],positive['tradeId']])}
     assert [(r['tradeId'],r['reason']) for r in risk.call('portfolio/risk/catalog',base_scope)['excludedPositions']]==[
         (negative['tradeId'],'exercise_model_scope')]
     current=c.call('curve-marks/read',read)
@@ -482,7 +482,7 @@ def election_checks(c,query,manifest,context,fixed,cash,plain,run_worker):
     shared_heads=query(f"""SELECT count(*) FROM (SELECT DISTINCT ON (trade_id) instrument_id FROM trading.gas_trade_revisions
       WHERE catalog_id='{cat}' ORDER BY trade_id,revision DESC) heads WHERE instrument_id='{saved['instrumentId']}';""")
     assert shared_heads=='2',shared_heads
-    scope=dict(context=shared,bookIds=[],portfolioIds=[],tradeIds=[saved['tradeId']])
+    scope=dict(context=shared, query=explicit_trades_query([saved['tradeId']]))
     catalog=risk.call('portfolio/risk/catalog',scope)
     assert not catalog['excludedPositions']
     request={**scope,'context':{**shared,'knowledgeMode':'retained','contextId':catalog['context']['contextId']},'detail':'holdings',
@@ -582,7 +582,7 @@ def check_contract_delivery_conflict(c,risk,context,shared,call,batch,plain,seco
     assert holdings[saved['tradeId']]['unavailableReason']=='exercise_conflict' and holdings[plain['tradeId']]['presentValue'] is not None
     repair=c.call('tickets/trade',dict(context=context,tradeId=saved['tradeId'],bindingId=saved['instrumentId'],revision=1))
     assert repair['groups'] is None and repair['scheduleRefusal']['code']=='exercise_conflict' and repair['actions']['recordExercise']['allowed']
-    pair_scope=dict(context=shared,bookIds=[],portfolioIds=[],tradeIds=[saved['tradeId'],plain['tradeId']])
+    pair_scope=dict(context=shared, query=explicit_trades_query([saved['tradeId'],plain['tradeId']]))
     pair_catalog=risk.call('portfolio/risk/catalog',pair_scope)
     assert [(p['tradeId'],p['reason']) for p in pair_catalog['excludedPositions']]==[(saved['tradeId'],'exercise_conflict')]
     held_request={**pair_scope,'context':{**shared,'knowledgeMode':'retained','contextId':pair_catalog['context']['contextId']},
@@ -772,7 +772,7 @@ def worked_routes(c,query,manifest,context,call,base,run_worker,browse):
 
     risk=PreviewClient(c.url);risk.bootstrap();risk.call('profile',dict(profile='risk'))
     def request_for(trade,ctx,extra=()):
-        scope=dict(context=shared(ctx),bookIds=[],portfolioIds=[],tradeIds=[trade['tradeId'],*extra])
+        scope=dict(context=shared(ctx), query=explicit_trades_query([trade['tradeId'],*extra]))
         cat=risk.call('portfolio/risk/catalog',scope)
         assert not cat['excludedPositions'],cat['excludedPositions']
         return cat,{**scope,'context':{**shared(ctx),'contextId':cat['context']['contextId'],'knowledgeMode':'retained'},'detail':'holdings',
@@ -830,7 +830,7 @@ def worked_routes(c,query,manifest,context,call,base,run_worker,browse):
         tradeId=held['tradeId'],instrumentId=held['instrumentId'],expectedRevision=1,operationId=str(uuid4()),right=0,
         firstPeriod='2021-01-18',lastPeriod='2021-01-18',outcome='exercised',effectiveAt='2020-12-18T16:00:00Z',evidence='Synthetic dated instruction'))
     assert prepared['command']['elections'][0]['fromDate']=='2021-01-18'
-    catalog=risk.call('portfolio/risk/catalog',dict(context=shared(deadline),bookIds=[],portfolioIds=[],tradeIds=[held['tradeId'],cap_trade['tradeId']]))
+    catalog=risk.call('portfolio/risk/catalog',dict(context=shared(deadline), query=explicit_trades_query([held['tradeId'],cap_trade['tradeId']])))
     assert [(r['tradeId'],r['reason']) for r in catalog['excludedPositions']]==[(held['tradeId'],'exercise_determination')]
     decided=projections(cap,cap_trade,deadline)
     assert [(g['state'],Fraction(g['counted']),g['inputs']) for g in decided['groups']]==[('exercised',3000,None)]

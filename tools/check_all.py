@@ -737,6 +737,11 @@ def run_checks(
     preview_check('atomic curve marks, market history and editor browser', [*preview, '--curve-marks-check', '--browser-check', '--browser', str(browser)], suite='standard')
     preview_check('runtime context removal, exact replay and worker reconstruction', [*preview,'--ephemeral-context-check','--browser-check','--browser',str(browser)],suite='standard')
     preview_check('context read demand and grouped header', [*preview,'--context-read-check','--browser-check','--browser',str(browser)])
+    preview_check(
+        "populated D580 Phase 3 trade-query upgrade (0544-0545)",
+        [*preview, "--trade-query-upgrade-check"],
+        suite="database",
+    )
     preview_check('asynchronous workbench reads', [*preview,'--async-workbench-check','--browser-check','--browser',str(browser)])
     preview_check('isolated party maintenance and power browser', [*preview, '--party-check', '--browser-check', '--browser', str(browser)])
     preview_check('isolated page-assistant administration and browser', [*preview, '--assistant-check', '--browser-check', '--browser', str(browser)], suite='assistant')

@@ -42,7 +42,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from assistant_context import migration_body
 from close_session_fixture import grant as grant_close_session
 from lifecycle_swap_client import SYNTHETIC_SWAP_REVIEW, LifecycleSwapClient
-from preview_client import PreviewClient
+from preview_client import PreviewClient, whole_scope_query
 from preview_fixture import (
     catalogue_fixture,
     futures_brokers,
@@ -962,8 +962,7 @@ def run_preview_qualification(
             {
                 "context": {"mode": "current"},
                 "closeId": close_id,
-                "bookIds": [book_id],
-                "portfolioIds": [],
+                "query": whole_scope_query(book_ids=[book_id]),
                 "bumps": [],
                 "convention": "portfolio_instrument_repricing_v1",
                 "numericalPolicy": "exact_rational_portfolio_repricing_v1",
@@ -976,8 +975,7 @@ def run_preview_qualification(
             {
                 "context": {"mode": "current"},
                 "closeId": close_id,
-                "bookIds": [book_id],
-                "portfolioIds": [],
+                "query": whole_scope_query(book_ids=[book_id]),
                 "bumps": [None],
                 "convention": "portfolio_instrument_repricing_v1",
                 "numericalPolicy": "exact_rational_portfolio_repricing_v1",
@@ -1087,8 +1085,7 @@ def run_preview_qualification(
                 {
                     "context": pinned_ctx,
                     "closeId": close_id,
-                    "bookIds": [book_id],
-                    "portfolioIds": [],
+                    "query": book_query,
                 },
             ),
         ):
@@ -1243,14 +1240,24 @@ def run_preview_qualification(
             True,
         )
 
-        # 11. Portfolio risk catalog, synchronous calculation and durable risk jobs (D238).
-        risk_cat, _ = svc_api.call(
+        # 11. Portfolio risk catalog, synchronous calculation and durable risk jobs (D238, D573).
+        # Legacy bookIds/portfolioIds/tradeIds fields are removed (D541 single cutover) -> HTTP 400.
+        svc_api.call(
             "/api/v1/risk/catalog",
             {
                 "context": c2,
                 "closeId": close_id,
                 "bookIds": [book_id],
                 "portfolioIds": [],
+            },
+            expected=400,
+        )
+        risk_cat, _ = svc_api.call(
+            "/api/v1/risk/catalog",
+            {
+                "context": c2,
+                "closeId": close_id,
+                "query": book_query,
             },
         )
         target_axis = risk_cat["scenarioTargets"][0]["factor"]
@@ -1259,13 +1266,27 @@ def run_preview_qualification(
             "size": "0.1",
             "convention": risk_cat["bumpConvention"],
         }
-        calc, _ = svc_api.call(
+        svc_api.call(
             "/api/v1/risk/calculate",
             {
                 "context": c2,
                 "closeId": close_id,
                 "bookIds": [book_id],
                 "portfolioIds": [],
+                "bumps": [bump],
+                "convention": risk_cat["convention"],
+                "numericalPolicy": risk_cat["numericalPolicy"],
+                "pricingPolicy": risk_cat["pricingPolicy"],
+                "detail": "books",
+            },
+            expected=400,
+        )
+        calc, _ = svc_api.call(
+            "/api/v1/risk/calculate",
+            {
+                "context": c2,
+                "closeId": close_id,
+                "query": book_query,
                 "bumps": [bump],
                 "convention": risk_cat["convention"],
                 "numericalPolicy": risk_cat["numericalPolicy"],
@@ -1289,8 +1310,7 @@ def run_preview_qualification(
                     "requestId": str(uuid4()),
                     "context": bad_job_ctx,
                     "closeId": close_id,
-                    "bookIds": [book_id],
-                    "portfolioIds": [],
+                    "query": book_query,
                     "bumps": [bump],
                     "convention": risk_cat["convention"],
                     "numericalPolicy": risk_cat["numericalPolicy"],
@@ -1306,14 +1326,29 @@ def run_preview_qualification(
             "requestId": job_req_id,
             "context": c2,
             "closeId": close_id,
-            "bookIds": [book_id],
-            "portfolioIds": [],
+            "query": book_query,
             "bumps": [bump],
             "convention": risk_cat["convention"],
             "numericalPolicy": risk_cat["numericalPolicy"],
             "pricingPolicy": risk_cat["pricingPolicy"],
             "detail": "books",
         }
+        svc_api.call(
+            "/api/v1/risk/jobs",
+            {
+                "requestId": str(uuid4()),
+                "context": c2,
+                "closeId": close_id,
+                "bookIds": [book_id],
+                "portfolioIds": [],
+                "bumps": [bump],
+                "convention": risk_cat["convention"],
+                "numericalPolicy": risk_cat["numericalPolicy"],
+                "pricingPolicy": risk_cat["pricingPolicy"],
+                "detail": "books",
+            },
+            expected=400,
+        )
         job, _ = svc_api.call("/api/v1/risk/jobs", job_payload)
         job_id = job["id"]
         job_replay, _ = svc_api.call("/api/v1/risk/jobs", job_payload)
@@ -1976,8 +2011,7 @@ def run_hosted_qualification(
             {
                 "context": {"mode": "current"},
                 "closeId": close_id,
-                "bookIds": [dir_h["books"][0]["id"]],
-                "portfolioIds": [],
+                "query": whole_scope_query(book_ids=[dir_h["books"][0]["id"]]),
             },
         )
 

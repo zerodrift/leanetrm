@@ -62,7 +62,7 @@ from assistant_context import migration_body
 from check_fact_anchor_upgrade import run_checks as check_upgrade_guard
 from check_risk_jobs_db import provision_worker
 from lifecycle_swap_client import SYNTHETIC_SWAP_REVIEW, LifecycleSwapClient
-from preview_client import PreviewClient
+from preview_client import PreviewClient, whole_scope_query
 from preview_fixture import (
     catalogue_fixture,
     futures_brokers,
@@ -496,28 +496,18 @@ def main() -> None:
                 }
             ],
         }
-        pre_request = {
-            "context": {
+        pre_request = {"context": {
                 "snapshotId": pre_frame["id"],
                 "contextId": None,
                 "knowledgeMode": "retained",
                 "convention": "trading_workspace_v1",
-            },
-            "bookIds": books,
-            "portfolioIds": [],
-            "bumps": [
+            }, "query": whole_scope_query(book_ids=books), "bumps": [
                 {
                     "factor": factor,
                     "size": "0.01",
                     "convention": "absolute_curve_coordinate_symmetric_v1",
                 }
-            ],
-            "convention": "portfolio_instrument_repricing_v1",
-            "numericalPolicy": EXACT_POLICY,
-            "detail": "books",
-            "stress": [],
-            "engineVersion": "synthetic_pre0524_engine_v1",
-            "pricingPolicy": {
+            ], "convention": "portfolio_instrument_repricing_v1", "numericalPolicy": EXACT_POLICY, "detail": "books", "stress": [], "engineVersion": "synthetic_pre0524_engine_v1", "pricingPolicy": {
                 "curveNumericalPolicy": "exact_18_fractional_abs_lt_1e24_v1",
                 "riskNumericalPolicy": EXACT_POLICY,
                 "futuresConvention": "contract_lot_execution_pnl_v2",
@@ -527,8 +517,7 @@ def main() -> None:
                 "bumpConvention": "absolute_quote_v1",
                 "bumpBasis": "trading_tick",
                 "bumpTicks": 1,
-            },
-        }
+            }}
         pre_completed = submit_sql(pre_request, pre_frame)
         pre_queued = submit_sql(pre_request, pre_frame)
         claimed_pre = json.loads(
@@ -908,7 +897,7 @@ def main() -> None:
         }
         catalog_b = risk.call(
             "portfolio/risk/catalog",
-            {"context": risk_ctx_current, "bookIds": [book_b], "portfolioIds": []},
+            {"context": risk_ctx_current, "query": whole_scope_query(book_ids=[book_b])},
         )
         check(
             "portfolio risk catalog preserves exact default policy and exposes deterministic_binary64_v1 opt-in choice",
@@ -925,29 +914,19 @@ def main() -> None:
             "contextId": catalog_b["context"]["contextId"],
         }
         swap_factor = catalog_b["factors"][0]
-        exact_req = {
-            "context": retained_ctx,
-            "bookIds": [book_b],
-            "portfolioIds": [],
-            "detail": "books",
-            "convention": catalog_b["convention"],
-            "numericalPolicy": EXACT_POLICY,
-            "pricingPolicy": catalog_b["pricingPolicy"],
-            "bumps": [
+        exact_req = {"context": retained_ctx, "query": whole_scope_query(book_ids=[book_b]), "detail": "books", "convention": catalog_b["convention"], "numericalPolicy": EXACT_POLICY, "pricingPolicy": catalog_b["pricingPolicy"], "bumps": [
                 {
                     "factor": swap_factor["factor"],
                     "size": "0.05",
                     "convention": catalog_b["bumpConvention"],
                 }
-            ],
-            "stress": [
+            ], "stress": [
                 {
                     "factor": swap_factor["factor"],
                     "size": "0.10",
                     "convention": catalog_b["stressConvention"],
                 }
-            ],
-        }
+            ]}
         b64_req = {**exact_req, "numericalPolicy": BINARY64_POLICY}
 
         exact_sync = risk.call("portfolio/risk", exact_req)
@@ -999,7 +978,7 @@ def main() -> None:
 
         catalog_a = risk.call(
             "portfolio/risk/catalog",
-            {"context": risk_ctx_current, "bookIds": [book_a], "portfolioIds": []},
+            {"context": risk_ctx_current, "query": whole_scope_query(book_ids=[book_a])},
         )
         retained_a = {
             **risk_ctx_current,
@@ -1009,7 +988,7 @@ def main() -> None:
         unsupported_book_a_req = {
             **b64_req,
             "context": retained_a,
-            "bookIds": [book_a],
+            "query": whole_scope_query(book_ids=[book_a]),
             "bumps": [
                 {
                     "factor": catalog_a["factors"][0]["factor"],

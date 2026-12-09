@@ -30,7 +30,7 @@ internal static class SwapRiskHoldingChecks
                 await bind.ExecuteNonQueryAsync(ct);
             var data=await scoped.Read(connection,ct,observationIds:frame.ObservationIds);
             var catalog=JsonSerializer.SerializeToElement(await new PortfolioRiskPreview(scoped).Catalog(connection,data,frame,
-                new(new(frame.Id,TradingBlotter.Convention,"retained",context.ContextId),[request.Id("bookId")],[]),ct),json);
+                new(new(frame.Id,TradingBlotter.Convention,"retained",context.ContextId),TradeQuery.WholeScope([request.Id("bookId")],[])),ct),json);
             if(catalog.GetProperty("factors").GetArrayLength()==0)throw new Exception("The primary-only held book lost its risk factors.");
             Console.WriteLine("PASS portfolio scope: primary-only holdings do not read an unrelated supplemental market without a frame");
             return true;

@@ -1,6 +1,7 @@
 """Cookie/CSRF client for explicitly selected loopback synthetic previews."""
 import collections
 import base64
+from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 import hashlib
 import http.cookiejar
@@ -20,19 +21,60 @@ def initial_frame(workspace, effective_on):
     return frames[0]
 
 
+def _sorted_ids(values: Sequence[object]) -> list[str]:
+    items: list[str] = []
+    for item in values:
+        if not isinstance(item, str):
+            raise TypeError(f"Expected string ID, got {type(item).__name__}: {item!r}")
+        items.append(item)
+    return sorted(items)
+
+
 def whole_scope_query(
-    book_ids: tuple[str, ...] | list[str] = (),
-    portfolio_ids: tuple[str, ...] | list[str] = (),
+    book_ids: Sequence[object] = (),
+    portfolio_ids: Sequence[object] = (),
 ) -> dict[str, object]:
     """Build a canonical trade_query_v1 dynamic query scoped to books and/or portfolios."""
-    return {
-        "version": 1,
-        "mode": "query",
-        "scope": {
-            "portfolioIds": list(portfolio_ids),
-            "bookIds": list(book_ids),
-        },
-    }
+    query: dict[str, object] = {"version": 1, "mode": "query"}
+    scope: dict[str, list[str]] = {}
+    if portfolio_ids:
+        scope["portfolioIds"] = _sorted_ids(portfolio_ids)
+    if book_ids:
+        scope["bookIds"] = _sorted_ids(book_ids)
+    if scope:
+        query["scope"] = scope
+    return query
+
+
+def explicit_trades_query(
+    trade_ids: Sequence[object],
+    book_ids: Sequence[object] = (),
+    portfolio_ids: Sequence[object] = (),
+) -> dict[str, object]:
+    """Build a canonical trade_query_v1 explicit-trades query."""
+    query: dict[str, object] = {"version": 1, "mode": "explicit_trades"}
+    scope: dict[str, list[str]] = {}
+    if portfolio_ids:
+        scope["portfolioIds"] = _sorted_ids(portfolio_ids)
+    if book_ids:
+        scope["bookIds"] = _sorted_ids(book_ids)
+    if scope:
+        query["scope"] = scope
+    query["tradeIds"] = _sorted_ids(trade_ids)
+    return query
+
+
+def scope_query(
+    book_ids: Sequence[object] = (),
+    portfolio_ids: Sequence[object] = (),
+    trade_ids: Sequence[object] | None = None,
+) -> dict[str, object]:
+    """Build a canonical trade_query_v1 query for whole-book or explicit-trades scope."""
+    if trade_ids is not None:
+        return explicit_trades_query(
+            trade_ids, book_ids=book_ids, portfolio_ids=portfolio_ids
+        )
+    return whole_scope_query(book_ids=book_ids, portfolio_ids=portfolio_ids)
 
 
 def _utc_instant(at):

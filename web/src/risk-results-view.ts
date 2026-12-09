@@ -13,6 +13,8 @@ import {publicText,displayInstant} from './market-view.js';
 import {amountText} from './amount-display.js';
 import {valuationReason} from './valuation-status.js';
 import {riskSettingsReceipts} from './risk-settings-receipts.js';
+import {formatCapturedScope} from './risk-scope.js';
+import {formatOmittedProductsNotice} from './trade-query-picker.js';
 
 /** The same report widget is used in Risk and the Blotter. All financial amounts and their display strings come from the report. */
 /** A risk amount at the selected display precision: sensitivities as factors, values and P&L as money. */
@@ -93,7 +95,9 @@ export function setupRiskResults(host:HTMLElement,zone:()=>string,reportUrl:(id:
   const counted=view.monteCarlo?`${view.monteCarlo.factors.length} factor${view.monteCarlo.factors.length===1?'':'s'} · ${view.monteCarlo.result.samples} ${pathLabel}`:view.historical?`${view.historical.factors.length} factor${view.historical.factors.length===1?'':'s'} · ${view.historical.result.samples} full-PV samples`:view.parametric?`${view.parametric.result.calibration.columns.length} factors · ${view.parametric.result.calibration.samples} common changes`:view.joint?(view.joint.kind==='scenarios'?`${view.joint.samples.length} named scenarios`:`${view.joint.derivatives.length} selected derivatives`):sensCount;
   status.append(node('strong',view.state==='running'?'Waiting for every running part':`${counted} · ${view.excluded.length} excluded positions · ${view.gaps.length} unavailable parts`));
   if(!current.scope)status.append(node('p','The original book and portfolio scope is not recorded. Complete scope coverage cannot be confirmed.'));
-  else head.append(node('p',`Captured scope · ${current.scope.portfolioIds.length?`${current.scope.portfolioIds.length} selected portfolio filters`:'no portfolio filter'} · ${current.scope.bookIds.length?`${current.scope.bookIds.length} selected book filters`:'all readable books at submission'} · ${current.scope.tradeIds==null?'all trades in those books':`${current.scope.tradeIds.length} selected trade${current.scope.tradeIds.length===1?'':'s'}`}. Book totals below keep their retained names.`));
+  else head.append(node('p',`Captured scope · ${formatCapturedScope(current.scope)}${view.queryCoverage?` · ${view.queryCoverage.totalMatchedTrades} matched ${view.queryCoverage.totalMatchedTrades===1?'trade':'trades'}`:''}. Book totals below keep their retained names.`));
+  const omittedNotice=formatOmittedProductsNotice(view.queryCoverage?.omittedProducts);
+  if(omittedNotice)status.append(node('p',omittedNotice));
   for(const line of optionValuation(current))head.append(node('p',line));
   if(view.excluded.length){const list=node('ul');for(const p of view.excluded)list.append(node('li',`${p.tradeReference} · ${valuationReason(p.reason,p.instrumentType)}`));status.append(list);}
   for(const gap of view.gaps)status.append(node('p',gap.text));host.append(status);

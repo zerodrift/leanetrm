@@ -8,15 +8,20 @@ const browser={skip:!browserAvailable,timeout:browserTestTimeout};
 const setup=`(async()=>{
  window.calls=[];window.failures=[];window.catalogs=[];window.nativeOffered=true;
  const context={contextId:'synthetic-context',knownAt:'2026-01-01T00:00:00Z',knownThrough:1,effectiveOn:'2026-01-01'};
+ const bookId='11111111-1111-4111-8111-111111111111',portfolioId='22222222-2222-4222-8222-222222222222',tradeId='33333333-3333-4333-8333-333333333333';
+ window.tradeId=tradeId;
  window.basePolicy={implementation:'synthetic-base',gasOwned:null};
  window.nativePolicy={implementation:'synthetic-base',gasOwned:{implementation:'synthetic-native',source:'exact-owned-mark'}};
  const target={id:'synthetic-target',label:'Synthetic contract',coordinate:'market_quote',kind:'contract',unit:'USD',priceUnit:{},factor:{coordinate:'market_quote',target:{}},
   shockDefault:{status:'missing',size:null,reason:'Synthetic curve without a default shock.',sources:[]}};
+ const wholeQuery=q=>q?.mode==='query'&&(!q.filters||Object.keys(q.filters).length===0);
  window.api=async(path,body)=>{
   calls.push({path,body});
-  if(path==='portfolio/risk/setup')return{selectedPricingPolicyId:'base',pricingPolicies:[{id:'base',label:'Contractual positions',pricingPolicy:basePolicy,wholeBooksOnly:false},...(body.tradeIds===null&&nativeOffered?[{id:'native-gas-v1',label:'Contractual positions and native gas ownership',pricingPolicy:nativePolicy,wholeBooksOnly:true}]:[])]};
-  if(path==='trading/directory')return{kind:'directory',asOf:'2026-01-01T00:00:00Z',context,books:[{id:'book',name:'Synthetic book',portfolio_id:'portfolio',portfolio:'Synthetic portfolio'}]};
-  if(path==='portfolio/risk/scope')return{trades:[{tradeId:'trade',bookId:'book',tradeReference:'T-1',product:'physical_gas_park_loan',available:true}],selectedTrades:[],total:1,allAvailable:true,nextOffset:null,contextId:context.contextId,snapshotId:'synthetic-snapshot',maxSelectedTrades:256};
+  if(path==='trade-queries/facets')return{portfolios:[{id:portfolioId,name:'Synthetic portfolio'}],books:[{id:bookId,name:'Synthetic book',portfolioId,portfolioName:'Synthetic portfolio'}],instrumentTypes:[],legalEntities:[],counterparties:[],traders:[],commodities:[],currencies:[],lifecycleStatuses:[],omittedProducts:[]};
+  if(path==='trade-queries')return{queries:[]};
+  if(path==='portfolio/risk/setup')return{selectedPricingPolicyId:'base',pricingPolicies:[{id:'base',label:'Contractual positions',pricingPolicy:basePolicy,wholeBooksOnly:false},...(wholeQuery(body.query)&&nativeOffered?[{id:'native-gas-v1',label:'Contractual positions and native gas ownership',pricingPolicy:nativePolicy,wholeBooksOnly:true}]:[])]};
+  if(path==='trading/directory')return{kind:'directory',asOf:'2026-01-01T00:00:00Z',context,books:[{id:bookId,name:'Synthetic book',portfolio_id:portfolioId,portfolio:'Synthetic portfolio'}]};
+  if(path==='portfolio/risk/scope')return{trades:[{tradeId,bookId,tradeReference:'T-1',product:'physical_gas_park_loan',available:true}],selectedTrades:[],total:1,allAvailable:true,nextOffset:null,contextId:context.contextId,snapshotId:'synthetic-snapshot',maxSelectedTrades:100000};
   if(path==='portfolio/risk/jobs'){
    if(!body)return[];
    throw Error('Synthetic lost submission acknowledgement');
@@ -72,13 +77,13 @@ test('changing pricing policy rereads the active static VaR catalog with that sa
 
 test('a whole-book native ownership policy never widens an individual trade selection',browser,()=>withBrowserPage(markup,async evaluate=>{
  await evaluate(setup);
- await evaluate("(async()=>{const policy=document.querySelector('#risk-workspace-pricing-policy');policy.value='native-gas-v1';policy.dispatchEvent(new Event('change',{bubbles:true}));await until(()=>catalogs.length===2);const mode=document.querySelector('#risk-workspace-trade-mode');mode.value='selected';mode.dispatchEvent(new Event('change',{bubbles:true}));await until(()=>document.querySelector('#risk-workspace-pricing-help').textContent.includes('whole books'));risk.sync();})()");
+ await evaluate("(async()=>{const policy=document.querySelector('#risk-workspace-pricing-policy');policy.value='native-gas-v1';policy.dispatchEvent(new Event('change',{bubbles:true}));await until(()=>catalogs.length===2);const panel=document.querySelector('#risk-workspace-explicit-panel');panel.open=true;const trades=document.querySelector('#risk-workspace-trades');trades.options[0].selected=true;document.querySelector('#risk-workspace-trades-apply').click();await until(()=>document.querySelector('#risk-workspace-pricing-help').textContent.includes('whole books'));risk.sync();})()");
  const before=await evaluate('catalogs.length');
  assert.equal(await evaluate('catalogs.length'),before,'an incompatible policy cannot read a widened catalog');
- assert.equal(await evaluate("document.querySelector('#risk-workspace-trade-mode').value"),'selected');
  assert.equal(await evaluate("document.querySelector('#risk-jobs-new').disabled"),true);
  assert.match(await evaluate("document.querySelector('#risk-workspace-pricing-help').textContent"),/whole books/i);
- await evaluate("(async()=>{const trades=document.querySelector('#risk-workspace-trades');trades.options[0].selected=true;trades.dispatchEvent(new Event('change',{bubbles:true}));await until(()=>calls.filter(call=>call.path==='portfolio/risk/setup').length===3);await new Promise(resolve=>setTimeout(resolve,20));const policy=document.querySelector('#risk-workspace-pricing-policy');policy.value='base';policy.dispatchEvent(new Event('change',{bubbles:true}));await until(()=>catalogs.length===3);})()");
- assert.deepEqual(await evaluate('catalogs.at(-1).tradeIds'),['trade']);
+ await evaluate("(async()=>{const policy=document.querySelector('#risk-workspace-pricing-policy');policy.value='base';policy.dispatchEvent(new Event('change',{bubbles:true}));await until(()=>catalogs.length===3);})()");
+ assert.deepEqual(await evaluate('catalogs.at(-1).query.tradeIds'),[await evaluate('tradeId')]);
+ assert.equal(await evaluate('catalogs.at(-1).query.mode'),'explicit_trades');
  assert.deepEqual(await evaluate('catalogs.at(-1).pricingPolicy'),await evaluate('basePolicy'));
 }));

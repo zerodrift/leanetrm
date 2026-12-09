@@ -6,6 +6,7 @@ from uuid import uuid4
 from preview_fixture import held_gas_measures, trade_booking, RCAT, RREV
 from synthetic_side_calendars import side_calendar_policy
 from check_portfolio_risk import financial
+from preview_client import whole_scope_query
 
 
 def run_checks(client, manifest, query, run_worker, frame, mixed, daily_graph, publish, preview, exact):
@@ -87,7 +88,7 @@ def run_checks(client, manifest, query, run_worker, frame, mixed, daily_graph, p
         END$reject$;""",prefix=f"GRANT EXECUTE ON FUNCTION {signature},security.gas_setup_delivery(market_data.gas_valuation_assignments) TO openetrm_runtime;"+mutation,commit=False)
     assert query(f"SELECT has_function_privilege('openetrm_runtime','{signature}','EXECUTE');")=='f'
     client.call('profile',{'profile':'risk'})
-    scope={'context':shared,'bookIds':[book],'portfolioIds':[]}
+    scope={'context': shared, 'query': whole_scope_query(book_ids=[book])}
     risk=client.call('portfolio/risk/catalog',scope)
     assert len(risk['factors'])==32,risk
     factors=[f for f in risk['factors'] if f['curves']==['ng_daily']][:2]+[f for f in risk['factors'] if f['curves']==['ng_monthly']]

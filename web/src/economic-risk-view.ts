@@ -8,6 +8,7 @@ import {knownRiskRejection} from './risk-scenarios.js';
 import {clearChart,renderChart} from './chart-view.js';
 import type {HistoryRequest} from './factor-history.js';
 import {sameUtcInstant} from './user-time.js';
+import {formatOmittedProductsNotice,parseTradeQueryV1} from './trade-query-picker.js';
 import {canonicalEconomic,restoreEconomicCommand,validateEconomicReport,requireEconomicCalculationReceipt,type EconomicChoice,type EconomicSetup,type EconomicSourceRequest,
  type EconomicSources,type EconomicHistory,type EconomicRequest,type EconomicReport,type EconomicJob,type EconomicSpec,type EconomicCashFunding,type EconomicPhysicalBinding} from './economic-risk.js';
 
@@ -173,7 +174,7 @@ export function setupEconomicRisk(host:HTMLElement,resultHost:HTMLElement,o:Opti
   const price=c.pricing.find(p=>p.value===chosen(pricing,c.pricing,'a holdings and valuation profile'))!;
   const selected=c.sessions.find(s=>JSON.stringify([s.code,s.version])===session.value);if(!selected)throw Error('Choose the next-close schedule.');
   const gasOwned=price.policy.gasOwned?c.gasAccounts.flatMap(a=>{const control=gasInputs.get(a.accountId)!;if(!control.value)return[];const profile=a.profiles.find(p=>JSON.stringify([p.profileId,p.revision])===control.value);if(!profile)throw Error('Reread the selected gas account profile.');return[{accountId:a.accountId,profileId:profile.profileId,revision:profile.revision}];}):[];
-  const scope=cloneRead(c.scope);scope.bookIds.sort();scope.portfolioIds.sort();scope.tradeIds?.sort();
+  const scope={context:cloneRead(c.scope.context),query:parseTradeQueryV1(c.scope.query)};
   const request:EconomicSourceRequest={scope,pricingPolicy:bindingPolicy(price),projection:{implementation:c.projection.implementation,session:selected.code,sessionVersion:selected.version,
    horizonPolicy:c.projection.horizonPolicy,rateTimingPolicy:c.projection.rateTimingPolicy,eventMarketPolicy:c.projection.eventMarketPolicy,gasOwned,
    policy:{...c.projection.policy,pricePath:chosen(path,c.projection.pricePaths,'a market path'),cashDisposition:chosen(disposition,c.projection.cashDisposition,'a scheduled cash treatment'),
@@ -287,6 +288,8 @@ export function setupEconomicRisk(host:HTMLElement,resultHost:HTMLElement,o:Opti
    node('p',r.samples===undefined?'No variable market factors · complete lifecycle revaluation.':`${r.samples} complete full-revaluation paths · ${report.factors.length} factors. A failed path stops the complete run.`),
    node('p','Economic loss compares horizon residual value plus horizon-valued period cash with opening value. Signed gains can produce negative VaR and expected shortfall.'));
   if(report.optionModelHelp)resultHost.append(node('p',report.optionModelHelp));
+  const omittedNotice=formatOmittedProductsNotice(report.queryCoverage?.omittedProducts);
+  if(omittedNotice)resultHost.append(node('p',omittedNotice));
   const currencyName=(ref:unknown)=>report!.holdings.find(h=>canonicalEconomic(h.currencyReference)===canonicalEconomic(ref))?.currency??'Currency';
   resultHost.append(table(['Currency','Economic VaR','Economic expected shortfall','Mean economic loss'],r.economic.map(p=>[currencyName(p.currency),amountText(p.valueAtRisk,'money'),amountText(p.expectedShortfall,'money'),amountText(p.mean,'money')])));
   resultHost.append(node('h4','No-shock P&L'),table(['Holding','Book','Currency','Opening value','Horizon residual','Period cash at horizon','Economic P&L'],report.holdings.map(h=>[

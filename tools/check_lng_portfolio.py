@@ -1,7 +1,7 @@
 """Independent retained LNG/futures portfolio and queued risk oracles."""
 from fractions import Fraction
 from uuid import uuid4
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, initial_frame, whole_scope_query
 from preview_fixture import trade_booking, futures_brokers
 
 
@@ -36,11 +36,11 @@ def run_checks(url, receipt, *, run_worker, query, manifest, expected_base=49000
     print('PASS retained LNG transport parity: ordinary, progressive and streamed workspaces preserve every contractual Side and exact PV',flush=True)
     c.call('profile',{'profile':'risk'})
     c.select_inputs(blotter['context'])
-    catalog=c.call('portfolio/risk/catalog',dict(context=retained,bookIds=[book],portfolioIds=[]))
+    catalog=c.call('portfolio/risk/catalog',dict(context=retained, query=whole_scope_query(book_ids=[book])))
     assert not any(p['tradeId']==receipt['tradeId'] for p in catalog['excludedPositions'])
     factor=next(f for f in catalog['factors'] if 'synthetic_lng_forward' in f['curves'])
     assert len({f['id'] for f in catalog['factors']})==len(catalog['factors'])
-    request=dict(context=retained,bookIds=[book],portfolioIds=[],bumps=[dict(factor=factor['factor'],size='1',convention=catalog['bumpConvention'])],convention=catalog['convention'],numericalPolicy=catalog['numericalPolicy'],pricingPolicy=catalog['pricingPolicy'],stress=[])
+    request=dict(context=retained, query=whole_scope_query(book_ids=[book]), bumps=[dict(factor=factor['factor'],size='1',convention=catalog['bumpConvention'])], convention=catalog['convention'], numericalPolicy=catalog['numericalPolicy'], pricingPolicy=catalog['pricingPolicy'], stress=[])
     report=c.call('portfolio/risk',request)
     risk=next(p for p in report['factors'][0]['positions'] if p['tradeId']==receipt['tradeId'])
     assert {k:Fraction(risk['values'][k]) for k in ('base','up','down','delta','gamma')}==dict(base=expected_base,up=expected_base+49000,down=expected_base-49000,delta=49000,gamma=0)

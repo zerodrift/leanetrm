@@ -2,7 +2,7 @@
 from copy import deepcopy
 from fractions import Fraction
 from uuid import uuid4
-from preview_client import PreviewClient,initial_frame
+from preview_client import PreviewClient, explicit_trades_query, initial_frame
 
 
 def run_checks(url,manifest,query,run_worker):
@@ -11,7 +11,7 @@ def run_checks(url,manifest,query,run_worker):
     current={'snapshotId':frame['id'],'convention':'trading_workspace_v1','knowledgeMode':'current'}
     holdings=c.call('trading/blotter',{'context':current,'view':{'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}})
     held=next(h for h in holdings['holdings'] if h['instrumentType']=='future')
-    scope={'context':{**current,'knowledgeMode':'retained','contextId':holdings['context']['contextId']},'bookIds':[held['bookId']],'portfolioIds':[],'tradeIds':[held['tradeId']]}
+    scope={'context': {**current,'knowledgeMode':'retained','contextId':holdings['context']['contextId']}, 'query': explicit_trades_query([held['tradeId']], book_ids=[held['bookId']])}
     catalog=c.call('portfolio/risk/catalog',scope)
     history=c.call('portfolio/risk/history',{'scope':scope,'pricingPolicy':catalog['pricingPolicy'],'policy':{**catalog['history']['profile'],'minimumSamples':60},
         'calendar':{'revision':{'catalogId':manifest['referenceCatalogId'],'revisionId':manifest['referenceRevisionId']},'code':'weekdays_utc'},
@@ -97,7 +97,8 @@ def run_checks(url,manifest,query,run_worker):
     print('PASS Monte Carlo mapping: separately requested ordinary joint PV reproduces the exact generated native shock and loss',flush=True)
     changed=c.call('portfolio/risk/monte-carlo',{**request,'policy':{**request['policy'],'seed':'43'}})['monteCarlo']
     assert changed['generation']['samples']!=g['samples'] and changed['studyId']!=v['studyId']
-    mixed_request=deepcopy(history['request']);mixed_request.pop('expectedManifestId');mixed_request['scope']={**scope,'bookIds':[],'tradeIds':None};mixed_request['from']='2020-12-15';mixed_request['policy']['minimumSamples']=2
+    from preview_client import whole_scope_query
+    mixed_request=deepcopy(history['request']);mixed_request.pop('expectedManifestId');mixed_request['scope']={**scope,'query':whole_scope_query()};mixed_request['from']='2020-12-15';mixed_request['policy']['minimumSamples']=2
     mixed_history=c.call('portfolio/risk/history',mixed_request)
     mixed_spec={**request,'history':mixed_history['request'],'policy':{**request['policy'],'paths':32}}
     mixed=c.call('portfolio/risk/monte-carlo',mixed_spec)['monteCarlo'];oracle(mixed)

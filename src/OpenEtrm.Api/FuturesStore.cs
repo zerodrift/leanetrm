@@ -207,16 +207,32 @@ public sealed partial class FuturesStore(PreviewDatabase database)
         ImmutableDictionary<Guid,PreviewData> Sources,
         ImmutableArray<ValuedFuturesPosition> Positions);
 
-    internal async Task<ValuedFuturesSnapshot> ReadValuedPositions(
+    internal Task<ValuedFuturesSnapshot> ReadValuedPositions(
         NpgsqlConnection connection,
         PreviewData data,
         InputFrame frame,
         ImmutableArray<Guid> bookIds,
         ImmutableArray<Guid> portfolioIds,
+        CancellationToken ct)=>
+        ReadValuedPositions(connection,data,frame,new FuturesBlotterView("trades",TradeQuery.WholeScope(bookIds,portfolioIds),[],[],null),null,ct);
+
+    internal Task<ValuedFuturesSnapshot> ReadValuedPositions(
+        NpgsqlConnection connection,
+        PreviewData data,
+        InputFrame frame,
+        TradeQueryResolution resolution,
+        CancellationToken ct)=>
+        ReadValuedPositions(connection,data,frame,new FuturesBlotterView("trades",TradeQuery.FromCanonicalJson(resolution.Query.CanonicalJson),[],[],null),resolution,ct);
+
+    private async Task<ValuedFuturesSnapshot> ReadValuedPositions(
+        NpgsqlConnection connection,
+        PreviewData data,
+        InputFrame frame,
+        FuturesBlotterView view,
+        TradeQueryResolution? resolution,
         CancellationToken ct)
     {
-        var view=new FuturesBlotterView("trades",TradeQuery.WholeScope(bookIds,portfolioIds),[],[],null);
-        var scope=await Scope(connection,data,frame,view,ct);
+        var scope=await Scope(connection,data,frame,view,ct,query:resolution);
         var (books,_,_,_,resolved)=scope;
         var rows=resolved.Rows;var trades=resolved.Trades;
         var unvalued=ImmutableDictionary.CreateBuilder<CurveRequest,string>();

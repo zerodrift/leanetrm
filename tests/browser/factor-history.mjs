@@ -5,10 +5,9 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
  const frame=await evaluate("(async()=>{const b=await(await window.workspaceFetch('/api/workspace')).json();return b.frames.find(f=>f.at.startsWith('2020-12-18')&&b.initialFrameIds.includes(f.id)).id;})()");
  await set('#snapshot',frame);await wait(idle);await click('#nav-risk');await wait(idle);
  await check('Risk offers aligned factor history beside its shared portfolio/book/trade scope',"!!document.querySelector('#risk-history-open')&&!document.querySelector('#risk-history-open').disabled");
- await set('#risk-workspace-trade-mode','selected');await wait(idle);
- await check('an empty individual selection cannot prepare whole-book history',"document.querySelector('#risk-history-open').disabled");
+ await evaluate("document.querySelector('#risk-scope-editor').open=true;document.querySelector('#risk-workspace-explicit-panel').open=true;true");
  const trade=await evaluate("[...document.querySelector('#risk-workspace-trades').options].find(o=>o.textContent.includes(' · Futures')).value");
- await set('#risk-workspace-trades',trade);await wait(idle);await click('#risk-history-open');await wait("document.querySelector('#risk-history-calendar option[value]')&&"+idle);
+ await set('#risk-workspace-trades',trade);await click('#risk-workspace-trades-apply');await wait(idle);await click('#risk-history-open');await wait("document.querySelector('#risk-history-calendar option[value]')&&"+idle);
  await check('guided history uses end of day without user-entered times',"!document.querySelector('#risk-history-close')&&document.querySelector('#risk-history-minimum').value==='60'&&document.querySelector('#risk-parametric-profile').value==='dated_factor_delta_normal_v1'");
  const calendar=await evaluate("[...document.querySelector('#risk-history-calendar').options].find(o=>o.value&&JSON.parse(o.value).code==='weekdays_utc').value");
  await set('#risk-history-calendar',calendar);await set('#risk-history-lookback','custom');await set('#risk-history-from','2020-12-15');await set('#risk-history-to','2020-12-19');await set('#risk-history-minimum','2');
@@ -16,7 +15,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
  await set('#risk-history-results select[aria-label="Aligned factor grid values"]','changes');
  const captured=await evaluate('window.__factorHistoryReads.at(-1)');
  await check('the history view shows the exact backend changes, native unit and captured trade subset',
-  `(()=>{const r=${JSON.stringify(captured)},root=document.querySelector('#risk-history-results');return r.coverage.available&&r.columns.length===1&&r.manifest.samples.length===2&&r.scope.tradeIds[0]===${JSON.stringify(trade)}&&r.manifest.samples.every(s=>root.textContent.includes(s.changes[0]))&&root.textContent.includes(r.columns[0].factor.unit)&&root.textContent.includes('1 selected trade');})()`);
+  `(()=>{const r=${JSON.stringify(captured)},root=document.querySelector('#risk-history-results');return r.coverage.available&&r.columns.length===1&&r.manifest.samples.length===2&&r.scope.query.tradeIds[0]===${JSON.stringify(trade)}&&r.manifest.samples.every(s=>root.textContent.includes(s.changes[0]))&&root.textContent.includes(r.columns[0].factor.unit)&&root.textContent.includes('1 selected trade');})()`);
  await evaluate("(()=>{const create=URL.createObjectURL;URL.createObjectURL=blob=>{window.__factorHistoryDownload=blob;return create(blob);};})()");
  await click('#risk-history-export');await wait(idle);
  await check('history export rereads authorized inputs and preserves the captured manifest identity',
@@ -31,6 +30,6 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
  await command('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await evaluate("document.querySelector('#risk-history-panel').scrollIntoView({block:'start'});true");await shot('risk-history-phone');
  await check('factor history controls, graphic and exact tables fit a phone viewport',fitsWidth,"({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,wide:[...document.querySelectorAll('#risk-history-panel *')].filter(n=>n.getClientRects().length&&n.getBoundingClientRect().right>document.documentElement.clientWidth+1&&!n.closest('.table-wrap')).slice(0,8).map(n=>({tag:n.tagName,id:n.id,class:n.className,width:n.getBoundingClientRect().width}))})");
  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1150,deviceScaleFactor:1,mobile:false});await evaluate("document.querySelector('#risk-history-results').scrollIntoView({block:'start'});true");await shot('risk-history-report');
- await set('#risk-workspace-trade-mode','all');await wait(idle);
+ await click('#risk-workspace-query-clear');await click('#risk-workspace-scope-apply');await wait(idle);
  await check('a parent scope change removes the previous history and its export',"!document.querySelector('#risk-history-results canvas')&&document.querySelector('#risk-history-export').disabled");
 }

@@ -6,7 +6,7 @@ from math import exp, isclose, pi, sqrt
 from statistics import NormalDist
 from uuid import uuid4
 
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, explicit_trades_query, initial_frame
 
 
 def run_checks(url, manifest, query, run_worker):
@@ -22,8 +22,7 @@ def run_checks(url, manifest, query, run_worker):
     identifier = selected['context']['contextId']
     source_count = "SELECT (to_regclass('market_data.temporal_contexts') IS NOT NULL)::integer;"
     assert query(source_count) == '0'
-    scope = {'context': {**current, 'snapshotId': selected['snapshotId'], 'knowledgeMode': 'retained', 'contextId': identifier},
-             'bookIds': [held['bookId']], 'portfolioIds': [], 'tradeIds': [held['tradeId']]}
+    scope = {'context': {**current, 'snapshotId': selected['snapshotId'], 'knowledgeMode': 'retained', 'contextId': identifier}, 'query': explicit_trades_query([held['tradeId']], book_ids=[held['bookId']])}
     catalog = c.call('portfolio/risk/catalog', scope)
     history = c.call('portfolio/risk/history', {'scope': scope, 'pricingPolicy': catalog['pricingPolicy'],
         'policy': {**catalog['history']['profile'], 'minimumSamples': 200},
@@ -67,7 +66,8 @@ def run_checks(url, manifest, query, run_worker):
     assert not compact['available'] and compact['partitions'] == [] and compact['unavailableReasons'] == unavailable['result']['unavailableReasons']
     assert not compact['coverage']['available'] and compact['coverage']['minimumSamples'] == 1000
     print('PASS parametric unavailable coverage: retained calibration diagnostics contain no fabricated sensitivities or risk estimates', flush=True)
-    mixed_source=deepcopy(history['request']);mixed_source.pop('expectedManifestId');mixed_source['scope']={**scope,'bookIds':[],'tradeIds':None}
+    from preview_client import whole_scope_query
+    mixed_source=deepcopy(history['request']);mixed_source.pop('expectedManifestId');mixed_source['scope']={**scope,'query':whole_scope_query()}
     mixed_source['from']='2020-12-15';mixed_source['policy']['minimumSamples']=2
     mixed_history=c.call('portfolio/risk/history',mixed_source)
     mixed_request={**request,'history':mixed_history['request']}
@@ -87,7 +87,7 @@ def run_checks(url, manifest, query, run_worker):
             for column in mixed_history["manifest"]["columns"]
         ]
         assert Fraction(partition['variance'])==sum(mixed_delta[i]*covariance[i][j]*mixed_delta[j] for i in range(d) for j in range(d))
-    check_compact_reads(c, {**scope, 'bookIds': [], 'tradeIds': None}, mixed_request, mixed, mixed_history)
+    check_compact_reads(c, {**scope, 'query': whole_scope_query()}, mixed_request, mixed, mixed_history)
     assert query(source_count) == '0', 'Pricing and statistical history must leave the inspected cutoff in memory'
     mixed_job=c.call('portfolio/risk/parametric/jobs',{'requestId':str(uuid4()),'request':mixed_request});run_worker()
     assert c.call('portfolio/risk/jobs/'+mixed_job['id'])['result']['parametric']['result']==mixed['result']

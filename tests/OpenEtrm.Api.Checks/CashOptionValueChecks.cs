@@ -79,7 +79,7 @@ internal static class CashOptionValueChecks
                 PortfolioValuation.Calculate(vanilla,[],[],RiskDetail.Holdings,ct).BasePositions.Single(p=>p.Position.BindingId==selection.BindingId).Position.Value==
                     report.BasePositions.Single(p=>p.Position.BindingId==selection.BindingId).Position.Value)
                 throw new Exception("Legacy vanilla value must retain its distinct explicit diagnostic measure.");
-            var scopeRequest=new PortfolioRiskCatalogRequest(new(frame.Id,TradingBlotter.Convention,"retained",context.ContextId),books,[],trades);
+            var scopeRequest=new PortfolioRiskCatalogRequest(new(frame.Id,TradingBlotter.Convention,"retained",context.ContextId),TradeQuery.FromPreCutoverScope(books,[],trades));
             var setup=JsonSerializer.SerializeToElement(await new PortfolioRiskPreview(database).EconomicSetup(connection,data,frame,scopeRequest,ct),RiskJobs.Json);
             if(!setup.TryGetProperty("cashOptionBindings",out var groups)||groups.GetArrayLength()!=1)
                 throw new Exception("Setup must offer a separate exact cash option binding group without requiring Gas authority.");

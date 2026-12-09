@@ -3,7 +3,7 @@ from copy import deepcopy
 from fractions import Fraction
 import json
 from uuid import uuid4
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, explicit_trades_query, initial_frame
 from preview_fixture import trade_booking
 from synthetic_side_calendars import side_calendar_policy
 
@@ -161,7 +161,7 @@ def route_checks(c,context,body,booked,run_worker,admin_load):
     def values(value):return [Fraction(s['presentValue']) for s in value['sides']]
     def risk(expected,queued=True):
         c.call('profile',dict(profile='risk'))
-        scope=dict(context=shared,bookIds=[],portfolioIds=[],tradeIds=[trade])
+        scope=dict(context=shared, query=explicit_trades_query([trade]))
         catalog=c.call('portfolio/risk/catalog',scope)
         request={**scope,'context':{**shared,'knowledgeMode':'retained','contextId':catalog['context']['contextId']},'detail':'holdings',
                  'convention':catalog['convention'],'numericalPolicy':catalog['numericalPolicy'],'pricingPolicy':catalog['pricingPolicy'],'stress':[],

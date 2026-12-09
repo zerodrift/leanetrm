@@ -181,7 +181,7 @@ public sealed partial class PortfolioRiskPreview
             }
             return new{a.Id,kind="price",factor=Factor(markets,a.Bump!.Axis),bump=a.Bump.Size.ToString()};
         }
-        return new{unassessedDays=run.BaseTotals.Sum(total=>total.UnassessedDays),incomplete=run.BaseTotals.Any(total=>total.Incomplete),detail=prepared.Detail.ToString(),tradeIds=prepared.Request.TradeIds,convention=Convention,numericalPolicy=RiskEngine.ExactNumericalPolicy,
+        return new{unassessedDays=run.BaseTotals.Sum(total=>total.UnassessedDays),incomplete=run.BaseTotals.Any(total=>total.Incomplete),detail=prepared.Detail.ToString(),tradeIds=ResolvedTradeIds(prepared.QueryResolution),queryCoverage=prepared.PreCutoverReplay?null:prepared.QueryResolution?.ToCoverage(),convention=Convention,numericalPolicy=RiskEngine.ExactNumericalPolicy,
             engineVersion=RiskJobs.EngineVersion,displayPolicy=new{implementation="risk_decimal_display_v1",decimalPlaces=12,tieRule="to_even"},
             run.Work,snapshotId=prepared.Portfolio.SnapshotId,connectedScenarios=connected,scenario=Scenario(prepared),heldInstruments=prepared.Portfolio.Positions.Select(p=>p.InstrumentId).Distinct().Count(),
             excludedPositions=prepared.Portfolio.Excluded,scenarioPolicy=prepared.Portfolio.Options is null?null:prepared.Portfolio.Policy.FuturesOptions!.ScenarioPolicy,

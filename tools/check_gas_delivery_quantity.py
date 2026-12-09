@@ -5,7 +5,7 @@ from uuid import uuid4
 from fractions import Fraction
 from check_booked_side_programs import runtime_query
 from native_read_transport import select_context_inputs
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, explicit_trades_query, initial_frame
 from preview_fixture import trade_booking
 from synthetic_side_calendars import side_calendar_policy
 
@@ -81,7 +81,7 @@ def initial_route_checks(c,context,booked,preview):
     blotter=c.call('trading/blotter',dict(context=shared,view=VIEW))
     assert Fraction(next(h for h in blotter['holdings'] if h['tradeId']==trade)['presentValue'])==800
     c.call('profile',{'profile':'risk'})
-    scope=dict(context=shared,bookIds=[],portfolioIds=[],tradeIds=[trade])
+    scope=dict(context=shared, query=explicit_trades_query([trade]))
     catalog=c.call('portfolio/risk/catalog',scope)
     result=c.call('portfolio/risk',{**scope,'context':{**shared,'knowledgeMode':'retained','contextId':catalog['context']['contextId']},
         'detail':'holdings','convention':catalog['convention'],'numericalPolicy':catalog['numericalPolicy'],
@@ -165,7 +165,7 @@ def valuation_checks(c,query,manifest,run_worker,context,body,booked,legacy,obli
     blotter=c.call('trading/blotter',dict(context=shared,view=VIEW))
     assert Fraction(next(h for h in blotter['holdings'] if h['tradeId']==trade)['presentValue'])==-5710
     c.call('profile',{'profile':'risk'})
-    scope=dict(context=shared,bookIds=[],portfolioIds=[],tradeIds=[trade])
+    scope=dict(context=shared, query=explicit_trades_query([trade]))
     catalog=c.call('portfolio/risk/catalog',scope)
     request={**scope,'context':{**shared,'knowledgeMode':'retained','contextId':catalog['context']['contextId']},'detail':'holdings',
              'convention':catalog['convention'],'numericalPolicy':catalog['numericalPolicy'],'pricingPolicy':catalog['pricingPolicy'],'stress':[],

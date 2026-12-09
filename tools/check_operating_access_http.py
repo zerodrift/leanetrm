@@ -2,7 +2,7 @@
 from uuid import uuid4
 
 from exact_values import fraction
-from preview_client import PreviewClient, initial_frame, whole_scope_query
+from preview_client import PreviewClient, explicit_trades_query, initial_frame, whole_scope_query
 
 FACILITIES, TRADES = 'physical/power-facilities/', 'physical/power-trades/'
 # The preview's built-in people hold one role each; every other role gets a person created for it.
@@ -98,8 +98,7 @@ def run_checks(url, query, facility_command, plan, operating):
         context = dict(snapshotId=frame, convention='trading_workspace_v1', knowledgeMode='current')
         if 'scenarios' in may:
             check(role + ' previews the supplied plan', fraction(client.call(FACILITIES + 'preview', preview)['valuation']['value']) == 610)
-            risk = client.call('portfolio/risk/catalog', dict(context=context, bookIds=[book], portfolioIds=[],
-                                                               tradeIds=[trade, operating['hedge']['tradeId']]))
+            risk = client.call('portfolio/risk/catalog', dict(context=context, query=explicit_trades_query([trade, operating['hedge']['tradeId']], book_ids=[book])))
             factor = next(t for t in risk['scenarioTargets'] if t['kind'] != 'delivery_bucket'
                           and t['factor']['target']['curve']['code'] == operating['hedge']['curveCode'])
             hedge.update(context=dict(context, knowledgeMode='retained', contextId=risk['context']['contextId']),

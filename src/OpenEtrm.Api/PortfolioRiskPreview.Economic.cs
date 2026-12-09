@@ -31,22 +31,22 @@ public sealed partial class PortfolioRiskPreview
     {
         if(request.PricingPolicy is not null)
             throw new MarketDataException("risk_pricing_policy","Economic setup supplies its own pricing choices. Select the complete policy in the economic source request.");
-        if(frame.ContextId is not {} contextId||request.BookIds.IsDefault||request.PortfolioIds.IsDefault)
-            throw new MarketDataException("risk_economic_scope","Select the shared opening source and explicit books.");
+        if(frame.ContextId is not {} contextId)
+            throw new MarketDataException("risk_economic_scope","Select the shared opening source and explicit trade query.");
         var hasGas=await FuturesOptionPhysicalPermissionAdmission.TryCapture(connection,database,ct);
         var context=(await new KnowledgeResolver(database.Manifest.CatalogId).Read(connection,contextId,ct)).Context;
-        var directory=await BookScope.Read(connection,database.Manifest.CatalogId,ct);
-        var books=BookScope.Select(directory,request.BookIds,request.PortfolioIds).Select(b=>b.Id("id")).Order().ToImmutableArray();
-        if(books.IsEmpty)throw new MarketDataException("risk_economic_scope","Select visible books before preparing lifecycle risk.");
+        var resolved=await RiskTradeScope.ResolveQuery(connection,database.Manifest.CatalogId,request.Query,ct,allowEmptyFiltered:true);
+        var books=resolved.BookIds;
+        var wholeBooks=resolved.Resolution.Query.IsWholeBookScope;
         var sessions=await LifecyclePortfolioProjection.ReadSessions(connection,database,context,frame.At,ct);
-        var gasChoices=request.TradeIds is null&&hasGas?
+        var gasChoices=wholeBooks&&hasGas?
             await GasOwnedProjection.ReadChoices(connection,database,frame,books,ct):ImmutableArray<GasOwnedProjectionAccountChoice>.Empty;
         var native=PricingPolicy with{FuturesConvention=FuturesMarginValuationPolicy.Convention,
             NativeFutures=new(FuturesMarginValuationPolicy.CurrencyDefault,RateDiscountTiming.Version)};
-        var cashOptionBindings=await EconomicCashOptionBindings.Read(connection,database,data,frame,context,books,request.TradeIds,ct);
+        var cashOptionBindings=await EconomicCashOptionBindings.Read(connection,database,data,frame,context,books,resolved.Selection,ct);
         var pricing=new List<object>{new{value="native_trades",label="Native futures, options and swap holdings",policy=native,
             requiresFuturesBindings=false,requiresOptionBindings=false,requiresCashOptionBindings=false}};
-        if(request.TradeIds is null&&hasGas)
+        if(wholeBooks&&hasGas)
         {
             pricing.Add(new{value="native_whole_books",label="All book holdings · currency-discounted cash",policy=native with{
                 GasOwned=new(GasOwnedValuationPolicy.Version,GasOwnedValuationPolicy.WholeBooks,GasOwnedValuationPolicy.CurrencyDefault,RateDiscountTiming.Version)},
@@ -55,7 +55,7 @@ public sealed partial class PortfolioRiskPreview
                 GasOwned=new(GasOwnedValuationPolicy.ProfileVersion,GasOwnedValuationPolicy.WholeBooks,GasOwnedValuationPolicy.CurrencyDefault,RateDiscountTiming.Version)
                     {PrincipalCarrying=GasOwnedValuationPolicy.SavedPrincipal}},requiresFuturesBindings=false,requiresOptionBindings=false,requiresCashOptionBindings=false});
         }
-        var physicalBindings=hasGas?await EconomicPhysicalBindings.Read(connection,database,data,frame,context,books,request.TradeIds,ct):new EconomicPhysicalBindingGroups([],[]);
+        var physicalBindings=hasGas?await EconomicPhysicalBindings.Read(connection,database,data,frame,context,books,resolved.Selection,ct):new EconomicPhysicalBindingGroups([],[]);
         if(hasGas||!cashOptionBindings.IsEmpty)
         {
             var requiresFuturesBindings=!physicalBindings.Futures.IsEmpty;var requiresOptionBindings=!physicalBindings.Options.IsEmpty;
@@ -66,12 +66,14 @@ public sealed partial class PortfolioRiskPreview
                     CashFunding=requiresCashOptionBindings?new(FuturesOptionCashValuationPolicy.Version,[]):null}};
             pricing.Add(new{value="native_full_economic",label="Full native futures and option models · explicit binding selections",policy=full,
                 requiresFuturesBindings,requiresOptionBindings,requiresCashOptionBindings});
-            if(request.TradeIds is null&&hasGas)pricing.Add(new{value="native_whole_books_full_economic",label="All book holdings · full futures/options and saved delivery principal",policy=full with{
+            if(wholeBooks&&hasGas)pricing.Add(new{value="native_whole_books_full_economic",label="All book holdings · full futures/options and saved delivery principal",policy=full with{
                 GasOwned=new(GasOwnedValuationPolicy.ProfileVersion,GasOwnedValuationPolicy.WholeBooks,GasOwnedValuationPolicy.CurrencyDefault,RateDiscountTiming.Version){PrincipalCarrying=GasOwnedValuationPolicy.SavedPrincipal}},
                 requiresFuturesBindings,requiresOptionBindings,requiresCashOptionBindings});
         }
         object Choice(string value,string label)=>new{value,label};
+        var canonicalQuery=TradeQuery.FromCanonicalJson(resolved.Resolution.Query.CanonicalJson);
         return new{context,asOf=frame.At,convention=Convention,numericalPolicy=RiskEngine.ExactNumericalPolicy,engineVersion=RiskJobs.EngineVersion,
+            queryCoverage=resolved.Resolution.ToCoverage(),
             sessions=sessions.GetProperty("sessions"),pricing,physicalBindings,cashOptionBindings,optionModelHelp=EconomicCashOptionBindings.ModelHelp,
             gasAccounts=gasChoices.Select(a=>new{a.AccountId,a.Code,a.BookId,a.Book,a.EffectiveAt,
                 profiles=a.Profiles.Select(p=>new{p.ProfileId,p.Revision,p.Implementation,p.QuantityDisposition,p.EffectiveAt,label=GasProfileLabel(p.Implementation,p.QuantityDisposition)})}),
@@ -92,7 +94,7 @@ public sealed partial class PortfolioRiskPreview
                 simulation=MonteCarloProfile(MonteCarloRiskPolicy.Economic,MonteCarloRiskPolicy.EconomicValuation,MonteCarloRiskPolicy.Uncertainty),
                 drifts=new[]{Choice(ParametricRiskPolicy.Zero,"Zero mean market move"),Choice(ParametricRiskPolicy.Mean,"Historical sample mean")},
                 limits=new{maxPaths=MonteCarloRisk.MaximumPaths,maxFactors=MonteCarloRisk.MaximumFactors,maxShockValues=MonteCarloRisk.MaximumShockValues}},
-            scope=request with{Context=new(frame.Id,TradingBlotter.Convention,"retained",contextId),BookIds=books,PortfolioIds=[]}};
+            scope=request with{Context=new(frame.Id,TradingBlotter.Convention,"retained",contextId),Query=canonicalQuery}};
         static string GasProfileLabel(string implementation,string disposition)
         {
             var label=disposition switch{GasQuantityProjectionPolicy.Retain=>"Retain quantity obligations",
@@ -111,39 +113,38 @@ public sealed partial class PortfolioRiskPreview
             throw new MarketDataException("option_policy","Lifecycle projections require option_implied_volatility_held_v1; vol_surface_bound_v1 is not supported for lifecycle projections.");
     }
 
-    private async Task<(PreparedLifecyclePortfolio Economic,ImmutableArray<Guid> Books,ImmutableArray<JsonElement> Directory)> PrepareEconomicSource(
+    private async Task<(PreparedLifecyclePortfolio Economic,ImmutableArray<Guid> Books,ImmutableArray<JsonElement> Directory,TradeQueryResolution Resolution)> PrepareEconomicSource(
         NpgsqlConnection connection,PreviewData data,InputFrame frame,PortfolioEconomicSourceRequest request,CancellationToken ct)
     {
         if(request?.Scope?.Context is null||request.Projection is null)
-            throw new MarketDataException("risk_economic_scope","Select the exact opening context, books, pricing and lifecycle projection policies.");
+            throw new MarketDataException("risk_economic_scope","Select the exact opening context, trade query, pricing and lifecycle projection policies.");
         RiskPricingPolicies.RequireScopePolicy(request.Scope,request.PricingPolicy);
         RequireEconomicOptionPolicy(request.PricingPolicy);
         request.Projection.Validate();
-        var (opening,books,directory)=await PreparePortfolio(connection,data,frame,request.Scope.BookIds,request.Scope.PortfolioIds,request.PricingPolicy,
-            ct,tradeIds:request.Scope.TradeIds);
-        return (await LifecyclePortfolioProjection.Prepare(connection,database,opening,request.Projection,null,ct),books,directory);
+        var (opening,books,directory,resolution)=await PreparePortfolio(connection,data,frame,request.Scope.Query,request.PricingPolicy,ct);
+        return (await LifecyclePortfolioProjection.Prepare(connection,database,opening,request.Projection,null,ct),books,directory,resolution);
     }
 
     public async Task<object> EconomicCashFunding(NpgsqlConnection connection,PreviewData data,InputFrame frame,
         PortfolioEconomicCashFundingRequest request,CancellationToken ct)
     {
         if(request?.Scope?.Context is null||request.Projection is null)
-            throw new MarketDataException("risk_economic_scope","Select the exact opening context, books, pricing and product projection policies.");
+            throw new MarketDataException("risk_economic_scope","Select the exact opening context, trade query, pricing and product projection policies.");
         RiskPricingPolicies.RequireScopePolicy(request.Scope,request.PricingPolicy);
         RequireEconomicOptionPolicy(request.PricingPolicy);
         request.Projection.ValidateCashFundingRead();
-        var (opening,_,_)=await PreparePortfolio(connection,data,frame,request.Scope.BookIds,request.Scope.PortfolioIds,request.PricingPolicy,
-            ct,tradeIds:request.Scope.TradeIds);
+        var (opening,_,_,_)=await PreparePortfolio(connection,data,frame,request.Scope.Query,request.PricingPolicy,ct);
         return await LifecyclePortfolioProjection.CashFundingChoices(connection,database,opening,request.Projection,ct);
     }
 
     public async Task<object> EconomicSources(NpgsqlConnection connection,PreviewData data,InputFrame frame,
         PortfolioEconomicSourceRequest request,CancellationToken ct)
     {
-        var (economic,books,directory)=await PrepareEconomicSource(connection,data,frame,request,ct);
+        var (economic,books,directory,resolution)=await PrepareEconomicSource(connection,data,frame,request,ct);
         var portfolio=economic.HistoryPortfolio;var markets=portfolio.Markets.Select(m=>m.Data).ToImmutableArray();
-        return new{engineVersion=RiskJobs.EngineVersion,source=request with{Scope=request.Scope with{Context=new(frame.Id,TradingBlotter.Convention,"retained",portfolio.Context.ContextId),
-                BookIds=books,PortfolioIds=[],TradeIds=request.Scope.TradeIds is {} ids?ids.Order().ToImmutableArray():null}},
+        var canonicalQuery=TradeQuery.FromCanonicalJson(resolution.Query.CanonicalJson);
+        return new{engineVersion=RiskJobs.EngineVersion,queryCoverage=resolution.ToCoverage(),
+            source=request with{Scope=request.Scope with{Context=new(frame.Id,TradingBlotter.Convention,"retained",portfolio.Context.ContextId),Query=canonicalQuery}},
             horizon=economic.HorizonEvidence,products=economic.ProductEvidence,
             books=directory.Where(b=>books.Contains(b.Id("id"))).ToImmutableArray(),
             factors=economic.Factors.Select(f=>Factor(markets,CurveRiskAxes.Quote(portfolio,f,ct))),history=HistoryCapabilities(portfolio),
@@ -158,21 +159,22 @@ public sealed partial class PortfolioRiskPreview
         var source=request?.Source;var history=request?.History;
         if(source?.Scope?.Context is null||history?.Scope is null||history.Scope.Context!=source.Scope.Context||
             JsonSerializer.Serialize(history.PricingPolicy,RiskJobs.Json)!=JsonSerializer.Serialize(source.PricingPolicy,RiskJobs.Json)||
-            (source.Scope.TradeIds is {} a?string.Join(',',a.Order()):null)!=(history.Scope.TradeIds is {} b?string.Join(',',b.Order()):null))
+            !CompatibleRiskQueryScope(source.Scope.Query,history.Scope.Query))
             throw new MarketDataException("risk_economic_scope","Calibration must name the exact selected economic source and pricing policies.");
-        var (economic,books,directory)=await PrepareEconomicSource(connection,data,frame,source,ct);
+        var (economic,books,directory,resolution)=await PrepareEconomicSource(connection,data,frame,source,ct);
         if(economic.Factors.IsEmpty)
             throw new MarketDataException("risk_economic_factors","A complete no-variable-factor scope does not use sampled calibration history.");
-        if(!BookScope.Select(directory,history.Scope.BookIds,history.Scope.PortfolioIds).Select(b=>b.Id("id")).Order().SequenceEqual(books))
-            throw new MarketDataException("risk_economic_scope","Calibration must cover exactly the complete projected book scope.");
+        var histQuery=TradeQuery.Parse(history.Scope.Query,TradeQueryRegistry.Default.ProductCodes);
+        if(!SameRiskQueryScope(resolution.Query,histQuery,directory))
+            throw new MarketDataException("risk_economic_scope","Calibration must cover exactly the complete projected trade query scope.");
         var portfolio=economic.HistoryPortfolio;
         var manifest=await BuildHistory(connection,portfolio,frame,history,ct);
-        var scope=source.Scope with{Context=new(frame.Id,TradingBlotter.Convention,"retained",portfolio.Context.ContextId),BookIds=books,PortfolioIds=[],
-            TradeIds=source.Scope.TradeIds is {} ids?ids.Order().ToImmutableArray():null};
+        var canonicalQuery=TradeQuery.FromCanonicalJson(resolution.Query.CanonicalJson);
+        var scope=source.Scope with{Context=new(frame.Id,TradingBlotter.Convention,"retained",portfolio.Context.ContextId),Query=canonicalQuery};
         var captured=history with{Scope=scope,ExpectedManifestId=manifest.Id};
         var factors=manifest.Columns.Select(c=>CurveRiskAxes.Quote(portfolio,c.Mapping.Factor,ct)).ToImmutableArray();
         var markets=portfolio.Markets.Select(m=>m.Data).ToImmutableArray();
-        var result=new{source=source with{Scope=scope},request=captured,manifest,
+        var result=new{source=source with{Scope=scope},request=captured,manifest,queryCoverage=resolution.ToCoverage(),
             factors=factors.Select(f=>f.Request),columns=manifest.Columns.Select((c,i)=>new{c.Id,factor=Factor(markets,factors[i]),state=c.Mapping.State.ToString()}),
             horizon=economic.HorizonEvidence,products=economic.ProductEvidence,
             coverage=new{manifest.Available,manifest.UnavailableReason,factors=manifest.Columns.Length,samples=manifest.Samples.Length},
@@ -191,8 +193,9 @@ public sealed partial class PortfolioRiskPreview
             throw new MarketDataException("risk_economic_scope","Economic risk requires the complete native holding scope without exclusions.");
         // Opening PV and the economic branch union have different graph roots.
         // Only the completed union is checked against a retained worker graph.
-        var (opening,bookIds,books)=await PreparePortfolio(connection,data,frame,outer.BookIds,outer.PortfolioIds,outer.PricingPolicy,
-            ct,supplemental,retained:retained is {} prev?new(null,[],prev.WorkerVolSurfaces,prev.WorkerCurveVolBindings,prev.WorkerFxTables):null,tradeIds:outer.TradeIds);
+        var (opening,bookIds,books,resolution)=await PreparePortfolio(connection,data,frame,outer.Query,outer.PricingPolicy,
+            ct,supplemental,retained:retained is {} prev?new(null,[],prev.WorkerVolSurfaces,prev.WorkerCurveVolBindings,prev.WorkerFxTables,
+                prev.WorkerJobTrades,prev.AdmittedBookIds,prev.PreCutoverBookIds,prev.PreCutoverTradeIds):null);
         var economic=await LifecyclePortfolioProjection.Prepare(connection,database,opening,request.Projection,retained?.Graphs,ct);
         var portfolio=economic.HistoryPortfolio;
         AlignedFactorHistory? history=null;
@@ -204,8 +207,9 @@ public sealed partial class PortfolioRiskPreview
         else
         {
             var selected=request.History!;
-            if(!BookScope.Select(books,selected.Scope.BookIds,selected.Scope.PortfolioIds).Select(b=>b.Id("id")).Order().SequenceEqual(bookIds))
-                throw new MarketDataException("risk_economic_scope","Economic calibration and the complete projected holdings must use exactly the same books.");
+            var histQuery=TradeQuery.Parse(selected.Scope.Query,TradeQueryRegistry.Default.ProductCodes);
+            if(!SameRiskQueryScope(resolution.Query,histQuery,books))
+                throw new MarketDataException("risk_economic_scope","Economic calibration and the complete projected holdings must use exactly the same trade query scope.");
             if(economic.Factors.IsEmpty)
                 throw new MarketDataException("risk_economic_factors","This complete scope has no variable factors. Explicitly select the no-variable-factor method.");
             history=historyPlan is null?await BuildHistory(connection,portfolio,frame,selected,ct,
@@ -221,12 +225,12 @@ public sealed partial class PortfolioRiskPreview
         if(JsonSerializer.Serialize(request.Factors,RiskJobs.Json)!=JsonSerializer.Serialize(factors,RiskJobs.Json))
             throw new MarketDataException("risk_economic_factors","Retain every projected native factor exactly once in captured history-column order.");
         var context=new FuturesReadRequest(outer.Context.SnapshotId,TradingBlotter.Convention,"retained",portfolio.Context.ContextId);
-        var canonical=outer with{Context=context,BookIds=bookIds,PortfolioIds=[],TradeIds=outer.TradeIds is {} ids?ids.Order().ToImmutableArray():null,
-            Economic=request with{History=request.History is {} h?h with{Scope=h.Scope with{Context=context,BookIds=bookIds,PortfolioIds=[],
-                TradeIds=outer.TradeIds is {} trades?trades.Order().ToImmutableArray():null}}:null,Factors=factors}};
+        var canonicalQuery=TradeQuery.FromCanonicalJson(resolution.Query.CanonicalJson);
+        var canonical=outer with{Context=context,Query=canonicalQuery,
+            Economic=request with{History=request.History is {} h?h with{Scope=h.Scope with{Context=context,Query=canonicalQuery}}:null,Factors=factors}};
         return new(canonical,RiskDetail.Holdings,bookIds,books,portfolio,[],[],
             portfolio.Markets.Where(m=>m.Data.DefinitionRevision!=data.DefinitionRevision).Select(m=>(m.Data,m.Frame)).ToImmutableArray())
-            {Economic=economic,History=history,HistoricalAxes=axes};
+            {Economic=economic,History=history,HistoricalAxes=axes,QueryResolution=resolution,PreCutoverReplay=retained?.PreCutoverBookIds is not null};
     }
 
     private static object CalculateEconomic(Prepared prepared,CancellationToken ct)
@@ -259,7 +263,9 @@ public sealed partial class PortfolioRiskPreview
         var response=new Dictionary<string,object?>{
             ["convention"]=Convention,["engineVersion"]=RiskJobs.EngineVersion,["measure"]=LifecycleEconomicRiskPolicy.Measure,
             ["context"]=prepared.Portfolio.Context,["source"]=prepared.Request.Context,
-            ["bookIds"]=prepared.Request.BookIds,["tradeIds"]=prepared.Request.TradeIds,["pricingPolicy"]=prepared.Portfolio.Policy,
+            ["bookIds"]=prepared.BookIds,["tradeIds"]=ResolvedTradeIds(prepared.QueryResolution),
+            ["queryCoverage"]=prepared.PreCutoverReplay?null:prepared.QueryResolution?.ToCoverage(),
+            ["pricingPolicy"]=prepared.Portfolio.Policy,
             ["request"]=request,["snapshotId"]=prepared.Portfolio.SnapshotId,["asOf"]=prepared.Portfolio.OpeningScope!.Frame.At,
             ["horizon"]=economic.HorizonEvidence,["holdings"]=holdings,
             ["books"]=prepared.Books.Where(b=>prepared.BookIds.Contains(b.Id("id"))).Select(b=>new{id=b.Id("id"),name=b.Text("name")}),
@@ -293,7 +299,7 @@ public sealed partial class PortfolioRiskPreview
         var history=request.History;
         if(history is null||history.Scope is null||outer.Context is null||history.Scope.Context!=outer.Context||history.ExpectedManifestId?.Length!=64||
             JsonSerializer.Serialize(history.PricingPolicy,RiskJobs.Json)!=JsonSerializer.Serialize(outer.PricingPolicy,RiskJobs.Json)||
-            (outer.TradeIds is {} a?string.Join(',',a.Order()):null)!=(history.Scope.TradeIds is {} b?string.Join(',',b.Order()):null))
+            !CompatibleRiskQueryScope(outer.Query,history.Scope.Query))
             throw Scope();
         if(request.Policy.Implementation==LifecycleEconomicRiskPolicy.Historical)
         {

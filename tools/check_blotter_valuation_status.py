@@ -68,7 +68,7 @@ def values(report):
 
 
 def risk_catalog(c, context):
-    return c.call('portfolio/risk/catalog', {'context': context, 'bookIds': [], 'portfolioIds': []})
+    return c.call('portfolio/risk/catalog', {'context': context, 'query': whole_scope_query()})
 
 
 def ng_factor(choices):
@@ -78,9 +78,7 @@ def ng_factor(choices):
 
 def risk_request(choices, context, factor, books=(), size='0.1'):
     """A run of one bump on one factor under the policies the catalog offers."""
-    return {'context': context, 'bookIds': list(books), 'portfolioIds': [], 'detail': 'holdings', 'stress': [],
-            'convention': choices['convention'], 'numericalPolicy': choices['numericalPolicy'], 'pricingPolicy': choices['pricingPolicy'],
-            'bumps': [{'factor': factor, 'size': size, 'convention': choices['bumpConvention']}]}
+    return {'context': context, 'query': whole_scope_query(book_ids=list(books)), 'detail': 'holdings', 'stress': [], 'convention': choices['convention'], 'numericalPolicy': choices['numericalPolicy'], 'pricingPolicy': choices['pricingPolicy'], 'bumps': [{'factor': factor, 'size': size, 'convention': choices['bumpConvention']}]}
 
 
 def run_checks(url, session=None):

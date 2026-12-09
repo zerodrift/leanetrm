@@ -98,11 +98,11 @@ The live, machine-readable OpenAPI 3.1.0 contract (including `x-required-permiss
 | `POST /api/v1/trading/blotter` | `ReadMarketData`, `ReadTrades` | Evaluates the trading blotter (`view`, carrying strict `TradeQueryV1` `query`) with exact pre-valuation narrowing, pricing, measures and `queryCoverage`. |
 | `POST /api/v1/trading/swaps/read` | `ReadMarketData`, `ReadTrades` | Reads swap state, valuation and visible revision history (`tradeId`, optional `revision`). |
 | `POST /api/v1/trading/futures/read` | `ReadMarketData`, `ReadTrades` | Reads futures state, valuation and visible revision history (`tradeId`, optional `revision`). |
-| `POST /api/v1/risk/catalog` | `ReadMarketData`, `ReadTrades`, `RunScenario` | Returns available risk factors, scenario targets, pricing policies and limits for a portfolio scope. |
-| `POST /api/v1/risk/calculate` | `ReadMarketData`, `ReadTrades`, `RunScenario` | Runs synchronous deterministic portfolio risk under explicit shocks and pricing policy. |
-| `POST /api/v1/risk/jobs` | `ReadMarketData`, `ReadTrades`, `RunScenario` | Submits an idempotent durable portfolio risk job (`requestId`, explicit pinned historical `at` context; rejects `current` and `end_of_day` with `422 risk_job_context`). |
+| `POST /api/v1/risk/catalog` | `ReadMarketData`, `ReadTrades`, `RunScenario` | Returns available risk factors, scenario targets, pricing policies, `queryCoverage` and limits for a strict `TradeQueryV1` `query` (`oneOf` `query` or `explicit_trades`, D580 Phase 3). |
+| `POST /api/v1/risk/calculate` | `ReadMarketData`, `ReadTrades`, `RunScenario` | Runs synchronous deterministic portfolio risk under strict `TradeQueryV1` `query`, explicit shocks and pricing policy, returning `queryCoverage` and omitting unauthorized products with explicit notices where permitted (Decision #6). |
+| `POST /api/v1/risk/jobs` | `ReadMarketData`, `ReadTrades`, `RunScenario` | Submits an idempotent durable portfolio risk job (`requestId`, strict `TradeQueryV1` `query` persisted in `risk.job_trades`, explicit pinned historical `at` context; rejects `current` and `end_of_day` with `422 risk_job_context`). |
 | `GET /api/v1/risk/jobs` | `ReadMarketData`, `ReadTrades`, `RunScenario` | Returns a JSON array of retained portfolio risk job summaries owned by the authenticated principal (excluding gas-holdings/gas-operations jobs). |
-| `GET /api/v1/risk/jobs/{id}` | `ReadMarketData`, `ReadTrades`, `RunScenario` | Reads status, metadata and result or artifact manifest for an owned risk job. |
+| `GET /api/v1/risk/jobs/{id}` | `ReadMarketData`, `ReadTrades`, `RunScenario` | Reads status, metadata, `queryCoverage` (or `null` for pre-cutover retained jobs) and result or artifact manifest for an owned risk job. |
 | `GET /api/v1/risk/jobs/{id}/result/{digest}/{index}` | `ReadMarketData`, `ReadTrades`, `RunScenario` | Reads an indexed chunk of a retained risk report artifact. |
 | `POST /api/v1/risk/jobs/{id}/cancel` | `ReadMarketData`, `ReadTrades`, `RunScenario` | Requests cancellation of an owned risk job. |
 

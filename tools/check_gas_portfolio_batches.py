@@ -5,7 +5,7 @@ from decimal import Decimal
 from fractions import Fraction
 from uuid import uuid4
 
-from preview_client import PreviewClient
+from preview_client import PreviewClient, explicit_trades_query
 
 
 def book_variant(
@@ -76,12 +76,7 @@ def run_checks(url: str, template: dict) -> None:
     risk.bootstrap()
     risk.call("profile", {"profile": "risk"})
     shared = {**context, "convention": "trading_workspace_v1"}
-    scope = {
-        "context": shared,
-        "bookIds": [template["bookId"]],
-        "portfolioIds": [],
-        "tradeIds": list(expected),
-    }
+    scope = {"context": shared, "query": explicit_trades_query(list(expected), book_ids=[template["bookId"]])}
     catalog = risk.call("portfolio/risk/catalog", scope, timeout=60)
     assert not catalog["excludedPositions"], catalog["excludedPositions"]
     targets = [
@@ -124,18 +119,19 @@ def run_checks(url: str, template: dict) -> None:
     assert replay["factors"] == first["factors"]
     # Merely retaining the original trade filter would not prove cutoff
     # isolation: explicitly selecting the later booking must also refuse.
+    expanded_query = explicit_trades_query(list(expanded), book_ids=[template["bookId"]])
     refused = risk.call(
         "portfolio/risk",
-        {**request, "tradeIds": list(expanded)},
+        {**request, "query": expanded_query},
         expected=422,
         timeout=60,
     )
     assert refused["code"] == "risk_trade_scope", refused
-    current_scope = {**scope, "tradeIds": list(expanded)}
+    current_scope = {**scope, "query": expanded_query}
     current = risk.call("portfolio/risk/catalog", current_scope, timeout=60)
     current_request = {
         **request,
-        "tradeIds": list(expanded),
+        "query": expanded_query,
         "context": {
             **shared,
             "knowledgeMode": "retained",

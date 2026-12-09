@@ -2,6 +2,7 @@
 from copy import deepcopy
 from datetime import datetime,timedelta
 from fractions import Fraction
+from preview_client import explicit_trades_query
 
 
 def run_checks(client,frames):
@@ -13,7 +14,7 @@ def run_checks(client,frames):
         following=next(f for f in frames if f['at'].startswith(next_day+'T16'))
         held=client.call('trading/blotter',{'context':scope_context(frame),'view':{'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}})
         trade=next(h for h in held['holdings'] if h['instrumentType']=='future')
-        scope={'context':{**scope_context(frame),'knowledgeMode':'retained','contextId':held['context']['contextId']},'bookIds':[trade['bookId']],'portfolioIds':[],'tradeIds':[trade['tradeId']]}
+        scope={'context': {**scope_context(frame),'knowledgeMode':'retained','contextId':held['context']['contextId']}, 'query': explicit_trades_query([trade['tradeId']], book_ids=[trade['bookId']])}
         config=client.call('portfolio/risk/catalog',scope)
         source={'scope':scope,'pricingPolicy':config['pricingPolicy'],'policy':{**config['history']['profile'],'minimumSamples':60},'calendar':next(c['reference'] for c in config['history']['calendars'] if c['reference']['code']=='weekdays_utc'),'from':'2020-01-06','to':next_day,'closeTime':'16:00:00','ambiguousTime':'reject','invalidTime':'reject'}
         history=client.call('portfolio/risk/history',source)

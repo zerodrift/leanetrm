@@ -91,7 +91,7 @@ internal static class GasPrincipalCarryingChecks
                 legacyHeld.Principal.Any(p=>p.PrincipalCarrying is not null))
                 throw new Exception("The existing currency-default cash policy must preserve its wire and named financial measure.");
             var setup=JsonSerializer.SerializeToElement(await new PortfolioRiskPreview(database).EconomicSetup(connection,data,frame,
-                new(new(frame.Id,TradingBlotter.Convention,"retained",context.ContextId),[fixture.Id("bookId")],[]),ct),RiskJobs.Json);
+                new(new(frame.Id,TradingBlotter.Convention,"retained",context.ContextId),TradeQuery.WholeScope([fixture.Id("bookId")],[])),ct),RiskJobs.Json);
             var selected=setup.GetProperty("pricing").EnumerateArray().Single(p=>p.Text("value")=="native_whole_books_saved_principal");
             if(selected.GetProperty("policy").GetProperty("gasOwned").Deserialize<GasOwnedValuationPolicy>(RiskJobs.Json)!=policy)
                 throw new Exception("The financial setup must offer the exact explicit saved-profile principal law without choosing it for the user.");

@@ -2,6 +2,7 @@
 from copy import deepcopy
 from fractions import Fraction
 from uuid import uuid4
+from preview_client import whole_scope_query
 
 
 def run_checks(client, manifest, query, run_worker, frame, parent, signed, terms, parent_price, signed_price):
@@ -40,16 +41,13 @@ def run_checks(client, manifest, query, run_worker, frame, parent, signed, terms
     client.call('profile', {'profile': 'risk'})
     context = {key: terms[key] for key in ('snapshotId', 'knowledgeMode')}
     context['convention'] = 'trading_workspace_v1'
-    catalog = client.call('portfolio/risk/catalog', {'context': context, 'bookIds': [terms['bookId']], 'portfolioIds': []})
+    catalog = client.call('portfolio/risk/catalog', {'context': context, 'query': whole_scope_query(book_ids=[terms['bookId']])})
     def axis(code):
         return next(t['factor'] for t in catalog['scenarioTargets'] if t['factor']['coordinate'] == 'computed_output'
                     and t['factor']['target']['curve']['code'] == code and t['factor']['target']['kind'] == 'points'
                     and len(t['factor']['target']['points']) == 1)
     axes = [axis(v['definition']['code']) for v in (parent, second, published)]
-    request = {'context': {**context, 'knowledgeMode': 'retained', 'contextId': catalog['context']['contextId']},
-               'bookIds': [terms['bookId']], 'portfolioIds': [], 'detail': 'holdings',
-               'bumps': [{'factor': factor, 'size': '0.1', 'convention': catalog['bumpConvention']} for factor in axes],
-               'stress': [], 'convention': catalog['convention'], 'numericalPolicy': catalog['numericalPolicy'], 'pricingPolicy': catalog['pricingPolicy']}
+    request = {'context': {**context, 'knowledgeMode': 'retained', 'contextId': catalog['context']['contextId']}, 'query': whole_scope_query(book_ids=[terms['bookId']]), 'detail': 'holdings', 'bumps': [{'factor': factor, 'size': '0.1', 'convention': catalog['bumpConvention']} for factor in axes], 'stress': [], 'convention': catalog['convention'], 'numericalPolicy': catalog['numericalPolicy'], 'pricingPolicy': catalog['pricingPolicy']}
     base = client.call('portfolio/risk', request)
     for factor, delta in zip(base['factors'], (7, 3, 10)):
         value = next(p['values'] for p in factor['positions'] if p['tradeId'] == booked['tradeId'])

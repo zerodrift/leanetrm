@@ -206,7 +206,7 @@ internal static class GasPhysicalProjectionChecks
             Console.WriteLine(futureOrigin?"PASS actual source-known final activation: no opening gas owners, exact native obligation/cash identities and later resource facts":
                 closed?"PASS fully discharged native parents: surviving nominal cash, no unused marks/rates and no placeholder ownership":
                 "PASS actual native physical economic source: active obligations, exact future title/supply and independent principal owners");
-            var scope=new PortfolioRiskCatalogRequest(new(frame.Id,TradingBlotter.Convention,"retained",context.ContextId),[fixture.Id("bookId")],[],null);
+            var scope=new PortfolioRiskCatalogRequest(new(frame.Id,TradingBlotter.Convention,"retained",context.ContextId),TradeQuery.WholeScope([fixture.Id("bookId")],[]));
             var history=new PortfolioHistoryRequest(scope,pricing,new(RiskHistoryPolicy.Version1,CurveModel.NumericalPolicy,RiskHistoryPolicy.Raw,
                 RiskHistoryPolicy.Heads,RiskHistoryPolicy.ExactCloses,RiskHistoryPolicy.Absolute,RiskHistoryPolicy.Complete,RiskHistoryPolicy.Fixed,2),
                 new(data.ReferenceRevision,"source_business_days"),"2026-10-14","2026-10-17","16:00:00","reject","reject");

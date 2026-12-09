@@ -98,10 +98,11 @@ async function run(driver){
   for(const id of previous)await click(picker+' input[type=checkbox][value="'+id+'"]',60000);
   if(!await evaluate(`document.querySelector('${picker} input[type=checkbox][value="${c.bookId}"]').checked`))await click(picker+' input[type=checkbox][value="'+c.bookId+'"]',60000);
   if(await evaluate(`document.querySelector('${picker}').open`))await click(picker+'>summary');
+  await click('#risk-workspace-scope-apply',60000);
   await wait(`!!document.querySelector('#risk-workspace-pricing-policy')&&${idle}`,60000);
   const policy=await evaluate("(()=>{const choices=calls.filter(call=>call.path==='/api/portfolio/risk/setup'&&call.status===200).at(-1)?.result.pricingPolicies.filter(choice=>choice.id==='native-gas-v1'&&choice.wholeBooksOnly);if(choices?.length!==1)throw Error('Expected the explicit installed native-gas ownership policy');return choices[0].id;})()");
   await set('#risk-workspace-pricing-policy',policy);await wait(idle,60000);await click('#risk-jobs-new',60000);await wait(`document.querySelector('#workspace-risk-fields')?.disabled===false&&${idle}`,60000);
-  const catalog=await evaluate(`calls.findLast(call=>call.path==='/api/portfolio/risk/catalog'&&call.status===200&&call.body.bookIds?.length===1&&call.body.bookIds[0]===${q(c.bookId)}&&call.body.pricingPolicy?.gasOwned)`);
+  const catalog=await evaluate(`calls.findLast(call=>call.path==='/api/portfolio/risk/catalog'&&call.status===200&&call.body.query?.mode==='query'&&call.body.query?.scope?.bookIds?.length===1&&call.body.query?.scope?.bookIds[0]===${q(c.bookId)}&&call.body.pricingPolicy?.gasOwned)`);
   const target=catalog?.result.scenarioTargets.find(target=>target.kind==='contract'&&target.factor?.target?.curve?.code==='future'&&target.factor?.target?.contract?.id===f.contractId);
   if(!target)throw Error('The normal Risk catalog omitted the exact native principal factor.');
   await click('#workspace-risk-form input[value=custom]');await set('#workspace-risk-factor',target.id);await set('#workspace-risk-bump','1');
@@ -109,7 +110,7 @@ async function run(driver){
   await wait(`document.querySelector('#workspace-risk-run').disabled===false&&${idle}`,60000);await click('#workspace-risk-run',60000);
   await wait(`calls.filter(call=>call.path==='/api/portfolio/risk').length>${count}&&document.querySelector('#risk-workspace-results [data-state=complete]')&&${idle}`,60000);
   const run=await evaluate("calls.filter(call=>call.path==='/api/portfolio/risk').at(-1)");
-  if(run.status!==200||JSON.stringify(run.body.pricingPolicy)!==JSON.stringify(catalog.result.pricingPolicy)||run.body.bookIds.length!==1||run.body.bookIds[0]!==c.bookId||run.body.tradeIds!==null)throw Error('The normal Risk run lost its explicit policy or whole-book scope.');
+  if(run.status!==200||JSON.stringify(run.body.pricingPolicy)!==JSON.stringify(catalog.result.pricingPolicy)||run.body.query?.mode!=='query'||run.body.query?.scope?.bookIds?.length!==1||run.body.query?.scope?.bookIds[0]!==c.bookId)throw Error('The normal Risk run lost its explicit policy or whole-book scope.');
   const totals=run.result.factors[0].totals;
   if(!totals.length||totals.some(row=>row.bookId!==c.bookId||!row.values.currencyReference)||new Set(totals.map(row=>JSON.stringify(row.values.currencyReference))).size!==1)throw Error('Expected exact measure totals for one native currency/book: '+JSON.stringify(totals));
   const serviceMeasure='scheduled_plan_present_value_v1',nativeMeasure='gas_owned_present_value_v1';

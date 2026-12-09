@@ -14,6 +14,7 @@ from copy import deepcopy
 from decimal import Decimal
 from typing import TYPE_CHECKING
 from uuid import uuid4
+from preview_client import whole_scope_query
 
 if TYPE_CHECKING:
     from preview_client import PreviewClient
@@ -316,12 +317,7 @@ def run_checks(
     risk_j, _, retained_j = refresh_risk_client()
     surf_cat = risk_j.call(
         "portfolio/risk/catalog",
-        {
-            "context": retained_j,
-            "bookIds": [book_on],
-            "portfolioIds": [],
-            "pricingPolicy": surface_policy,
-        },
+        {"context": retained_j, "query": whole_scope_query(book_ids=[book_on]), "pricingPolicy": surface_policy},
         timeout=TIMEOUT,
     )
     joint_caps = surf_cat["joint"]
@@ -341,18 +337,7 @@ def run_checks(
     )
 
     tol = {"absolute": "100", "relative": "0.5"}
-    vanna_req = {
-        "context": retained_j,
-        "bookIds": [book_on],
-        "portfolioIds": [],
-        "bumps": [],
-        "stress": [],
-        "volatilityDynamics": "sticky_strike_v1",
-        "convention": surf_cat["convention"],
-        "numericalPolicy": surf_cat["numericalPolicy"],
-        "pricingPolicy": surface_policy,
-        "detail": "holdings",
-        "joint": {
+    vanna_req = {"context": retained_j, "query": whole_scope_query(book_ids=[book_on]), "bumps": [], "stress": [], "volatilityDynamics": "sticky_strike_v1", "convention": surf_cat["convention"], "numericalPolicy": surf_cat["numericalPolicy"], "pricingPolicy": surface_policy, "detail": "holdings", "joint": {
             "convention": joint_caps["convention"],
             "scenarios": None,
             "derivatives": {
@@ -391,8 +376,7 @@ def run_checks(
                     }
                 ],
             },
-        },
-    }
+        }}
     vanna_rep = risk_j.call("portfolio/risk", vanna_req, timeout=TIMEOUT)
     j_derivs = {(d["id"], d["formula"]): d for d in vanna_rep["joint"]["derivatives"]}
     vanna_d = j_derivs[("vanna_ng_on", "central_mixed_second_difference_v1")]

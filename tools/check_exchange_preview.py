@@ -1,7 +1,7 @@
 """Independent behavior oracles for an owned exchange-futures example."""
 from decimal import Decimal
 from uuid import uuid4
-from preview_client import PreviewClient
+from preview_client import PreviewClient, whole_scope_query
 from preview_fixture import futures_brokers_sql, futures_brokers
 
 def run_checks(url,query=None,manifest=None):
@@ -104,13 +104,13 @@ def run_checks(url,query=None,manifest=None):
     assert Decimal(example['summary']['amount'])==Decimal(power_contract['mark']).quantize(Decimal('0.01'))
     print('PASS power example: exact indexed futures reference feeds a typed one-MWh peak allocation without inferring official hourly prices.',flush=True)
     risk_context={**context,'convention':'trading_workspace_v1'}
-    risk_catalog=c.call('portfolio/risk/catalog',{'context': risk_context, 'bookIds': [], 'portfolioIds': []})
+    risk_catalog=c.call('portfolio/risk/catalog',{'context': risk_context, 'query': whole_scope_query()})
     held={v['contract']['id']:v for v in expected.values()}
     factors=[v for v in risk_catalog['factors'] if v['contractId'] in held]
     bumps=[{'factor':v['factor'],'size':'0.01','convention':risk_catalog['bumpConvention']} for v in factors]
     checked=set()
     for start in range(0,len(bumps),16):
-        risk=c.call('portfolio/risk',{'context':risk_context,'bookIds':[],'portfolioIds':[],'bumps':bumps[start:start+16],'convention':risk_catalog['convention'],'numericalPolicy':risk_catalog['numericalPolicy'],'pricingPolicy':risk_catalog['pricingPolicy'],'stress':[]})
+        risk=c.call('portfolio/risk',{'context': risk_context, 'query': whole_scope_query(), 'bumps': bumps[start:start+16], 'convention': risk_catalog['convention'], 'numericalPolicy': risk_catalog['numericalPolicy'], 'pricingPolicy': risk_catalog['pricingPolicy'], 'stress': []})
         for result in risk['factors']:
             cid=result['factor']['contractId'];oracle=held[cid];checked.add(cid)
             moved=[p for p in result['positions'] if expected[p['tradeId']]['contract']['id']==cid]

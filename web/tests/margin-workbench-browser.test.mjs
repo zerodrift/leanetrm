@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {browserAvailable,browserTestTimeout,withBrowserPage} from './browser-page.mjs';
 
+const bookAId='11111111-1111-4111-8111-111111111111';
+const bookBId='22222222-2222-4222-8222-222222222222';
+const pf1Id='33333333-3333-4333-8333-333333333333';
+
 const catalogFixture={
  convention:'contract_lot_execution_pnl_v2',
  valuationAtUtc:'2020-12-18T16:00:00.000000Z',
@@ -11,17 +15,27 @@ const catalogFixture={
  valuedFuturesPositions:2,
  unvaluedFuturesPositions:1,
  books:[
-  {id:'book-a',name:'Book A',portfolioId:'pf-1',portfolioName:'Gas Desk',futuresCount:2},
-  {id:'book-b',name:'Book B',portfolioId:'pf-1',portfolioName:'Gas Desk',futuresCount:1}
+  {id:bookAId,name:'Book A',portfolioId:pf1Id,portfolioName:'Gas Desk',futuresCount:2},
+  {id:bookBId,name:'Book B',portfolioId:pf1Id,portfolioName:'Gas Desk',futuresCount:1}
  ],
  portfolios:[
-  {id:'pf-1',name:'Gas Desk',bookCount:2,futuresCount:3}
+  {id:pf1Id,name:'Gas Desk',bookCount:2,futuresCount:3}
  ],
  methodologies:[
   {id:'NativeScenarioScan',label:'Futures Scenario Scan (PV)',methodFamily:'InternalScenarioScan',methodVersion:'native_scenario_scan_v1',resultKind:'InternalEstimate',requiresExternalEntitlement:false,summary:'Reprices booked futures positions under explicit up and down parallel price shocks.'},
   {id:'LocalSpanRiskArray',label:'16-Scenario SPAN Risk Array (Clean-Room)',methodFamily:'CmeSpanLegacy',methodVersion:'span_clean_room_v1',resultKind:'InternalEstimate',requiresExternalEntitlement:false,summary:'Evaluates booked futures through a clean-room 16-scenario SPAN risk array.'},
   {id:'BcbsIoscoSchedule',label:'BCBS-IOSCO Standardized Schedule (NGR)',methodFamily:'BilateralStandardizedSchedule',methodVersion:'bcbs_iosco_schedule_v1',resultKind:'InternalEstimate',requiresExternalEntitlement:false,summary:'Computes directional Gross Initial Margin and Net-to-Gross adjusted Net Initial Margin from exact booked contract notionals.'}
  ]
+};
+
+const facetsFixture={
+ portfolios:[{id:pf1Id,name:'Gas Desk'}],
+ books:[
+  {id:bookAId,name:'Book A',portfolioId:pf1Id,portfolioName:'Gas Desk'},
+  {id:bookBId,name:'Book B',portfolioId:pf1Id,portfolioName:'Gas Desk'}
+ ],
+ instrumentTypes:[{code:'future',label:'Futures'}],
+ legalEntities:[],counterparties:[],traders:[],commodities:[],currencies:[],lifecycleStatuses:[],omittedProducts:[]
 };
 
 const evaluateFixture=(methodology='NativeScenarioScan')=>({
@@ -37,6 +51,7 @@ const evaluateFixture=(methodology='NativeScenarioScan')=>({
  valuationAtUtc:'2020-12-18T16:00:00.000000Z',
  knowledgeCutoffUtc:'2020-12-18T16:00:00.000000Z',
  provenanceNotice:'Internal analytical estimate computed from your booked futures positions. Not an official exchange or clearing-house margin call.',
+ queryCoverage:{totalMatchingTrades:2,includedTrades:2,excludedTrades:0,omittedProducts:[]},
  currencySummaries:[
   {
    currencyCode:'usd',currencyDisplayCode:'USD',
@@ -104,6 +119,8 @@ test('margin workbench validates explicit parameters, evaluates all 3 methodolog
   window.addEventListener('error',e=>{if(!/ResizeObserver loop/.test(e.message))pageErrors.push(e.message);});
   window.api=async(path,body)=>{
    calls.push({path,body:body===undefined?null:structuredClone(body)});
+   if(path==='trade-queries/facets')return structuredClone(${JSON.stringify(facetsFixture)});
+   if(path==='trade-queries')return {queries:[]};
    if(path==='margin/catalog')return structuredClone(${JSON.stringify(catalogFixture)});
    if(path==='margin/evaluate'){
     const m=body.methodology;
@@ -148,10 +165,13 @@ test('margin workbench validates explicit parameters, evaluates all 3 methodolog
  await settle();
  assert.equal(await evaluate("calls.some(c=>c.path==='margin/evaluate')"),false);
 
- // Run NativeScenarioScan with explicit 0.10 shock & 0.90 maintenance ratio on Book A.
+ // Run NativeScenarioScan with explicit 0.10 shock & 0.90 maintenance ratio on Book A selected via Trade Query Builder.
  await evaluate(`(()=>{
+  const books=document.querySelector('#margin-books');
+  for(const opt of books.options)opt.selected=opt.value===${JSON.stringify(bookAId)};
+  books.dispatchEvent(new Event('change',{bubbles:true}));
+  document.querySelector('#margin-scope-apply').click();
   const set=(sel,val)=>{const el=document.querySelector(sel);el.value=val;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));};
-  set('[data-margin="scope"]','book:book-a');
   set('[data-margin="param-shock"]','0.10');
   set('[data-margin="param-maint-ratio"]','0.90');
   document.querySelector('[data-margin="evaluate-submit"]').click();
@@ -159,7 +179,8 @@ test('margin workbench validates explicit parameters, evaluates all 3 methodolog
  await waitFor(evaluate,"!!document.querySelector('[data-margin=\"chart-scenarios\"] canvas')&&!!document.querySelector('[data-margin=\"chart-attribution\"] canvas')");
  const evalCall=await evaluate("calls.find(c=>c.path==='margin/evaluate')");
  assert.equal(evalCall.body.methodology,'NativeScenarioScan');
- assert.deepEqual(evalCall.body.bookIds,['book-a']);
+ assert.deepEqual(evalCall.body.query,{version:1,mode:'query',scope:{portfolioIds:[],bookIds:[bookAId]}});
+ assert.equal('bookIds' in evalCall.body,false);
  assert.equal(evalCall.body.shockFraction,'0.10');
  assert.equal(evalCall.body.maintenanceRatio,'0.90');
 

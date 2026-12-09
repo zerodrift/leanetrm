@@ -4,7 +4,7 @@ from decimal import Decimal
 from fractions import Fraction
 import json
 
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, explicit_trades_query, initial_frame
 
 
 def run_checks(url, manifest, query):
@@ -14,7 +14,7 @@ def run_checks(url, manifest, query):
     holdings = c.call('trading/blotter', {'context': current, 'view': {'mode': 'trades', 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': []}}, 'groupBy': [], 'measures': [], 'pivotConvention': None}})
     held = next(h for h in holdings['holdings'] if h['instrumentType'] == 'future')
     context = {**current, 'knowledgeMode': 'retained', 'contextId': holdings['context']['contextId']}
-    scope = {'context': context, 'bookIds': [held['bookId']], 'portfolioIds': [], 'tradeIds': [held['tradeId']]}
+    scope = {'context': context, 'query': explicit_trades_query([held['tradeId']], book_ids=[held['bookId']])}
     catalog = c.call('portfolio/risk/catalog', scope)
     policy = {'convention': 'dated_factor_common_session_changes_v1', 'numericalPolicy': 'exact_18_fractional_abs_lt_1e24_v1', 'basis': 'fixed_current_dated_input_mapping_v1',
               'revisions': 'unique_visible_correction_head_v1', 'alignment': 'exact_session_close_v1', 'transform': 'native_absolute_change_v1',
@@ -25,7 +25,7 @@ def run_checks(url, manifest, query):
     result = c.call('portfolio/risk/history', request)
     history = result['manifest']
     assert result['coverage']['available'] and len(history['columns']) == 1 and len(history['samples']) == 3 and not history['rejected']
-    assert result['scope']['tradeIds'] == [held['tradeId']] and result['request']['scope']['bookIds'] == [held['bookId']]
+    assert result['scope']['query']['tradeIds'] == [held['tradeId']] and result['request']['scope']['query']['scope']['bookIds'] == [held['bookId']]
     assert c.call('portfolio/risk/history', result['request'])['manifest'] == history
     prefix = int(query(f"SELECT coalesce(max(event_order),0) FROM market_data.market_knowledge_receipts WHERE catalog_id='{manifest['catalogId']}' AND known_from<='{holdings['context']['knownAt']}'::timestamptz;"))
     assert history['forecast']['marketKnownThrough'] == prefix
@@ -33,7 +33,8 @@ def run_checks(url, manifest, query):
     for sample in history['samples']:
         assert Fraction(sample['changes'][0]) == Fraction(sample['to']['marks'][0]['value']) - Fraction(sample['from']['marks'][0]['value'])
     print('PASS aligned history HTTP: held dated-factor scope, exact adjacent changes, separate market prefix and canonical replay', flush=True)
-    whole_scope = {**scope, 'bookIds': [], 'tradeIds': None}
+    from preview_client import whole_scope_query
+    whole_scope = {**scope, 'query': whole_scope_query()}
     whole_catalog = c.call('portfolio/risk/catalog', whole_scope)
     whole = c.call('portfolio/risk/history', {**request, 'scope': whole_scope})
     held_series = {f['seriesId'] for f in whole_catalog['factors']}

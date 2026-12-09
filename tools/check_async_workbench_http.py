@@ -6,7 +6,7 @@ import time
 from urllib.parse import urlsplit
 from uuid import uuid4
 from assistant_context import holding
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, explicit_trades_query, initial_frame, whole_scope_query
 from copy import deepcopy
 
 PROTOCOL = 'async_reads_v1'
@@ -72,11 +72,10 @@ def run_checks(url, query, psql, environment, manifest):
     working=c.call('workspace/catalog')
     frame = initial_frame(working, '2020-12-18')
     current = {'snapshotId': frame['id'], 'convention': 'trading_workspace_v1', 'knowledgeMode': 'current'}
-    from preview_client import whole_scope_query
     view = {'mode': 'trades', 'query': whole_scope_query(), 'groupBy': [], 'measures': [], 'pivotConvention': None}
     blotter = c.call('trading/blotter', {'context': current, 'view': view})
     context = {**current, 'knowledgeMode': 'retained', 'contextId': blotter['context']['contextId']}
-    scope = {'context': context, 'bookIds': [], 'portfolioIds': []}
+    scope = {'context': context, 'query': whole_scope_query()}
     catalog = c.call('portfolio/risk/catalog', scope)
     factor = next(f for f in catalog['factors'] if 'future' in f['curves'])
     risk = {**scope, 'convention': catalog['convention'], 'numericalPolicy': catalog['numericalPolicy'],
@@ -88,7 +87,7 @@ def run_checks(url, query, psql, environment, manifest):
     check('ordinary retained job submission keeps its idempotent HTTP outcome',retained_job['id']==replayed['id'])
     held = next(h for h in blotter['holdings'] if h['instrumentType']=='future')
     swap = next(h for h in blotter['holdings'] if h['instrumentType']=='financial_swap')
-    single = {**scope, 'bookIds':[held['bookId']], 'tradeIds':[held['tradeId']]}
+    single = {**scope, 'query': explicit_trades_query([held['tradeId']], book_ids=[held['bookId']])}
     one = c.call('portfolio/risk/catalog', single)
     history_body = {'scope': single, 'pricingPolicy': one['pricingPolicy'],
         'policy': {**one['history']['profile'], 'minimumSamples': 2},
@@ -305,7 +304,7 @@ def run_checks(url, query, psql, environment, manifest):
     def at_work(selected,convention='trading_workspace_v1'):
         return {'snapshotId':selected['id'],'convention':convention,'knowledgeMode':'current'}
     def scope_at_work(selected):
-        return {'context':at_work(selected),'bookIds':[],'portfolioIds':[]}
+        return {'context': at_work(selected), 'query': whole_scope_query()}
     observation_waiters="SELECT count(DISTINCT pid) FROM pg_locks WHERE relation='market_data.observations'::regclass AND NOT granted AND mode='AccessShareLock';"
     publication_waiters="SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND objid=730849102 AND NOT granted;"
     def reading(client,path,body,expected=200):
@@ -342,15 +341,15 @@ def run_checks(url, query, psql, environment, manifest):
     prior=max((f for f in working['frames'] if f['id'] in working['initialFrameIds'] and f['at']<frame['at']),key=lambda f:f['at'])
     def dated(selected):
         return {'snapshotId':selected['id'],'convention':'trading_workspace_v1','knowledgeMode':'at'}
-    pnl={'opening':dated(prior),'closing':dated(frame),'knownAt':blotter['context']['knownAt'],'bookIds':[swap['bookId']],'portfolioIds':[],
-         'tradeIds':[swap['tradeId']],'accountingPolicy':policies['accounting'],'attributionPolicy':policies['attribution'],'factorPolicy':policies['factors'],
+    pnl={'opening':dated(prior),'closing':dated(frame),'knownAt':blotter['context']['knownAt'],'query':explicit_trades_query([swap['tradeId']],book_ids=[swap['bookId']]),
+         'accountingPolicy':policies['accounting'],'attributionPolicy':policies['attribution'],'factorPolicy':policies['factors'],
          'factorBump':policies['factorBump']['offered'],'time':{'mode':'opening_to_closing_clock_v1','policy':policies['clockPolicy'],'clock':None}}
     # What the request and its two frames refuse comes before the capture, so a run refused there stores no context.
     contexts="SELECT (to_regclass('market_data.temporal_contexts') IS NOT NULL)::integer;"
     stored=query(contexts)
     refused=[c.call('portfolio/pnl/run',{**pnl,**changed},expected=422)['code']
-             for changed in ({'accountingPolicy':'unsupported'},{'bookIds':[swap['bookId']]*2})]
-    check('a P&L run refused for its request stores no context',refused==['pnl_context','blotter_view'] and query(contexts)==stored)
+             for changed in ({'accountingPolicy':'unsupported'},{'query':explicit_trades_query([swap['tradeId']],book_ids=[swap['bookId']]*2)})]
+    check('a P&L run refused for its request stores no context',refused==['pnl_context','trade_query_invalid'] and query(contexts)==stored)
     run,_=valuing_together('portfolio/pnl/run',pnl,expected=(200,422))
     check('a P&L run does not hold the publication gate after it captures its dates',
           bool(run.get('report')) if 'report' in run else bool(run.get('code')))

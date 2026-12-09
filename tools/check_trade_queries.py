@@ -1,10 +1,13 @@
 """Reusable server-side Trade Query Builder (D580) checks against a disposable preview."""
 
+import json
 from collections.abc import Callable, Sequence
 from typing import Protocol
 from uuid import uuid4
 
+from preview_client import explicit_trades_query
 from preview_fixture import futures_brokers, trade_booking
+from synthetic_side_calendars import all_dates_policy
 
 
 class _PreviewSession(Protocol):
@@ -18,6 +21,7 @@ class _PreviewSession(Protocol):
 
 
 type _QueryFn = Callable[[str], str]
+type _CheckFn = Callable[[str, bool, object], None]
 
 
 def _as_dict(value: object) -> dict[str, object]:
@@ -63,8 +67,9 @@ def run_checks(
     url: str,
     query: _QueryFn,
     browsers: Sequence[_PreviewSession],
+    run_worker: Callable[[], None] | None = None,
 ) -> None:
-    """Exercise D580 Trade Query catalog, modular resolution, bi-temporal D375 cutoffs, D238 saved queries, RLS, and 256+ cap lift."""
+    """Exercise D580 Trade Query catalog, modular resolution, bi-temporal D375 cutoffs, D238 saved queries, RLS, 256+ cap lift, and Phase 3 Risk/P&L/Margin."""
     _ = url
     if len(browsers) < 2:
         raise AssertionError("check_trade_queries requires two PreviewClient sessions.")
@@ -1433,6 +1438,765 @@ def run_checks(
         {"pos": legacy_pos, "blotter": legacy_blotter},
     )
 
+    _run_phase3_checks(
+        trader=trader,
+        risk=other,
+        query=query,
+        book_a=book_a,
+        book_b=book_b,
+        booked_trade_id=booked_trade_id,
+        booking=booking,
+        latest_frame=latest_frame,
+        run_worker=run_worker,
+        check=check,
+    )
+
     # Reset sessions cleanly.
     other.call("profile", {"profile": "trader"})
     print(f"{passed} trade query checks passed.", flush=True)
+
+
+def _select_risk_frames(
+    risk: _PreviewSession,
+) -> tuple[dict[str, object], dict[str, object]]:
+    nav = risk.call("workspace/catalog")
+    initial_ids = {_as_str(x) for x in _as_list(nav["initialFrameIds"])}
+    frames = sorted(
+        (
+            _as_dict(f)
+            for f in _as_list(nav["frames"])
+            if _as_str(_as_dict(f)["id"]) in initial_ids
+        ),
+        key=lambda f: _as_str(f["at"]),
+    )
+    if len(frames) < 2:
+        raise AssertionError(
+            "Phase 3 checks require at least two initial close frames."
+        )
+    return frames[-2], frames[-1]
+
+
+def _check_phase3_cutover_refusals(
+    risk: _PreviewSession,
+    risk_ctx: dict[str, object],
+    check: _CheckFn,
+) -> None:
+    cat_400 = risk.call(
+        "portfolio/risk/catalog",
+        {"context": risk_ctx, "bookIds": [], "portfolioIds": []},
+        expected=400,
+    )
+    scope_400 = risk.call(
+        "portfolio/risk/scope",
+        {
+            "context": risk_ctx,
+            "bookIds": [],
+            "portfolioIds": [],
+            "offset": 0,
+            "limit": 10,
+        },
+        expected=400,
+    )
+    setup_400 = risk.call(
+        "portfolio/risk/setup",
+        {"context": risk_ctx, "bookIds": [], "portfolioIds": []},
+        expected=400,
+    )
+    margin_400 = risk.call(
+        "margin/evaluate",
+        {
+            "context": risk_ctx,
+            "methodology": "NativeScenarioScan",
+            "bookIds": [],
+            "portfolioIds": [],
+            "shockFraction": "0.10",
+        },
+        expected=400,
+    )
+    check(
+        "Phase 3 D541 cutover rejects legacy bookIds/portfolioIds on Risk and Margin endpoints",
+        bool(cat_400) and bool(scope_400) and bool(setup_400) and bool(margin_400),
+        {"cat": cat_400, "scope": scope_400, "setup": setup_400, "margin": margin_400},
+    )
+
+
+def _check_phase3_pnl_membership(
+    trader: _PreviewSession,
+    risk: _PreviewSession,
+    earlier_frame: dict[str, object],
+    latest_frame: dict[str, object],
+    book_a: str,
+    check: _CheckFn,
+) -> None:
+    # Trading P&L requires Remaining PV (e.g. financial swaps, not Execution-P&L futures)
+    # and respects book scope (D294). Book two swaps in Book A under cp1 at earlier_frame,
+    # then reclassify one to cp2 at latest_frame to exercise Decision #3 without phantom close.
+    earlier_id = _as_str(earlier_frame["id"])
+    latest_id = _as_str(latest_frame["id"])
+    swap_ctx: dict[str, object] = {
+        "snapshotId": earlier_id,
+        "convention": "independent_side_financial_swap_v2",
+        "knowledgeMode": "current",
+    }
+    swap_cat = trader.call("swaps/catalog", swap_ctx)
+    indices = [_as_dict(i) for i in _as_list(swap_cat["indices"])]
+    index = next(
+        (i for i in indices if i.get("curve") == "base_forward"),
+        indices[0],
+    )
+    counterparties = [_as_dict(c) for c in _as_list(swap_cat["counterparties"])]
+    cp1, cp2 = counterparties[0], counterparties[1]
+    cp1_id = _as_str(cp1["id"])
+    cp2_id = _as_str(cp2["id"])
+    delivery: dict[str, object] = {
+        "deliveryFrom": "2021-01-01",
+        "deliveryTo": "2021-02-01",
+    }
+
+    def _payment(days: int) -> dict[str, object]:
+        return {
+            "frequency": "monthly",
+            "rule": "days_after_period_end",
+            "days": days,
+            "dayOfMonth": None,
+            "dayBasis": "calendar_days",
+            "shortMonth": None,
+            "adjustment": "unadjusted",
+            "calendar": None,
+            "implementation": "monthly_payment_date_rules_v1",
+        }
+
+    swap_body: dict[str, object] = {
+        **swap_ctx,
+        **trade_booking(),
+        "counterpartyId": cp1_id,
+        "counterpartyRevision": _as_int(cp1["revision"]),
+        "definitionRevisionId": index["definitionRevisionId"],
+        "commodity": index["commodity"],
+        "bookId": book_a,
+        "quantity": "100",
+        "swapType": "financial_fixed_floating",
+        "firstCoefficient": None,
+        "fixedCoefficient": "-1",
+        "firstFloating": None,
+        "discounting": False,
+        "fixed": {
+            "calendarPolicy": all_dates_policy(observation=False),
+            "price": "3.00",
+            "currency": index["currencyCode"],
+            **delivery,
+            "paymentSchedule": _payment(18),
+        },
+        "floating": {
+            "calendarPolicy": all_dates_policy(observation=True),
+            "spread": "0",
+            "settlement": {
+                "mode": "curve_target",
+                "index": None,
+                "projectionPolicy": None,
+            },
+            "curve": index["curve"],
+            "index": index["index"],
+            "currency": index["currencyCode"],
+            **delivery,
+            "paymentSchedule": _payment(18),
+            "resetFrequency": "monthly",
+            "averagingMethod": "none",
+        },
+    }
+    stay_swap = trader.call(
+        "swaps/book",
+        {**swap_body, "operationId": str(uuid4())},
+    )
+    pnl_swap_stay = _as_str(stay_swap["tradeId"])
+    moved_swap = trader.call(
+        "swaps/book",
+        {**swap_body, "operationId": str(uuid4())},
+    )
+    pnl_swap_moved = _as_str(moved_swap["tradeId"])
+    trader.call(
+        "swaps/amend",
+        {
+            **swap_body,
+            "snapshotId": latest_id,
+            "operationId": str(uuid4()),
+            "tradeId": pnl_swap_moved,
+            "expectedRevision": 1,
+            "effectiveAt": latest_frame["at"],
+            "reason": "Synthetic P&L counterparty reclassification",
+            "counterpartyId": cp2_id,
+            "counterpartyRevision": _as_int(cp2["revision"]),
+        },
+    )
+
+    cp1_swap: dict[str, object] = {
+        "version": 1,
+        "mode": "query",
+        "scope": {"bookIds": [book_a]},
+        "filters": {
+            "instrumentTypes": ["financial_swap"],
+            "counterpartyIds": [cp1_id],
+        },
+    }
+    cp2_swap: dict[str, object] = {
+        "version": 1,
+        "mode": "query",
+        "scope": {"bookIds": [book_a]},
+        "filters": {
+            "instrumentTypes": ["financial_swap"],
+            "counterpartyIds": [cp2_id],
+        },
+    }
+    post_cat = risk.call(
+        "portfolio/risk/catalog",
+        {
+            "context": {
+                "snapshotId": latest_id,
+                "convention": "trading_workspace_v1",
+                "knowledgeMode": "current",
+            },
+            "query": cp2_swap,
+        },
+    )
+    pnl_known_at = _as_str(_as_dict(post_cat["context"])["knownAt"])
+
+    policies = risk.call("portfolio/pnl/policies")
+    time_policy: dict[str, object] = {
+        "mode": "opening_to_closing_clock_v1",
+        "policy": policies["clockPolicy"],
+        "clock": None,
+    }
+    base_pnl: dict[str, object] = {
+        "opening": {
+            "snapshotId": earlier_id,
+            "convention": "trading_workspace_v1",
+            "knowledgeMode": "at",
+        },
+        "closing": {
+            "snapshotId": latest_id,
+            "convention": "trading_workspace_v1",
+            "knowledgeMode": "at",
+        },
+        "knownAt": pnl_known_at,
+        "accountingPolicy": policies["accounting"],
+        "attributionPolicy": policies["attribution"],
+        "factorPolicy": policies["factors"],
+        "factorBump": _as_dict(policies["factorBump"])["offered"],
+        "pricingPolicy": policies["pricingPolicy"],
+        "time": time_policy,
+    }
+    missing_policy = risk.call(
+        "portfolio/pnl/run",
+        {**base_pnl, "query": cp1_swap},
+        expected=422,
+    )
+    bad_policy = risk.call(
+        "portfolio/pnl/run",
+        {**base_pnl, "query": cp1_swap, "endpointQueryPolicy": "invalid_policy"},
+        expected=422,
+    )
+    explicit_with_policy = risk.call(
+        "portfolio/pnl/run",
+        {
+            **base_pnl,
+            "query": explicit_trades_query([pnl_swap_moved]),
+            "endpointQueryPolicy": "union_with_reclassified",
+        },
+        expected=422,
+    )
+    check(
+        "Phase 3 Decision #3 P&L requires explicit endpointQueryPolicy on dynamic queries and forbids it on explicit_trades",
+        missing_policy.get("code") == "pnl_endpoint_query_policy"
+        and bad_policy.get("code") == "pnl_endpoint_query_policy"
+        and explicit_with_policy.get("code") == "pnl_endpoint_query_policy",
+        {
+            "missing": missing_policy,
+            "bad": bad_policy,
+            "explicit": explicit_with_policy,
+        },
+    )
+
+    # cp1 query lost pnl_swap_moved between earlier_frame and latest_frame while staying in Book A.
+    cp1_union = _as_dict(
+        risk.call(
+            "portfolio/pnl/run",
+            {
+                **base_pnl,
+                "query": cp1_swap,
+                "endpointQueryPolicy": "union_with_reclassified",
+            },
+        )["report"]
+    )
+    cp1_union_cov = _as_dict(cp1_union["queryCoverage"])
+    cp1_union_pos = {
+        _as_str(_as_dict(_as_dict(p)["position"])["tradeId"]): _as_dict(p)
+        for p in _as_list(cp1_union["positions"])
+    }
+    check(
+        "Phase 3 P&L union_with_reclassified retains reclassified swap as continuing reclassified_out without phantom close",
+        pnl_swap_moved in cp1_union_pos
+        and pnl_swap_stay in cp1_union_pos
+        and cp1_union_pos[pnl_swap_moved].get("state") == "continuing"
+        and cp1_union_pos[pnl_swap_moved].get("endpointMembership")
+        == "reclassified_out"
+        and cp1_union_pos[pnl_swap_stay].get("endpointMembership") == "both"
+        and _as_int(cp1_union_cov["reclassifiedOutCount"]) == 1
+        and _as_int(cp1_union_cov["excludedOpeningMatchCount"]) == 0
+        and cp1_union_cov["openingResolvedSetSha256"]
+        != cp1_union_cov["closingResolvedSetSha256"],
+        {"cov": cp1_union_cov, "moved": cp1_union_pos.get(pnl_swap_moved)},
+    )
+
+    cp1_closing = _as_dict(
+        risk.call(
+            "portfolio/pnl/run",
+            {
+                **base_pnl,
+                "query": cp1_swap,
+                "endpointQueryPolicy": "closing_membership",
+            },
+        )["report"]
+    )
+    cp1_closing_cov = _as_dict(cp1_closing["queryCoverage"])
+    cp1_closing_ids = {
+        _as_str(_as_dict(_as_dict(p)["position"])["tradeId"])
+        for p in _as_list(cp1_closing["positions"])
+    }
+    check(
+        "Phase 3 P&L closing_membership excludes reclassified-out opening match and reports excludedOpeningMatchCount",
+        pnl_swap_moved not in cp1_closing_ids
+        and pnl_swap_stay in cp1_closing_ids
+        and _as_int(cp1_closing_cov["excludedOpeningMatchCount"]) == 1
+        and _as_int(cp1_closing_cov["reclassifiedOutCount"]) == 0,
+        {"cov": cp1_closing_cov, "ids": len(cp1_closing_ids)},
+    )
+
+    cp2_union = _as_dict(
+        risk.call(
+            "portfolio/pnl/run",
+            {
+                **base_pnl,
+                "query": cp2_swap,
+                "endpointQueryPolicy": "union_with_reclassified",
+            },
+        )["report"]
+    )
+    cp2_union_cov = _as_dict(cp2_union["queryCoverage"])
+    cp2_union_pos = {
+        _as_str(_as_dict(_as_dict(p)["position"])["tradeId"]): _as_dict(p)
+        for p in _as_list(cp2_union["positions"])
+    }
+    check(
+        "Phase 3 P&L union_with_reclassified classifies reclassified-in swap as continuing reclassified_in",
+        pnl_swap_moved in cp2_union_pos
+        and cp2_union_pos[pnl_swap_moved].get("state") == "continuing"
+        and cp2_union_pos[pnl_swap_moved].get("endpointMembership") == "reclassified_in"
+        and _as_int(cp2_union_cov["reclassifiedInCount"]) == 1,
+        {"cov": cp2_union_cov, "pos": cp2_union_pos.get(pnl_swap_moved)},
+    )
+
+    explicit_pnl = _as_dict(
+        risk.call(
+            "portfolio/pnl/run",
+            {**base_pnl, "query": explicit_trades_query([pnl_swap_moved])},
+        )["report"]
+    )
+    explicit_cov = _as_dict(explicit_pnl["queryCoverage"])
+    explicit_positions = [_as_dict(p) for p in _as_list(explicit_pnl["positions"])]
+    check(
+        "Phase 3 P&L explicit_trades omits endpointQueryPolicy and evaluates exact targeted swap",
+        explicit_cov.get("endpointQueryPolicy") is None
+        and _as_int(explicit_cov["evaluatedTradeCount"]) == 1
+        and len(explicit_positions) == 1
+        and _as_str(_as_dict(explicit_positions[0]["position"])["tradeId"])
+        == pnl_swap_moved
+        and explicit_positions[0].get("state") == "continuing"
+        and explicit_positions[0].get("endpointMembership") == "both",
+        {"cov": explicit_cov, "positions": explicit_positions},
+    )
+
+
+def _run_phase3_checks(
+    *,
+    trader: _PreviewSession,
+    risk: _PreviewSession,
+    query: _QueryFn,
+    book_a: str,
+    book_b: str,
+    booked_trade_id: str,
+    booking: dict[str, object],
+    latest_frame: dict[str, object],
+    run_worker: Callable[[], None] | None,
+    check: _CheckFn,
+) -> None:
+    risk.call("profile", {"profile": "risk"})
+    r_earlier, r_latest = _select_risk_frames(risk)
+    r_latest_id = _as_str(r_latest["id"])
+    risk_ctx = _context(r_latest_id)
+    _check_phase3_cutover_refusals(risk, risk_ctx, check)
+
+    # Filtered dynamic query scoped to Book B futures.
+    filtered_q: dict[str, object] = {
+        "version": 1,
+        "mode": "query",
+        "scope": {"bookIds": [book_b]},
+        "filters": {"instrumentTypes": ["future"]},
+    }
+    catalog = risk.call(
+        "portfolio/risk/catalog",
+        {"context": risk_ctx, "query": filtered_q},
+    )
+    cat_cov = _as_dict(catalog["queryCoverage"])
+    retained_ctx = _context(
+        r_latest_id,
+        context_id=_as_str(_as_dict(catalog["context"])["contextId"]),
+    )
+    check(
+        "Phase 3 filtered Risk catalog returns queryCoverage with canonical digest and matched trades",
+        _as_str(cat_cov["predicateDigest"]).startswith("trade_query_v1:")
+        and len(_as_str(cat_cov["resolvedSetSha256"])) == 64
+        and _as_int(cat_cov["totalMatchedTrades"]) >= 1
+        and cat_cov["isWholeBookScope"] is False,
+        cat_cov,
+    )
+
+    # GasOwned whole-book guard refuses filtered trade query with 422 gas_owned_scope.
+    gas_owned_policy = {
+        **_as_dict(catalog["pricingPolicy"]),
+        "gasOwned": {
+            "implementation": "gas_owned_mark_to_market_v1",
+            "scope": "all_independent_owners_in_selected_books_v1",
+            "cashDiscounting": "captured_currency_default_v1",
+            "timingPolicy": "linear_utc_day_discount_ratio_v1",
+        },
+    }
+    gas_guard = risk.call(
+        "portfolio/risk/catalog",
+        {
+            "context": retained_ctx,
+            "query": filtered_q,
+            "pricingPolicy": gas_owned_policy,
+        },
+        expected=422,
+    )
+    check(
+        "Phase 3 GasOwned policy refuses filtered trade_query_v1 with 422 gas_owned_scope",
+        gas_guard.get("code") == "gas_owned_scope",
+        gas_guard,
+    )
+
+    # Sync filtered portfolio/risk evaluation.
+    factor = _as_dict(_as_list(catalog["factors"])[0])
+    risk_req: dict[str, object] = {
+        "context": retained_ctx,
+        "query": filtered_q,
+        "detail": "holdings",
+        "convention": catalog["convention"],
+        "numericalPolicy": catalog["numericalPolicy"],
+        "pricingPolicy": catalog["pricingPolicy"],
+        "bumps": [
+            {
+                "factor": factor["factor"],
+                "size": "0.1",
+                "convention": catalog["bumpConvention"],
+            }
+        ],
+        "stress": [],
+    }
+    sync_report = risk.call("portfolio/risk", risk_req)
+    sync_positions = [
+        _as_dict(p) for p in _as_list(_as_dict(sync_report["inputs"])["positions"])
+    ]
+    sync_cov = _as_dict(sync_report["queryCoverage"])
+    check(
+        "Phase 3 sync filtered Risk evaluates strictly Book B futures and matches catalog queryCoverage",
+        len(sync_positions) >= 1
+        and all(
+            p.get("bookId") == book_b and p.get("instrumentType") == "future"
+            for p in sync_positions
+        )
+        and any(p.get("tradeId") == booked_trade_id for p in sync_positions)
+        and sync_cov["predicateDigest"] == cat_cov["predicateDigest"]
+        and sync_cov["resolvedSetSha256"] == cat_cov["resolvedSetSha256"],
+        {"positions": len(sync_positions), "cov": sync_cov},
+    )
+
+    # Margin evaluate zero-widening and queryCoverage verification.
+    futures_conv = _as_str(risk.call("workspace")["futuresConvention"])
+    margin_ctx = {**retained_ctx, "convention": futures_conv}
+    zero_q: dict[str, object] = {
+        "version": 1,
+        "mode": "query",
+        "scope": {"bookIds": [book_b]},
+        "filters": {"tradeDate": {"from": "1990-01-01", "to": "1990-01-02"}},
+    }
+    margin_empty = risk.call(
+        "margin/evaluate",
+        {
+            "context": margin_ctx,
+            "methodology": "NativeScenarioScan",
+            "query": zero_q,
+            "shockFraction": "0.10",
+        },
+    )
+    margin_empty_cov = _as_dict(margin_empty["queryCoverage"])
+    margin_filtered = risk.call(
+        "margin/evaluate",
+        {
+            "context": margin_ctx,
+            "methodology": "NativeScenarioScan",
+            "query": filtered_q,
+            "shockFraction": "0.10",
+        },
+    )
+    margin_filtered_cov = _as_dict(margin_filtered["queryCoverage"])
+    check(
+        "Phase 3 Margin evaluate narrows cleanly by trade_query_v1 without D294 widening and emits queryCoverage",
+        _as_int(margin_empty_cov["totalMatchedTrades"]) == 0
+        and _as_list(margin_empty["contracts"]) == []
+        and margin_filtered_cov["predicateDigest"] == cat_cov["predicateDigest"]
+        and margin_filtered_cov["resolvedSetSha256"] == cat_cov["resolvedSetSha256"]
+        and len(_as_list(margin_filtered["contracts"])) >= 1,
+        {"empty": margin_empty_cov, "filtered": margin_filtered_cov},
+    )
+
+    # Trading P&L two-endpoint membership checks (Decision #3).
+    _check_phase3_pnl_membership(
+        trader,
+        risk,
+        r_earlier,
+        r_latest,
+        book_a,
+        check,
+    )
+
+    if run_worker is None:
+        return
+
+    # Async filtered Risk job: persist risk.job_trades + digests, execute via RiskWorker, verify exact sync parity.
+    job = risk.call(
+        "portfolio/risk/jobs",
+        {"requestId": str(uuid4()), "request": risk_req},
+    )
+    job_id = _as_str(job["id"])
+    stored_trades = json.loads(
+        query(
+            "SELECT coalesce(jsonb_agg(jsonb_build_object('tradeId',trade_id,'revision',revision) ORDER BY trade_id),'[]')::text "
+            f"FROM risk.job_trades WHERE job_id='{job_id}';"
+        )
+    )
+    stored_digests = json.loads(
+        query(
+            "SELECT jsonb_build_object('predicateDigest',predicate_digest,'resolvedSetSha256',resolved_set_sha256)::text "
+            f"FROM risk.jobs WHERE id='{job_id}';"
+        )
+    )
+    check(
+        "Phase 3 queued Risk job persists canonical digests and immutable risk.job_trades snapshot",
+        stored_digests["predicateDigest"] == cat_cov["predicateDigest"]
+        and stored_digests["resolvedSetSha256"] == cat_cov["resolvedSetSha256"]
+        and any(
+            row["tradeId"] == booked_trade_id and row["revision"] == 2
+            for row in stored_trades
+        ),
+        {"digests": stored_digests, "trades": stored_trades},
+    )
+    run_worker()
+    done = risk.call("portfolio/risk/jobs/" + job_id)
+    done_result = _as_dict(done["result"])
+    done_cov = _as_dict(done["queryCoverage"])
+    check(
+        "Phase 3 RiskWorker completes filtered TradeQuery job with exact parity against sync portfolio/risk",
+        done.get("state") == "completed"
+        and done_cov["predicateDigest"] == cat_cov["predicateDigest"]
+        and done_cov["resolvedSetSha256"] == cat_cov["resolvedSetSha256"]
+        and done_result["factors"] == sync_report["factors"]
+        and done_result["inputs"] == sync_report["inputs"],
+        {"state": done.get("state"), "cov": done_cov},
+    )
+
+    # Saved Risk Run Definition with filtered TradeQueryV1.
+    targets = {
+        _as_str(_as_dict(t)["id"]): _as_dict(t)
+        for t in _as_list(catalog["scenarioTargets"])
+    }
+    held_ids = [_as_str(x) for x in _as_list(catalog["heldContractTargets"])]
+    price_units: dict[str, dict[str, object]] = {}
+    for tid in held_ids:
+        t_unit = _as_dict(targets[tid]["priceUnit"])
+        price_units[json.dumps(t_unit, sort_keys=True)] = t_unit
+    saved_def = risk.call(
+        "risk/definitions",
+        {
+            "requestId": str(uuid4()),
+            "definitionId": None,
+            "expectedVersion": None,
+            "name": "Phase 3 filtered futures shift",
+            "query": filtered_q,
+            "preset": "held_contracts",
+            "sizes": [{"unit": u, "size": "0.05"} for u in price_units.values()],
+            "volatilityDynamics": "sticky_strike_v1",
+        },
+    )
+    def_run = risk.call(
+        f"risk/definitions/{_as_str(saved_def['definitionId'])}/run",
+        {
+            "requestId": str(uuid4()),
+            "version": 1,
+            "context": retained_ctx,
+        },
+    )
+    def_jobs = [_as_dict(j) for j in _as_list(def_run["jobs"])]
+    for _ in def_jobs:
+        run_worker()
+    def_done = risk.call("portfolio/risk/jobs/" + _as_str(def_jobs[0]["jobId"]))
+    def_cov = _as_dict(def_done["queryCoverage"])
+    check(
+        "Phase 3 saved Risk Run Definition persists and executes filtered trade_query_v1",
+        saved_def["query"] == filtered_q
+        and def_done.get("state") == "completed"
+        and def_cov["predicateDigest"] == cat_cov["predicateDigest"],
+        {"saved": saved_def["query"], "jobState": def_done.get("state")},
+    )
+
+    # C1 regression: portfolio-scoped Risk Run Definition saves cleanly without a bound TradingContext via risk.run_definition_portfolios FK.
+    portfolio_id = _as_str(
+        query(f"SELECT portfolio_id FROM trading.books WHERE id='{book_b}' LIMIT 1;")
+    )
+    portfolio_q = {
+        "version": 1,
+        "mode": "query",
+        "scope": {"portfolioIds": [portfolio_id]},
+        "filters": {"instrumentTypes": ["future"]},
+    }
+    portfolio_cat = risk.call(
+        "portfolio/risk/catalog",
+        {"context": retained_ctx, "query": portfolio_q},
+    )
+    portfolio_targets = {
+        _as_str(_as_dict(t)["id"]): _as_dict(t)
+        for t in _as_list(portfolio_cat["scenarioTargets"])
+    }
+    portfolio_units: dict[str, dict[str, object]] = {}
+    for tid in [_as_str(x) for x in _as_list(portfolio_cat["heldContractTargets"])]:
+        p_unit = _as_dict(portfolio_targets[tid]["priceUnit"])
+        portfolio_units[json.dumps(p_unit, sort_keys=True)] = p_unit
+    portfolio_def = risk.call(
+        "risk/definitions",
+        {
+            "requestId": str(uuid4()),
+            "definitionId": None,
+            "expectedVersion": None,
+            "name": "Phase 3 portfolio futures shift",
+            "query": portfolio_q,
+            "preset": "held_contracts",
+            "sizes": [{"unit": u, "size": "0.05"} for u in portfolio_units.values()],
+            "volatilityDynamics": "sticky_strike_v1",
+        },
+    )
+    portfolio_def_id = _as_str(portfolio_def["definitionId"])
+    portfolio_fk_count = query(
+        "SELECT count(*) FROM risk.run_definition_portfolios "
+        f"WHERE definition_id='{portfolio_def_id}' AND version=1 AND portfolio_id='{portfolio_id}';"
+    )
+    bad_portfolio_def = risk.call(
+        "risk/definitions",
+        {
+            "requestId": str(uuid4()),
+            "definitionId": None,
+            "expectedVersion": None,
+            "name": "Phase 3 unknown portfolio shift",
+            "query": {
+                "version": 1,
+                "mode": "query",
+                "scope": {"portfolioIds": [str(uuid4())]},
+            },
+            "preset": "held_contracts",
+            "sizes": [{"unit": u, "size": "0.05"} for u in price_units.values()],
+            "volatilityDynamics": "sticky_strike_v1",
+        },
+        expected=403,
+    )
+    portfolio_run = risk.call(
+        f"risk/definitions/{portfolio_def_id}/run",
+        {
+            "requestId": str(uuid4()),
+            "version": 1,
+            "context": retained_ctx,
+        },
+    )
+    portfolio_jobs = [_as_dict(j) for j in _as_list(portfolio_run["jobs"])]
+    for _ in portfolio_jobs:
+        run_worker()
+    portfolio_done = risk.call(
+        "portfolio/risk/jobs/" + _as_str(portfolio_jobs[0]["jobId"])
+    )
+    check(
+        "Phase 3 portfolio-scoped Risk Run Definition saves via risk.run_definition_portfolios FK, refuses unknown portfolios (403), and executes",
+        portfolio_def["query"] == portfolio_q
+        and portfolio_fk_count == "1"
+        and bad_portfolio_def.get("code") == "access_denied"
+        and portfolio_done.get("state") == "completed",
+        {
+            "saved": portfolio_def["query"],
+            "fk": portfolio_fk_count,
+            "bad": bad_portfolio_def,
+            "state": portfolio_done.get("state"),
+        },
+    )
+
+    # Queued job snapshot immunity: amend booked_trade_id to revision 3 AFTER queuing job2; job2 must keep rev 2.
+    job2 = risk.call(
+        "portfolio/risk/jobs",
+        {"requestId": str(uuid4()), "request": risk_req},
+    )
+    job2_id = _as_str(job2["id"])
+    trader.call(
+        "futures/amend",
+        {
+            **booking,
+            "operationId": str(uuid4()),
+            "snapshotId": _as_str(latest_frame["id"]),
+            "tradeId": booked_trade_id,
+            "expectedRevision": 2,
+            "effectiveAt": latest_frame["at"],
+            "reason": "Synthetic mid-run amendment after Risk job queued",
+            "amendmentConvention": "unprocessed_futures_booking_amendment_v1",
+            "bookId": book_b,
+            "lots": "3",
+            "executionPrice": "3.00",
+        },
+    )
+    run_worker()
+    done2 = risk.call("portfolio/risk/jobs/" + job2_id)
+    done2_result = _as_dict(done2["result"])
+    check(
+        "Phase 3 queued Risk job replays its pinned retained snapshot unaffected by a post-queue trade amendment",
+        done2.get("state") == "completed"
+        and done2_result["factors"] == sync_report["factors"]
+        and done2_result["inputs"] == sync_report["inputs"],
+        {"state": done2.get("state")},
+    )
+
+    # Tampered risk.job_trades snapshot refusal: worker must fail with risk_trade_scope rather than executing mismatched trades.
+    job3 = risk.call(
+        "portfolio/risk/jobs",
+        {"requestId": str(uuid4()), "request": risk_req},
+    )
+    job3_id = _as_str(job3["id"])
+    query("ALTER TABLE risk.job_trades DISABLE TRIGGER immutable_job_trades;")
+    try:
+        query(
+            f"UPDATE risk.job_trades SET revision = revision + 1 WHERE job_id='{job3_id}' AND trade_id='{booked_trade_id}';"
+        )
+    finally:
+        query("ALTER TABLE risk.job_trades ENABLE TRIGGER immutable_job_trades;")
+    run_worker()
+    tampered = risk.call("portfolio/risk/jobs/" + job3_id)
+    tampered_err = _as_dict(tampered["error"])
+    check(
+        "Phase 3 RiskWorker refuses a tampered risk.job_trades snapshot with risk_trade_scope",
+        tampered.get("state") == "failed"
+        and tampered_err.get("code") == "risk_trade_scope",
+        {"state": tampered.get("state"), "error": tampered_err},
+    )

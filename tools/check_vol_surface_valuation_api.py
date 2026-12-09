@@ -8,7 +8,7 @@ import json
 from datetime import datetime
 from decimal import Decimal
 from uuid import uuid4
-from preview_client import PreviewClient
+from preview_client import PreviewClient, whole_scope_query
 from check_futures_option_lifecycle import side_lots
 from preview_fixture import futures_brokers
 
@@ -171,7 +171,7 @@ def run_checks(url, query, manifest, *, run_worker):
         return rc, rf, retained
 
     risk, r_frame, retained = refresh_risk_client()
-    risk_setup = risk.call('portfolio/risk/setup', {'context': retained, 'bookIds': [book_on], 'portfolioIds': []})
+    risk_setup = risk.call('portfolio/risk/setup', {'context': retained, 'query': whole_scope_query(book_ids=[book_on])})
     policy_by_id = {p['id']: p['pricingPolicy'] for p in risk_setup['pricingPolicies']}
     check('ordinary Risk setup defaults to base (option_implied_volatility_held_v1) and offers explicit surface-bound-v1',
           risk_setup['selectedPricingPolicyId'] == 'base'
@@ -183,26 +183,22 @@ def run_checks(url, query, manifest, *, run_worker):
     surface_policy = policy_by_id['surface-bound-v1']
 
     # Unbound LO book fails with vol_surface_binding_missing (NOT excluded!).
-    refused_unbound = risk.call('portfolio/risk/catalog', {
-        'context': retained, 'bookIds': [book_lo], 'portfolioIds': [], 'pricingPolicy': surface_policy,
-    }, expected=422, timeout=TIMEOUT)
+    refused_unbound = risk.call('portfolio/risk/catalog', {'context': retained, 'query': whole_scope_query(book_ids=[book_lo]), 'pricingPolicy': surface_policy}, expected=422, timeout=TIMEOUT)
     check('unbound option product under vol_surface_bound_v1 fails vol_surface_binding_missing',
           refused_unbound['code'] == 'vol_surface_binding_missing', refused_unbound)
 
     # Bound ON book before any surface fit fails with vol_surface_missing!
-    refused_missing = risk.call('portfolio/risk/catalog', {
-        'context': retained, 'bookIds': [book_on], 'portfolioIds': [], 'pricingPolicy': surface_policy,
-    }, expected=422, timeout=TIMEOUT)
+    refused_missing = risk.call('portfolio/risk/catalog', {'context': retained, 'query': whole_scope_query(book_ids=[book_on]), 'pricingPolicy': surface_policy}, expected=422, timeout=TIMEOUT)
     check('bound option product with no fitted surface fails vol_surface_missing',
           refused_missing['code'] == 'vol_surface_missing', refused_missing)
 
     # Lifecycle / economic projection refuses vol_surface_bound_v1 with option_policy.
-    econ_setup = risk.call('portfolio/risk/economic/setup', {'context': retained, 'bookIds': [book_on], 'portfolioIds': []})
+    econ_setup = risk.call('portfolio/risk/economic/setup', {'context': retained, 'query': whole_scope_query(book_ids=[book_on])})
     econ_pricing = econ_setup['pricing'][0]['policy']
     econ_surface_pricing = {**econ_pricing, 'futuresOptions': {**econ_pricing['futuresOptions'], 'scenarioPolicy': 'vol_surface_bound_v1'}}
     econ_session = econ_setup['sessions'][0] if econ_setup['sessions'] else {'session': 'synthetic_session', 'sessionVersion': 1}
     econ_refused = risk.call('portfolio/risk/economic/sources', {
-        'scope': {'context': retained, 'bookIds': [book_on], 'portfolioIds': []},
+        'scope': {'context': retained, 'query': whole_scope_query(book_ids=[book_on])},
         'pricingPolicy': econ_surface_pricing,
         'projection': {
             'implementation': 'native_portfolio_economic_lifecycle_v2',
@@ -282,28 +278,18 @@ def run_checks(url, query, manifest, *, run_worker):
 
     # Refresh risk client so context cutoff knows the fitted surface S1.
     risk, r_frame, retained = refresh_risk_client()
-    base_cat = risk.call('portfolio/risk/catalog', {'context': retained, 'bookIds': [book_on], 'portfolioIds': [], 'pricingPolicy': base_policy}, timeout=TIMEOUT)
-    surf_cat = risk.call('portfolio/risk/catalog', {'context': retained, 'bookIds': [book_on], 'portfolioIds': [], 'pricingPolicy': surface_policy}, timeout=TIMEOUT)
+    base_cat = risk.call('portfolio/risk/catalog', {'context': retained, 'query': whole_scope_query(book_ids=[book_on]), 'pricingPolicy': base_policy}, timeout=TIMEOUT)
+    surf_cat = risk.call('portfolio/risk/catalog', {'context': retained, 'query': whole_scope_query(book_ids=[book_on]), 'pricingPolicy': surface_policy}, timeout=TIMEOUT)
     ng_factor = next(f for f in base_cat['factors'] if f['curves'] == ['nymex_ng'] and f['deliveryFrom'] == '2026-12-01')
 
     def risk_req(pricing: dict) -> dict:
-        body = {
-            "context": retained,
-            "bookIds": [book_on],
-            "portfolioIds": [],
-            "bumps": [
+        body = {"context": retained, "query": whole_scope_query(book_ids=[book_on]), "bumps": [
                 {
                     "factor": ng_factor["factor"],
                     "size": "0.50",
                     "convention": base_cat["bumpConvention"],
                 }
-            ],
-            "convention": base_cat["convention"],
-            "numericalPolicy": base_cat["numericalPolicy"],
-            "pricingPolicy": pricing,
-            "stress": [],
-            "detail": "holdings",
-        }
+            ], "convention": base_cat["convention"], "numericalPolicy": base_cat["numericalPolicy"], "pricingPolicy": pricing, "stress": [], "detail": "holdings"}
         # Surface-bound pricing values the options from their bound surface, so a request states the dynamics.
         if pricing["futuresOptions"]["scenarioPolicy"] == "vol_surface_bound_v1":
             body["volatilityDynamics"] = "sticky_strike_v1"
@@ -396,37 +382,14 @@ def run_checks(url, query, manifest, *, run_worker):
         {'target': vol_target, 'size': '0.10', 'convention': surf_cat['volatilityStressConventions']['relative']},
     ]
 
-    refused_vol_policy = risk.call('portfolio/risk', {
-        'context': retained, 'bookIds': [book_on], 'portfolioIds': [],
-        'bumps': [], 'volatilityBumps': vol_bumps,
-        'convention': base_cat['convention'], 'numericalPolicy': base_cat['numericalPolicy'],
-        'pricingPolicy': base_policy, 'stress': [], 'detail': 'holdings',
-    }, expected=422, timeout=TIMEOUT)
-    refused_stress_policy = risk.call('portfolio/risk', {
-        'context': retained, 'bookIds': [book_on], 'portfolioIds': [],
-        'bumps': [{'factor': ng_factor['factor'], 'size': '0.50', 'convention': base_cat['bumpConvention']}],
-        'volatilityStress': vol_stress,
-        'convention': base_cat['convention'], 'numericalPolicy': base_cat['numericalPolicy'],
-        'pricingPolicy': base_policy, 'stress': [], 'detail': 'holdings',
-    }, expected=422, timeout=TIMEOUT)
+    refused_vol_policy = risk.call('portfolio/risk', {'context': retained, 'query': whole_scope_query(book_ids=[book_on]), 'bumps': [], 'volatilityBumps': vol_bumps, 'convention': base_cat['convention'], 'numericalPolicy': base_cat['numericalPolicy'], 'pricingPolicy': base_policy, 'stress': [], 'detail': 'holdings'}, expected=422, timeout=TIMEOUT)
+    refused_stress_policy = risk.call('portfolio/risk', {'context': retained, 'query': whole_scope_query(book_ids=[book_on]), 'bumps': [{'factor': ng_factor['factor'], 'size': '0.50', 'convention': base_cat['bumpConvention']}], 'volatilityStress': vol_stress, 'convention': base_cat['convention'], 'numericalPolicy': base_cat['numericalPolicy'], 'pricingPolicy': base_policy, 'stress': [], 'detail': 'holdings'}, expected=422, timeout=TIMEOUT)
     check('volatilityBumps and volatilityStress are refused under option_implied_volatility_held_v1 with vol_surface_shock_policy',
           refused_vol_policy['code'] == 'vol_surface_shock_policy'
           and refused_stress_policy['code'] == 'vol_surface_shock_policy',
           (refused_vol_policy, refused_stress_policy))
 
-    vol_only_req = {
-        "context": retained,
-        "bookIds": [book_on],
-        "portfolioIds": [],
-        "bumps": [],
-        "volatilityBumps": vol_bumps,
-        "convention": surf_cat["convention"],
-        "numericalPolicy": surf_cat["numericalPolicy"],
-        "pricingPolicy": surface_policy,
-        "volatilityDynamics": "sticky_strike_v1",
-        "stress": [],
-        "detail": "holdings",
-    }
+    vol_only_req = {"context": retained, "query": whole_scope_query(book_ids=[book_on]), "bumps": [], "volatilityBumps": vol_bumps, "convention": surf_cat["convention"], "numericalPolicy": surf_cat["numericalPolicy"], "pricingPolicy": surface_policy, "volatilityDynamics": "sticky_strike_v1", "stress": [], "detail": "holdings"}
     vol_only = risk.call('portfolio/risk', vol_only_req, timeout=TIMEOUT)
     configured_vol_req = {
         **vol_only_req,
@@ -553,26 +516,13 @@ def run_checks(url, query, manifest, *, run_worker):
           and Decimal(fallback_pos_abs['values']['display']['vega']) == 0,
           (abs_tot, rel_tot, vol_only['optionWork']))
 
-    mixed_stressed_req = {
-        "context": retained,
-        "bookIds": [book_on],
-        "portfolioIds": [],
-        "bumps": [
+    mixed_stressed_req = {"context": retained, "query": whole_scope_query(book_ids=[book_on]), "bumps": [
             {
                 "factor": ng_factor["factor"],
                 "size": "0.50",
                 "convention": surf_cat["bumpConvention"],
             }
-        ],
-        "volatilityBumps": vol_bumps,
-        "volatilityStress": vol_stress,
-        "convention": surf_cat["convention"],
-        "numericalPolicy": surf_cat["numericalPolicy"],
-        "pricingPolicy": surface_policy,
-        "volatilityDynamics": "sticky_strike_v1",
-        "stress": [],
-        "detail": "holdings",
-    }
+        ], "volatilityBumps": vol_bumps, "volatilityStress": vol_stress, "convention": surf_cat["convention"], "numericalPolicy": surf_cat["numericalPolicy"], "pricingPolicy": surface_policy, "volatilityDynamics": "sticky_strike_v1", "stress": [], "detail": "holdings"}
     mixed_stressed = risk.call('portfolio/risk', mixed_stressed_req, timeout=TIMEOUT)
     stressed_base = Decimal(mixed_stressed['volatilityFactors'][0]['totals'][0]['values']['display']['base'])
     unstressed_base = Decimal(abs_tot['display']['base'])
@@ -598,25 +548,13 @@ def run_checks(url, query, manifest, *, run_worker):
     base_sigma = Decimal(v_in['value']).quantize(Decimal('0.01'))
 
     def joint_parent_req(parent_shift: str, child_shift: str) -> dict:
-        return {
-            "context": retained,
-            "bookIds": [book_on],
-            "portfolioIds": [],
-            "bumps": [],
-            "stress": [],
-            "volatilityStress": [
+        return {"context": retained, "query": whole_scope_query(book_ids=[book_on]), "bumps": [], "stress": [], "volatilityStress": [
                 {
                     "target": vol_target,
                     "size": parent_shift,
                     "convention": surf_cat["volatilityStressConventions"]["absolute"],
                 }
-            ],
-            "convention": surf_cat["convention"],
-            "numericalPolicy": surf_cat["numericalPolicy"],
-            "pricingPolicy": surface_policy,
-            "volatilityDynamics": "sticky_strike_v1",
-            "detail": "books",
-            "joint": {
+            ], "convention": surf_cat["convention"], "numericalPolicy": surf_cat["numericalPolicy"], "pricingPolicy": surface_policy, "volatilityDynamics": "sticky_strike_v1", "detail": "books", "joint": {
                 "convention": "portfolio_joint_risk_v1",
                 "scenarios": {
                     "id": "parent_vol_check",
@@ -640,8 +578,7 @@ def run_checks(url, query, manifest, *, run_worker):
                     ],
                 },
                 "derivatives": None,
-            },
-        }
+            }}
 
     joint_ok = risk.call('portfolio/risk', joint_parent_req('0.20', str(-(base_sigma + Decimal('0.05')))), timeout=TIMEOUT)
     joint_bad = risk.call('portfolio/risk', joint_parent_req('-0.20', str(-(base_sigma - Decimal('0.10')))), expected=422, timeout=TIMEOUT)
@@ -744,9 +681,7 @@ def run_checks(url, query, manifest, *, run_worker):
     # 6c. D512 Increment 5 (D528): per-slice parallel and model-parameter (a, b, c) vegas, b-stress + sticky-moneyness, refusals, and worker replay.
     import check_vol_surface_model_slice_vegas_api
     risk_ms, r_frame_ms, retained_ms = refresh_risk_client()
-    surf_cat_ms = risk_ms.call('portfolio/risk/catalog', {
-        'context': retained_ms, 'bookIds': [book_on], 'portfolioIds': [], 'pricingPolicy': surface_policy,
-    }, timeout=TIMEOUT)
+    surf_cat_ms = risk_ms.call('portfolio/risk/catalog', {'context': retained_ms, 'query': whole_scope_query(book_ids=[book_on]), 'pricingPolicy': surface_policy}, timeout=TIMEOUT)
     ng_factor_ms = next(f for f in surf_cat_ms['factors'] if f['curves'] == ['nymex_ng'] and f['deliveryFrom'] == '2026-12-01')
     check_vol_surface_model_slice_vegas_api.run_checks(
         risk=risk_ms, run_worker=run_worker, book_on=book_on,
@@ -791,9 +726,7 @@ def run_checks(url, query, manifest, *, run_worker):
           f"'id',gen_random_uuid(),'source_revision_id',o.source_revision_id||'_rev2','received_at',clock_timestamp(),'value',o.value+0.001))).* "
           f"FROM market_data.observations o WHERE(o.catalog_id,o.id)=('{catalog}','{one_input}');")
     risk2, r_frame2, retained2 = refresh_risk_client()
-    refused_stale = risk2.call('portfolio/risk/catalog', {
-        'context': retained2, 'bookIds': [book_on], 'portfolioIds': [], 'pricingPolicy': surface_policy,
-    }, expected=422, timeout=TIMEOUT)
+    refused_stale = risk2.call('portfolio/risk/catalog', {'context': retained2, 'query': whole_scope_query(book_ids=[book_on]), 'pricingPolicy': surface_policy}, expected=422, timeout=TIMEOUT)
     check('revised surface input observation refuses vol_surface_bound_v1 with vol_surface_stale',
           refused_stale['code'] == 'vol_surface_stale', refused_stale)
 

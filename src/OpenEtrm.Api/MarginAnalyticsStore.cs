@@ -20,8 +20,7 @@ public sealed record MarginCatalogRequest(
 public sealed record MarginEvaluateRequest(
     [property: JsonRequired] FuturesReadRequest Context,
     [property: JsonRequired] string Methodology,
-    ImmutableArray<Guid>? BookIds = null,
-    ImmutableArray<Guid>? PortfolioIds = null,
+    [property: JsonRequired] JsonElement Query,
     bool GrossPositionMargined = false,
     string? ShockFraction = null,
     string? MaintenanceRatio = null,
@@ -145,7 +144,8 @@ public sealed record MarginEvaluateResponse(
     ImmutableArray<MarginCurrencySummaryView> CurrencySummaries,
     ImmutableArray<MarginContractAttributionView> Contracts,
     ImmutableArray<MarginComponentLineView> Components,
-    ImmutableArray<MarginExcludedPositionView> ExcludedPositions);
+    ImmutableArray<MarginExcludedPositionView> ExcludedPositions,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TradeQueryCoverage? QueryCoverage = null);
 
 internal sealed class MarginAnalyticsStore(PreviewDatabase database, FuturesStore futuresStore)
 {
@@ -268,9 +268,8 @@ internal sealed class MarginAnalyticsStore(PreviewDatabase database, FuturesStor
                 new EvaluateIsoFtrCreditRequest(
                     request.Context,
                     request.Methodology,
+                    request.Query,
                     request.IsoMarketCode,
-                    request.BookIds,
-                    request.PortfolioIds,
                     request.IsoAccountId,
                     request.ParameterSetVersion,
                     request.MinimumPerMwhFloor,
@@ -281,20 +280,19 @@ internal sealed class MarginAnalyticsStore(PreviewDatabase database, FuturesStor
                 ct);
         }
 
-        var snap = await futuresStore.ReadValuedPositions(
-            connection, data, frame,
-            request.BookIds ?? [],
-            request.PortfolioIds ?? [],
-            ct);
+        var parsedQuery = TradeQuery.Parse(request.Query, TradeQueryRegistry.Default.ProductCodes);
+        var resolution = await TradeQueryStore.Resolve(connection, database.Manifest.CatalogId, parsedQuery, TradeQueryRegistry.Default, ct);
+        var snap = await futuresStore.ReadValuedPositions(connection, data, frame, resolution, ct);
 
         RequireExactCurrencyReferences(snap.Positions.Select(p => (p.CurrencyCode, p.Binding.Quote.Currency)));
-        return request.Methodology switch
+        var evaluated = request.Methodology switch
         {
             "NativeScenarioScan" => await EvaluateNativeScenarioScan(connection, snap, frame, exactContext, request, ct),
             "LocalSpanRiskArray" => await EvaluateLocalSpan(connection, snap, frame, exactContext, request, ct),
             "BcbsIoscoSchedule" => await EvaluateBcbsIoscoSchedule(snap, frame, exactContext, request, ct),
             _ => throw new MarketDataException("margin_policy_unsupported", $"Unsupported margin methodology '{request.Methodology}'.")
         };
+        return evaluated with { QueryCoverage = resolution.ToCoverage() };
     }
 
     internal async Task<(ImmutableArray<MarginCurrencySummaryView> Summaries, ImmutableArray<MarginContractAttributionView> Contracts, ImmutableArray<MarginExcludedPositionView> Excluded)>

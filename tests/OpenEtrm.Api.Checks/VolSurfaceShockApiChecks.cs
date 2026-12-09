@@ -212,7 +212,7 @@ internal static class VolSurfaceShockApiChecks
         var policy = new PortfolioValuationPolicy(CurveModel.NumericalPolicy, RiskEngine.ExactNumericalPolicy,
             FuturesRisk.Implementation, SwapStore.Convention, "rate_zero_curve_v1", "log_linear_discount_v1",
             QuoteBump.Convention, "trading_tick", 1, "estimate_until_actual_v1", FuturesOptionValuationPolicy.SurfaceBound);
-        var plain = new PortfolioRiskRequest(ctx, [Guid.NewGuid()], [], [], PortfolioRiskPreview.Convention,
+        var plain = new PortfolioRiskRequest(ctx, TradeQuery.WholeScope([Guid.NewGuid()], []), [], PortfolioRiskPreview.Convention,
             RiskEngine.ExactNumericalPolicy, policy, "holdings", []);
         var plainJson = JsonSerializer.Serialize(plain, RiskJobs.Json);
         if (plainJson.Contains("volatilityBumps", StringComparison.Ordinal) || plainJson.Contains("volatilityStress", StringComparison.Ordinal))

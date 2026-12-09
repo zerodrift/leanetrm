@@ -9,7 +9,7 @@ from decimal import Decimal
 from fractions import Fraction
 from statistics import NormalDist
 from uuid import uuid4
-from preview_client import PreviewClient
+from preview_client import PreviewClient, explicit_trades_query, whole_scope_query
 from preview_fixture import futures_brokers
 
 POLICY='explicit_paid_cash_nominal_due_v1'
@@ -247,7 +247,7 @@ def run_checks(url,query,manifest,verify_persistence=None):
     # calendar day is counted on, and one that names none is refused. Nothing fills a clock in.
     assert 'close' not in earlier,earlier
     one_day=dict(mode='one_calendar_day_model_decay_v1',policy=policies['clockPolicy'],clock=ny_clock)
-    request=dict(opening=endpoint(earlier),closing=endpoint(frame),knownAt=cutoff,bookIds=[book],portfolioIds=[],tradeIds=[booked['tradeId']],
+    request=dict(opening=endpoint(earlier),closing=endpoint(frame),knownAt=cutoff,query=explicit_trades_query([booked['tradeId']],book_ids=[book]),
                  accountingPolicy=policies['accounting'],attributionPolicy=policies['attribution'],factorPolicy=policies['factors'],factorBump=policies['factorBump']['offered'],time=one_day)
     assert c.call('portfolio/pnl/run',{**request,'time':{**one_day,'clock':None}},expected=422)['code']=='pnl_time_policy'
     run=c.call('portfolio/pnl/run',request,timeout=300);assert run['saveRefusal'] is None
@@ -318,7 +318,7 @@ def run_checks(url,query,manifest,verify_persistence=None):
                                   side='buy',lots='1',premium='1',premiumPaymentDate=earlier['at'][:10],premiumStyle='premium_paid_up_front',**early_parties))
     cutoff=c.call('options/catalog',context)['context']['knownAt']
     c.call('profile',{'profile':'risk'})
-    request={**request,'knownAt':cutoff,'tradeIds':[held['tradeId']]}
+    request={**request,'knownAt':cutoff,'query':explicit_trades_query([held['tradeId']],book_ids=[book])}
     continuing=c.call('portfolio/pnl/run',request,timeout=300)['report']
     assert {p['state'] for p in continuing['positions']}=={'continuing'}
     assert continuing['factors'] and continuing['time']['status']=='complete',continuing['time']
@@ -361,9 +361,9 @@ def run_checks(url,query,manifest,verify_persistence=None):
     alone=c.call('options/book',dict(operationId=str(uuid4()),**early_context,**futures_brokers(early_parties),bookId=own_book,series=on['series'],definitionRevisionId=on['definitionRevisionId'],
                                    side='buy',lots='1',premium='1',premiumPaymentDate=earlier['at'][:10],premiumStyle='premium_paid_up_front',**early_parties))
     c.call('profile',{'profile':'risk'})
-    in_book={**request,'knownAt':c.call('options/catalog',context)['context']['knownAt'],'bookIds':[own_book]}
-    whole_run=c.call('portfolio/pnl/run',{**in_book,'tradeIds':None},timeout=300);whole=whole_run['report']
-    named_trade=c.call('portfolio/pnl/run',{**in_book,'tradeIds':[alone['tradeId']]},timeout=300)['report']
+    in_book={**request,'knownAt':c.call('options/catalog',context)['context']['knownAt']}
+    whole_run=c.call('portfolio/pnl/run',{**in_book,'query':whole_scope_query(book_ids=[own_book]),'endpointQueryPolicy':'union_with_reclassified'},timeout=300);whole=whole_run['report']
+    named_trade=c.call('portfolio/pnl/run',{**in_book,'query':explicit_trades_query([alone['tradeId']],book_ids=[own_book])},timeout=300)['report']
     assert whole_run['saveRefusal'] is None and whole_run['artifact'],whole_run['saveRefusal']
     assert whole['scope']['tradeSelection']=='All trades in the selected books' and named_trade['scope']['tradeSelection']=='Selected trades',whole['scope']
     assert {p['position']['tradeId'] for p in whole['positions']}=={alone['tradeId']} and {p['state'] for p in whole['positions']}=={'continuing'},whole['positions']
@@ -404,7 +404,7 @@ def run_checks(url,query,manifest,verify_persistence=None):
                                        carrying='nominal_mark_v1'),held_from['at'],policy=f"'{title_policy}',1")
     def whole_books(opening,closing,books):
         return {**request,'knownAt':c.call('options/catalog',context)['context']['knownAt'],'opening':endpoint(opening),'closing':endpoint(closing),
-                'bookIds':books,'tradeIds':None}
+                'query':whole_scope_query(book_ids=books),'endpointQueryPolicy':'union_with_reclassified'}
     def refused_for_owned_gas(opening,closing):
         refused=c.call('portfolio/pnl/run',whole_books(opening,closing,[gas_book]),expected=422)
         assert refused['code']=='gas_owned_policy_required' and 'does not value' in refused['message'] and 'Name the trades' in refused['message'],refused
@@ -425,7 +425,8 @@ def run_checks(url,query,manifest,verify_persistence=None):
     refused_for_owned_gas(between,frame)
     # A run that names its trades covers those trades alone and claims nothing about the books' gas, at a date that holds
     # the gas and none of them as at one that holds both.
-    by_trade=c.call('portfolio/pnl/run',{**whole_books(held_from,frame,[gas_book]),'tradeIds':[later[0]['tradeId']]},timeout=300)['report']
+    by_trade_req={k:v for k,v in whole_books(held_from,frame,[gas_book]).items() if k!='endpointQueryPolicy'}
+    by_trade=c.call('portfolio/pnl/run',{**by_trade_req,'query':explicit_trades_query([later[0]['tradeId']],book_ids=[gas_book])},timeout=300)['report']
     assert {p['position']['tradeId'] for p in by_trade['positions']}=={later[0]['tradeId']} and {p['state'] for p in by_trade['positions']}=={'new'},by_trade['positions']
     # Books with no gas pass the proof at a date with no trades: that date is reported empty and the trade as new.
     without_gas=c.call('portfolio/pnl/run',whole_books(earlier,frame,[later_book]),timeout=300)
@@ -453,7 +454,7 @@ def run_checks(url,query,manifest,verify_persistence=None):
     assert len(strip)==3,len(strip)
     cutoff=c.call('options/catalog',context)['context']['knownAt']
     c.call('profile',{'profile':'risk'})
-    strip_scope={**request,'knownAt':cutoff,'tradeIds':[t['tradeId'] for t in strip]}
+    strip_scope={**request,'knownAt':cutoff,'query':explicit_trades_query([t['tradeId'] for t in strip],book_ids=[book])}
     wide=c.call('portfolio/pnl/run',strip_scope,timeout=300)
     offered=policies['factorBump']['offered']
     strip_report=wide['report'];check_option_strip(strip_report,earlier,frame,months,centres,offered)
@@ -504,7 +505,7 @@ def run_checks(url,query,manifest,verify_persistence=None):
              for contract in chosen]
     cutoff=c.call('options/catalog',context)['context']['knownAt']
     c.call('profile',{'profile':'risk'})
-    refused=c.call('portfolio/pnl/run',{**request,'knownAt':cutoff,'tradeIds':[future['tradeId'] for future in futures]},expected=422)
+    refused=c.call('portfolio/pnl/run',{**request,'knownAt':cutoff,'query':explicit_trades_query([future['tradeId'] for future in futures],book_ids=[book])},expected=422)
     counted=re.fullmatch(r'This scope has (\d+) price factors\. The opening-Greeks explanation covers at most 16; choose a smaller scope\.',refused['message'])
     assert refused['code']=='pnl_factor_limit' and counted and int(counted.group(1))>16,refused
     print('PASS P&L factor limit: a scope priced on more factors than one report explains is refused before pricing, with its count.',flush=True)

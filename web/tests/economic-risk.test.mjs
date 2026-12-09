@@ -22,14 +22,18 @@ test('an economic report cannot hide a missing owner, substitute the source or b
  assert.throws(()=>validateEconomicReport(duplicate),/inconsistent/);
 });
 test('economic command restoration keeps the exact owned request and refuses unrelated writes and missing explicit choices',()=>{
- const report=economicReport(),request={context:report.source,bookIds:report.bookIds,bumps:[],stress:[],economic:report.request};
+ const report=economicReport(),query={version:1,mode:'query',scope:{portfolioIds:[],bookIds:[]}};
+ const request={context:report.source,query,bumps:[],stress:[],economic:report.request};
  const command={operationId:'original-operation',path:'portfolio/risk/jobs',body:{request},uncertain:true};assert.deepEqual(restoreEconomicCommand(command),command);
  const restored=restoreEconomicCommand(command);restored.body.request.context.snapshotId='changed';assert.equal(command.body.request.context.snapshotId,'source-snapshot');
  for(const path of ['lifecycle/execute','portfolio/risk','other/write'])assert.equal(restoreEconomicCommand({...command,path}),undefined);
  const absent=structuredClone(command);delete absent.body.request.economic.history;assert.equal(restoreEconomicCommand(absent),undefined);
+ const noQuery=structuredClone(command);delete noQuery.body.request.query;assert.equal(restoreEconomicCommand(noQuery),undefined);
+ const badQuery=structuredClone(command);badQuery.body.request.query={version:2,mode:'query'};assert.equal(restoreEconomicCommand(badQuery),undefined);
 });
 test('a new economic calculation must answer its submitted complete source even when another report is internally consistent',()=>{
- const report=economicReport(),request={context:report.source,bookIds:report.bookIds,portfolioIds:[],tradeIds:report.tradeIds,pricingPolicy:report.pricingPolicy,convention:report.convention,economic:report.request};
+ const report=economicReport(),query={version:1,mode:'query',scope:{portfolioIds:[],bookIds:[]}};
+ const request={context:report.source,query,pricingPolicy:report.pricingPolicy,convention:report.convention,economic:report.request};
  const source={engineVersion:report.engineVersion,horizon:report.horizon,books:report.books};
  requireEconomicCalculationReceipt(report,request,source,report.engineVersion);
  for(const change of [r=>{r.snapshotId='another';r.source.snapshotId='another';},r=>{r.request.policy.confidence='0.95';},r=>r.pricingPolicy={convention:'other'},

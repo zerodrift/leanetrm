@@ -4,7 +4,7 @@ from fractions import Fraction
 from uuid import uuid4
 import json
 from contextlib import contextmanager
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, initial_frame, whole_scope_query
 from preview_fixture import trade_booking
 from synthetic_side_calendars import side_calendar_policy
 
@@ -83,11 +83,10 @@ def run_checks(url, query, manifest, *, run_worker, run_browser=None, run_assist
     retained = {**shared, 'knowledgeMode': 'retained', 'contextId': position['context']['contextId']}
     c.call('profile', {'profile': 'risk'})
     c.select_inputs(position['context'])
-    risk = c.call('portfolio/risk/catalog', dict(context=retained, bookIds=[body['bookId']], portfolioIds=[]))
+    risk = c.call('portfolio/risk/catalog', dict(context=retained, query=whole_scope_query(book_ids=[body['bookId']])))
     bumps = [dict(factor=next(f['factor'] for f in risk['factors'] if name in f['curves']), size='1', convention=risk['bumpConvention'])
              for name in ('synthetic_crude_forward', 'synthetic_crude_forecast')]
-    request = dict(context=retained, bookIds=[body['bookId']], portfolioIds=[], bumps=bumps, convention=risk['convention'],
-                   numericalPolicy=risk['numericalPolicy'], pricingPolicy=risk['pricingPolicy'], stress=[])
+    request = dict(context=retained, query=whole_scope_query(book_ids=[body['bookId']]), bumps=bumps, convention=risk['convention'], numericalPolicy=risk['numericalPolicy'], pricingPolicy=risk['pricingPolicy'], stress=[])
     report = c.call('portfolio/risk', request)
     for factor, delta in zip(report['factors'], (1000, -1000)):
         position = next(p for p in factor['positions'] if p['tradeId'] == booked['tradeId'])

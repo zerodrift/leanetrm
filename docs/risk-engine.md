@@ -549,33 +549,44 @@ generation govern execution and publication, including revoke/restore changes.
 Neither a job identifier nor a cached result grants access. Calculation failures
 remain failures and cannot become zero exposure or complete portfolio totals.
 
-### Individual trade scope (D292)
+### Server-side Trade Query scope (D292, superseded by D580 Phase 3)
 
-Catalog and calculation requests accept optional `tradeIds`. Absent or null
-preserves whole-book behavior and the legacy retained JSON shape. A nonempty
-array selects at most 256 distinct, nonzero trade IDs within the selected
-portfolio/book intersection and exact retained context. Empty, duplicate,
-unknown or out-of-scope IDs refuse with `risk_trade_scope`; nothing widens to
-all trades. Scope discovery accepts `{context, bookIds, portfolioIds, tradeIds,
-offset, limit}` with pages of 1–100 rows. It returns parent books, trade choices,
-selected choices even outside the page, availability, total and next offset.
-Availability describes readable booking identity, not successful valuation.
+Risk scope discovery, catalog, pricing setup, calculation, statistical,
+historical, Monte Carlo, economic, and queued job requests accept a required
+canonical `query` (`trade_query_v1`, see [trade-query.md](trade-query.md)) in
+either dynamic predicate mode (`mode: "query"`) or explicit trade-list mode
+(`mode: "explicit_trades"`, selecting 1 to `100,000` distinct nonzero trade IDs
+within the authorized portfolio/book intersection at the active D375 context).
+Legacy standalone `bookIds`/`portfolioIds`/`tradeIds` request properties are
+refused with `400 request_format` (single D541 cutover). Empty, duplicate,
+unknown, or out-of-scope selectors refuse explicitly without widening scope.
+Scope discovery (`POST /api/portfolio/risk/scope`) accepts `{context, query,
+offset, limit}` with pages of 1–100 rows and returns parent books, matched trade
+choices, selected explicit trades, availability, total, next offset, and
+`queryCoverage` (including Decision #6 `omittedProducts` notices). Availability
+describes readable booking identity, not successful valuation.
 
-Selection occurs before terms, required-source checks, market preparation and
-PV, including unvalued-position retries. Every selected trade contributes all
-its held bindings or explicit valuation exclusions; a missing trade cannot
-silently disappear. Futures, swaps/heat-rate, PPAs, physical gas/crude/LNG and
-futures options share this selection contract. Factors still come from the selected
-instruments' declared shared dependencies, with no browser financial logic.
+Resolution occurs before terms, required-source checks, market preparation and
+PV, including unvalued-position retries. Every matched trade contributes all its
+held bindings or explicit valuation exclusions; a missing trade cannot silently
+disappear. Whole-book-only pricing policies (such as `GasOwned`) require
+`isWholeBookScope == true` and refuse filtered or explicit-trade queries with
+`422 gas_owned_scope`. Factors still come from the matched instruments' declared
+shared dependencies, with no browser financial logic.
 
-The request, retained frame scope and completed report capture the same trade
-IDs. Worker replay verifies their agreement; existing multipart scope equality
-prevents parts from mixing subsets. Legacy all-trade parts retain their original
-shape and can continue without rewriting historical frames. Migration 0169 adds
-selected complete-source reads and a minimal PPA identity projection fenced by
-current authority, bound history and an active worker claim. It grants no direct
-worker access to PPA booking rows. Existing installations require a separately
-qualified schema release; local checks do not establish production deployment.
+Migrations `0544_risk_job_trade_query.sql` and `0545_gas_trade_query_ceiling.sql`
+add `query_json`, `predicate_digest`, and `resolved_set_sha256` on `risk.jobs`
+plus the immutable `risk.job_trades(job_id, trade_id, revision)` snapshot table,
+`risk.submit_portfolio_query`, lease-fenced `risk.worker_job_trades`,
+owner-gated `risk.read_job_query`, exact-FK `risk.run_definition_portfolios`,
+canonical `risk.run_definition_versions.query_json` conversion, and lifted
+`100,000`-trade ceilings across remaining Gas helpers. `RiskWorker` verifies the
+persisted predicate digest and resolved `(trade_id, revision)` set digest
+against its bound read before repricing, failing with `risk_trade_scope` on any
+mismatch. Pre-cutover `risk.jobs` rows keep `NULL` query columns and replay
+read-only (with `queryCoverage: null`) without rewriting retained evidence.
+Existing installations require a separately qualified schema release; local
+checks do not establish production deployment.
 
 ## Workers and horizontal execution
 

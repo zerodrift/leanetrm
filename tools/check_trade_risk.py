@@ -4,10 +4,15 @@ from fractions import Fraction
 from decimal import Decimal
 
 
+from preview_client import explicit_trades_query
+
+
 def selected_scope(client, request, trade, whole, *, run_worker=None, bindings=None, timeout=60):
-    catalog = client.call('portfolio/risk/catalog', {key: request[key] for key in ('context', 'bookIds', 'portfolioIds')} | {'tradeIds': [trade]}, timeout=timeout)
+    base_scope = request['query']['scope']
+    trade_query = explicit_trades_query([trade], book_ids=base_scope.get('bookIds', ()), portfolio_ids=base_scope.get('portfolioIds', ()))
+    catalog = client.call('portfolio/risk/catalog', {'context': request['context'], 'query': trade_query}, timeout=timeout)
     factor = catalog['factors'][0]
-    selected = {**request, 'tradeIds': [trade], 'pricingPolicy': catalog['pricingPolicy'],
+    selected = {**request, 'query': trade_query, 'pricingPolicy': catalog['pricingPolicy'],
                 'bumps': [{'factor': factor['factor'], 'size': request['bumps'][0]['size'], 'convention': catalog['bumpConvention']}]}
     report = client.call('portfolio/risk', selected, timeout=timeout)
     expected = {p['bindingId']: p['values']['base'] for p in whole['factors'][0]['positions'] if p['tradeId'] == trade}
@@ -18,11 +23,11 @@ def selected_scope(client, request, trade, whole, *, run_worker=None, bindings=N
         assert {p['bindingId'] for p in actual} == set(bindings), 'Selecting a trade includes every instrument binding'
     if run_worker is not None:
         job = client.call('portfolio/risk/jobs', {'requestId': str(uuid4()), 'request': selected}, timeout=timeout)
-        assert job['scope']['tradeIds'] == [trade]
+        assert job['scope']['query']['tradeIds'] == [trade]
         run_worker()
         done = client.call('portfolio/risk/jobs/' + job['id'], timeout=timeout)
         assert done['state'] == 'completed', done.get('error')
-        assert done['scope']['tradeIds'] == [trade] and done['result']['tradeIds'] == [trade]
+        assert done['scope']['query']['tradeIds'] == [trade] and done['result']['tradeIds'] == [trade]
         assert done['result']['factors'] == report['factors'] and done['result']['excludedPositions'] == report['excludedPositions']
     joint_scope(client, selected, report, run_worker=run_worker, timeout=timeout)
     print('PASS selected trade scope: ' + report['inputs']['positions'][0]['instrumentType'] + ', exact held bindings and base value' + ('; retained worker parity' if run_worker is not None else ''), flush=True)
@@ -31,6 +36,7 @@ def selected_scope(client, request, trade, whole, *, run_worker=None, bindings=N
 def joint_scope(client, selected, oracle, *, run_worker=None, timeout=60):
     """Shared named/FD PV oracles exercise every selected product, including nonlinear options."""
     bump = selected['bumps'][0]
+    expected_trades = selected['query']['tradeIds']
     shifts = [{'factor': bump['factor'], 'size': size, 'convention': 'absolute_curve_coordinate_parent_additive_v1'}
               for size in (bump['size'], format(-Decimal(bump['size']), 'f'))]
     zero = {'absolute': '0', 'relative': '0'}
@@ -45,8 +51,8 @@ def joint_scope(client, selected, oracle, *, run_worker=None, timeout=60):
     for contract in contracts:
         request = {**selected, 'bumps': [], 'joint': contract}
         result = client.call('portfolio/risk', request, timeout=timeout)
-        assert 'factors' not in result and result['tradeIds'] == selected['tradeIds']
-        assert {p['tradeId'] for p in result['inputs']['positions']} == set(selected['tradeIds'])
+        assert 'factors' not in result and result['tradeIds'] == expected_trades
+        assert {p['tradeId'] for p in result['inputs']['positions']} == set(expected_trades)
         for sample in result['joint']['samples']:
             assert len(sample['positions']) == len(expected)
             for p in sample['positions']:
@@ -65,7 +71,7 @@ def joint_scope(client, selected, oracle, *, run_worker=None, timeout=60):
             run_worker()
             done = client.call('portfolio/risk/jobs/' + job['id'], timeout=timeout)
             assert done['state'] == 'completed', done.get('error')
-            assert done['scope']['tradeIds'] == selected['tradeIds'] and done['result']['tradeIds'] == selected['tradeIds']
+            assert done['scope']['query']['tradeIds'] == expected_trades and done['result']['tradeIds'] == expected_trades
             for key in ('samples', 'derivatives', 'baseTotals'):
                 assert done['result']['joint'][key] == result['joint'][key]
     print('PASS joint named/Greek selected-trade PV oracles: ' + oracle['inputs']['positions'][0]['instrumentType'] +

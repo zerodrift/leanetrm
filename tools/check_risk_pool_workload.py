@@ -104,12 +104,13 @@ def run(manifest, query, admin, risk, worker, barrier):
 
     # Every native factor, using the UI's advertised part size. The complete
     # ladder need not fit the HTTP request limit in a single envelope.
-    scope={key:base[key] for key in ('context','bookIds','portfolioIds')}
+    from preview_client import whole_scope_query
+    scope={key:base[key] for key in ('context','query')}
     catalog=risk.call('portfolio/risk/catalog',scope)
-    candidates=[(book['bookId'],risk.call('portfolio/risk/catalog',{**scope,'bookIds':[book['bookId']]})) for book in catalog['books']]
+    candidates=[(book['bookId'],risk.call('portfolio/risk/catalog',{**scope,'query':whole_scope_query(book_ids=[book['bookId']])})) for book in catalog['books']]
     book,catalog=max(candidates,key=lambda candidate:(len(candidate[1]['factors']),candidate[0]))
-    scope={**scope,'bookIds':[book]}
-    ladder={**base,'bookIds':[book],'detail':'books','bumps':[
+    scope={**scope,'query':whole_scope_query(book_ids=[book])}
+    ladder={**base,'query':whole_scope_query(book_ids=[book]),'detail':'books','bumps':[
         {'factor':factor['factor'],'size':'0.1','convention':catalog['bumpConvention']} for factor in catalog['factors']]}
     assert len(ladder['bumps'])>1,'The complete-book fixture must exercise multiple native factors'
     part_size=catalog['limits']['maxHoldingsBumps']
@@ -118,7 +119,7 @@ def run(manifest, query, admin, risk, worker, barrier):
 
     # Full-PV Monte Carlo across all fixture books. The policy is explicit and
     # retained; neither the worker count nor the batch changes a draw's address.
-    full_scope={key:base[key] for key in ('context','bookIds','portfolioIds')}
+    full_scope={key:base[key] for key in ('context','query')}
     all_factors=risk.call('portfolio/risk/catalog',full_scope)
     history=risk.call('portfolio/risk/history',{'scope':full_scope,'pricingPolicy':all_factors['pricingPolicy'],
         'policy':{**all_factors['history']['profile'],'minimumSamples':10},

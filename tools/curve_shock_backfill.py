@@ -6,7 +6,7 @@ import argparse
 from collections.abc import Sequence
 from uuid import uuid4
 
-from preview_client import PreviewClient
+from preview_client import PreviewClient, whole_scope_query
 
 
 def missing_owners(catalog):
@@ -40,15 +40,11 @@ def backfill(
 
     catalog = client(reader).call(
         "portfolio/risk/catalog",
-        {
-            "context": {
+        {"context": {
                 "snapshotId": snapshot_id,
                 "convention": "trading_workspace_v1",
                 "knowledgeMode": "current",
-            },
-            "bookIds": list(books),
-            "portfolioIds": [],
-        },
+            }, "query": whole_scope_query(book_ids=list(books))},
     )
     owners = missing_owners(catalog)
     if not owners:

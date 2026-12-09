@@ -5,7 +5,7 @@ by the demo operator and the demo Trader. Each role is then run as one person ag
 import json
 from uuid import uuid4
 from gas_park_loan_fixture import ParkLoanFixture, literal, rejected
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, initial_frame, whole_scope_query
 
 # The preview's built-in people hold one role each; every other role gets a person created for it.
 BUILT_IN = dict(viewer='viewer', market_data_editor='editor', market_data_approver='approver', trader='trader',
@@ -194,7 +194,7 @@ def run_checks(url, query, manifest):
                                                      effectiveAt='2020-12-18T00:00:00Z')))
         else:
             check(role + ' cannot set up owned gas', refused('lifecycle/gas/configure', account, 'gas_owned_denied'))
-        pricing = dict(context=positions(frame)['context'], bookIds=[book], portfolioIds=[])
+        pricing = dict(context=positions(frame)['context'], query=whole_scope_query(book_ids=[book]))
         if 'gas_pricing' in may:
             check(role + ' is offered the pricing policy that includes independent gas holdings',
                   {c['id'] for c in client.call('portfolio/risk/setup', pricing)['pricingPolicies']} == {'base', 'surface-bound-v1', 'curve-heat-rate-v1', 'surface-curve-heat-rate-v1', 'native-gas-v1', 'native-gas-curve-heat-rate-v1'})

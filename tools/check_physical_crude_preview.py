@@ -3,7 +3,7 @@ from collections.abc import Callable
 from decimal import Decimal
 from uuid import uuid4
 
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, initial_frame, whole_scope_query
 from preview_fixture import trade_booking
 
 
@@ -81,7 +81,7 @@ def run_checks(url, query, manifest):
     other=next(book['id'] for book in catalog['books'] if book['id']!=body['bookId'])
     assert c.call('trading/positions',{**positions, 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [other]}}})['positions']==[]
     c.call('profile',{'profile':'risk'})
-    risk=c.call('portfolio/risk/catalog',{'context':shared,'bookIds':[],'portfolioIds':[]})
+    risk=c.call('portfolio/risk/catalog',{'context': shared, 'query': whole_scope_query()})
     assert any(measure['measure']=='crude_contractual_present_value' for measure in risk['measures'])
     other_grant=str(uuid4())
     query(f"INSERT INTO security.role_grants SELECT '{other_grant}',principal_id,'a0000000-0000-0000-0000-000000000002','{manifest['tenantId']}','{manifest['workspaceId']}',clock_timestamp()-interval '1 minute',clock_timestamp()+interval '1 hour',false FROM security.identity_bindings WHERE issuer='https://preview.invalid' AND subject='viewer';")

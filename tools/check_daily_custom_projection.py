@@ -4,7 +4,7 @@ from copy import deepcopy
 from fractions import Fraction
 from uuid import uuid4
 
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, initial_frame, whole_scope_query
 from preview_fixture import trade_booking
 from check_portfolio_risk import financial
 
@@ -80,10 +80,8 @@ def run_checks(url, manifest, query, run_worker):
         assert rejected['code'] in ('custom_projection','custom_curve_definition','curve_coverage'),rejected
     client.call('profile',{'profile':'risk'})
     selected={**context,'convention':'trading_workspace_v1'}
-    catalog=client.call('portfolio/risk/catalog',{'context':selected,'bookIds':[terms['bookId']],'portfolioIds':[]})
-    request={'context':{**selected,'knowledgeMode':'retained','contextId':catalog['context']['contextId']},'bookIds':[terms['bookId']],
-        'portfolioIds':[],'detail':'holdings','convention':catalog['convention'],'numericalPolicy':catalog['numericalPolicy'],'pricingPolicy':catalog['pricingPolicy'],
-        'stress':[]}
+    catalog=client.call('portfolio/risk/catalog',{'context': selected, 'query': whole_scope_query(book_ids=[terms['bookId']])})
+    request={'context': {**selected,'knowledgeMode':'retained','contextId':catalog['context']['contextId']}, 'query': whole_scope_query(book_ids=[terms['bookId']]), 'detail': 'holdings', 'convention': catalog['convention'], 'numericalPolicy': catalog['numericalPolicy'], 'pricingPolicy': catalog['pricingPolicy'], 'stress': []}
     factors=[f for f in catalog['factors'] if 'ng_daily' in f['curves'] and f['contractId'] in {c['id'] for c in contracts}]
     assert len(factors)==31
     exposures=[]
@@ -134,7 +132,7 @@ def run_checks(url, manifest, query, run_worker):
     partial_expected=60+sum(prices[c['id']] for c in contracts[3:])
     assert Fraction(partly_fixed['valuation']['presentValue'])==partial_expected
     client.call('profile',{'profile':'risk'})
-    partial_scope={'context':{**later_context,'convention':'trading_workspace_v1'},'bookIds':[daily_book],'portfolioIds':[]}
+    partial_scope={'context': {**later_context,'convention':'trading_workspace_v1'}, 'query': whole_scope_query(book_ids=[daily_book])}
     partial_catalog=client.call('portfolio/risk/catalog',partial_scope)
     assert len(partial_catalog['factors'])==28
     partial_request={**request,**partial_scope,'context':{**partial_scope['context'],'knowledgeMode':'retained','contextId':partial_catalog['context']['contextId']},
@@ -176,7 +174,7 @@ def run_checks(url, manifest, query, run_worker):
         'floating':{**terms['floating'],'curve':monthly['curve'],'index':monthly['index'],'resetFrequency':'monthly','averagingMethod':'none','customProjection':scalar}})
     smaller_trade=client.call('swaps/book',{**terms,'bookId':overlap_book,'operationId':str(uuid4()),'floating':{**terms['floating'],'customProjection':smaller_reference}})
     client.call('profile',{'profile':'risk'})
-    scope={'context':{**context,'convention':'trading_workspace_v1'},'bookIds':[overlap_book],'portfolioIds':[]}
+    scope={'context': {**context,'convention':'trading_workspace_v1'}, 'query': whole_scope_query(book_ids=[overlap_book])}
     directory=client.call('portfolio/risk/catalog',scope)
     overlapping={**request,**scope,'context':{**scope['context'],'knowledgeMode':'retained','contextId':directory['context']['contextId']},
         'bumps':[{'factor':directory['factors'][0]['factor'],'size':'0.1','convention':directory['bumpConvention']}]}

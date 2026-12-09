@@ -218,9 +218,10 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
   "!document.querySelector('#nav-margin').hidden&&document.querySelector('#error').hidden");
  await click('#nav-margin');
  await wait("!document.querySelector('#margin-page').hidden&&!!document.querySelector('[data-margin=\"evaluate-submit\"]')&&"+idle,20000);
- const marginBook=await evaluate("Array.from(document.querySelector('[data-margin=\"scope\"]').options).find(o=>o.value.startsWith('book:')&&o.textContent.startsWith('Book A ·'))?.value||''");
+ const marginBook=await evaluate("Array.from(document.querySelector('#margin-books').options).find(o=>o.textContent.startsWith('Book A'))?.value||''");
  if(!marginBook)throw Error('Expected Book A margin scope');
- await set('[data-margin="scope"]',marginBook);
+ await evaluate(`(()=>{const s=document.querySelector('#margin-books');for(const o of s.options)o.selected=o.value===${JSON.stringify(marginBook)};s.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ await click('#margin-scope-apply');await wait(idle,15000);
 
  // 1) Futures Scenario Scan (PV) with explicit 0.10 shock and 0.90 maintenance ratio
  await set('[data-margin="param-shock"]','0.10');

@@ -100,7 +100,7 @@ internal static class GasKnownCashoutChecks
                         throw new Exception("The unpaid future-due cash endpoint must retain its one exact captured currency curve.");
                     await EconomicRiskNativeChecks.VerifyGasSamples(database,connection,data,frame,[f.Id("bookId")],pricing,request,f.Text("expectedHistoricalVar"),ct,
                         [..expected.Where(owner=>owner.BindingId!=f.Id("positionId"))]);
-                    await EconomicWorkerChecks.Submit(database,connection,data,frame,new(new(frame.Id,TradingBlotter.Convention,"retained",context),[f.Id("bookId")],[],null),
+                    await EconomicWorkerChecks.Submit(database,connection,data,frame,new(new(frame.Id,TradingBlotter.Convention,"retained",context),TradeQuery.WholeScope([f.Id("bookId")],[])),
                         pricing,request,prepared,path,ct,includeCancellation:true);
                     Console.WriteLine("PASS source-known future cashout: two future cash memberships and a known bank payment, complete native commodity/cash owner set, explicit H23 and unpaid cash 2.77");
                     return true;

@@ -13,10 +13,10 @@ internal static class EconomicCashOptionBindings
 {
     internal const string ModelHelp="Reference stopping values the option. The selected event policy retains the right until a native event or expiry; holding may produce decision or time P&L.";
     internal static async Task<ImmutableArray<EconomicPhysicalBindingGroup>> Read(NpgsqlConnection connection,PreviewDatabase database,PreviewData data,
-        InputFrame frame,ScheduleContext context,ImmutableArray<Guid> books,ImmutableArray<Guid>? tradeIds,CancellationToken ct)
+        InputFrame frame,ScheduleContext context,ImmutableArray<Guid> books,RiskTradeSelection? scope,CancellationToken ct)
     {
         var exact=PinnedContext.Exact(context);await TradingContext.AdmitSource(database,connection,exact,frame.At,ct);
-        var scope=await RiskTradeScope.Resolve(connection,database.Manifest.CatalogId,books,tradeIds,ct);
+        if(scope is {Ids.IsEmpty:true})return [];
         var positions=await FuturesOptionPositions.Read(connection,database.Manifest,books,[],ct,trades:scope?.Ids);
         var groups=ImmutableArray.CreateBuilder<EconomicPhysicalBindingGroup>();
         var model=new CashFuturesOptionPolicy(CashFuturesOptionPolicy.Version,CashFuturesOptionPolicy.ReferenceStopping,

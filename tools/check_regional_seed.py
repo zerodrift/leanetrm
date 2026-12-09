@@ -7,7 +7,7 @@ import time
 from uuid import uuid4
 from concurrent.futures import ThreadPoolExecutor
 from authority_wait import lock_holder
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, initial_frame, whole_scope_query
 
 
 def usd_values(client, snapshot):
@@ -200,7 +200,7 @@ def run_checks(url, manifest, regional, query, run_worker):
     assert len(regional['usdBaseline'])==24 and regional['usdBaseline']==usd_values(client,frame['id'])
     print('PASS regional seed: three booked discounted swaps reopen with their own exact currencies; all24 USD holdings retain their values',flush=True)
     client.call('profile',{'profile':'risk'})
-    scope={'context':{**context,'convention':'trading_workspace_v1'},'bookIds':[regional['plan']['book']['id']],'portfolioIds':[]}
+    scope={'context': {**context,'convention':'trading_workspace_v1'}, 'query': whole_scope_query(book_ids=[regional['plan']['book']['id']])}
     catalog=client.call('portfolio/risk/catalog',scope)
     assert len(catalog['factors'])==3,catalog
     request={**scope,'context':{**scope['context'],'knowledgeMode':'retained','contextId':catalog['context']['contextId']},'detail':'holdings',

@@ -50,9 +50,9 @@ internal static class GasTransportFinancialWorkerChecks
                 {Source=new(agreement.Terms.Definitions.RevisionId,reference.CatalogId,reference.RevisionId)};
             var data=await MarketInputSelection.Root(database,c,frame,ct);
             var factor=new CurveRiskAxisRequest("market_quote",new("contract",mark.Market.Curve,Contract:mark.Market.Contract));
-            var request=new PortfolioRiskRequest(new(frame.Id,TradingBlotter.Convention,"retained",context),[book],[],
+            var request=new PortfolioRiskRequest(new(frame.Id,TradingBlotter.Convention,"retained",context),TradeQuery.ExplicitTrades([book],[],[trade]),
                 [new(factor,packet.Text("bumpSize"),ConnectedRiskBump.Convention)],PortfolioRiskPreview.Convention,RiskEngine.ExactNumericalPolicy,
-                RiskPricingPolicies.Base,"holdings",[],TradeIds:[trade]);
+                RiskPricingPolicies.Base,"holdings",[]);
             var calculator=new PortfolioRiskPreview(database);var prepared=await calculator.Prepare(c,data,frame,request,ct);
             var evidence=prepared.Portfolio.Positions;
             var expectedBindings=agreement.Cash is {} fee?new[]{agreement.InstrumentId,fee.BindingId}:new[]{agreement.InstrumentId};

@@ -21,11 +21,11 @@ internal sealed record EconomicPhysicalBindingGroups(ImmutableArray<EconomicPhys
 internal static class EconomicPhysicalBindings
 {
     internal static async Task<EconomicPhysicalBindingGroups> Read(NpgsqlConnection connection,PreviewDatabase database,PreviewData data,
-        InputFrame frame,ScheduleContext context,ImmutableArray<Guid> books,ImmutableArray<Guid>? tradeIds,CancellationToken ct)
+        InputFrame frame,ScheduleContext context,ImmutableArray<Guid> books,RiskTradeSelection? selected,CancellationToken ct)
     {
         var exact=PinnedContext.Exact(context);var catalog=database.Manifest.CatalogId;
         await TradingContext.AdmitSource(database,connection,exact,frame.At,ct);
-        var selected=await RiskTradeScope.Resolve(connection,catalog,books,tradeIds,ct);
+        if(selected is {Ids.IsEmpty:true})return new([],[]);
         var store=new FuturesStore(database);var directory=await store.Books(connection,ct);
         var holdings=await store.ReadTrades(connection,data,directory,books,[],ct,trades:selected?.Ids);
         var futures=ImmutableArray.CreateBuilder<EconomicPhysicalBindingGroup>();

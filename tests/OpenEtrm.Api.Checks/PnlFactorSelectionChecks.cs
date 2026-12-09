@@ -9,7 +9,8 @@ internal static class PnlFactorSelectionChecks
     internal static void Run()
     {
         static TradingPnlRequest Request(string policy,PnlBumpSelection? bump)=>
-            new(null!,null!,[],[],null,TradingPnlAccounting.Version1,TradingPnlAttribution.OpeningGreeks,policy,"",null!,bump);
+            new(null!,null!,TradeQuery.EmptyQueryElement,TradingPnlAccounting.Version1,TradingPnlAttribution.OpeningGreeks,policy,"",null!,bump)
+            {EndpointQueryPolicy=TradingPnlReport.EndpointPolicyUnionWithReclassified};
         static void Reject(string code,Action action)
         {try{action();}catch(MarketDataException e)when(e.Code==code){return;}throw new Exception("Expected "+code);}
         static FiniteDifferenceTolerance Within(string absolute,string relative)=>new(ExactDecimal.Parse(absolute),ExactDecimal.Parse(relative));
@@ -17,6 +18,17 @@ internal static class PnlFactorSelectionChecks
         // The policies the page reads offer a selection, visibly: the request then names it in full. What they offer is
         // two declared price steps, one tick elsewhere, and agreement within 0.000001 plus 15% of a delta or 10% of a gamma.
         var policies=JsonSerializer.SerializeToElement(TradingPnlReport.Policies,RiskJobs.Json);
+        var endpointPolicies=policies.GetProperty("endpointQueryPolicies").EnumerateArray().Select(p=>p.GetProperty("id").GetString()).ToArray();
+        if(!endpointPolicies.SequenceEqual([TradingPnlReport.EndpointPolicyUnionWithReclassified,TradingPnlReport.EndpointPolicyClosingMembership]))
+            throw new Exception("P&L policies must advertise explicit endpointQueryPolicies.");
+        var dynamicQuery=TradeQuery.Parse(TradeQuery.EmptyQueryElement,TradeQueryRegistry.Default.ProductCodes);
+        var explicitQuery=TradeQuery.Parse(TradeQuery.ExplicitTrades([],[],[Guid.NewGuid()]),TradeQueryRegistry.Default.ProductCodes);
+        TradingPnlReport.RequireEndpointQueryPolicy(dynamicQuery,TradingPnlReport.EndpointPolicyUnionWithReclassified);
+        TradingPnlReport.RequireEndpointQueryPolicy(dynamicQuery,TradingPnlReport.EndpointPolicyClosingMembership);
+        TradingPnlReport.RequireEndpointQueryPolicy(explicitQuery,null);
+        Reject("pnl_endpoint_query_policy",()=>TradingPnlReport.RequireEndpointQueryPolicy(dynamicQuery,null));
+        Reject("pnl_endpoint_query_policy",()=>TradingPnlReport.RequireEndpointQueryPolicy(dynamicQuery,"opening_only"));
+        Reject("pnl_endpoint_query_policy",()=>TradingPnlReport.RequireEndpointQueryPolicy(explicitQuery,TradingPnlReport.EndpointPolicyUnionWithReclassified));
         var offer=policies.GetProperty("factorBump");
         var offered=offer.GetProperty("offered").Deserialize<PnlBumpSelection>(RiskJobs.Json)!;
         if(policies.GetProperty("factors").GetString()!=TradingPnlReport.SelectedBump||offered!=new PnlBumpSelection(1,2,"0.000001","0.15","0.1"))

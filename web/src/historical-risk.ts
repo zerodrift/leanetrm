@@ -5,7 +5,8 @@ import {validateParametric,type ParametricRequest,type ParametricCapabilities,ty
 import type {ChartSpec} from './chart-view.js';
 import {exactNumber} from './exact-number.js';
 import {amountText} from './amount-display.js';
-import {sameTradeSelection} from './risk-scope.js';
+import {reportMatchesRiskScope} from './risk-scope.js';
+import type {TradeQueryCoverage} from './trade-query-picker.js';
 
 export type HistoricalPolicy={convention:string;numericalPolicy:string;horizon:string;samplePolicy:string;quantilePolicy:string;tailPolicy:string;valuationPolicy:string;confidence:string};
 export type HistoricalRequest={history:HistoryRequest;policy:HistoricalPolicy;comparison?:Omit<ParametricRequest,'history'>;factors?:unknown[]};
@@ -21,7 +22,7 @@ export type HistoricalView={studyId:string;request:HistoricalRequest;history:His
  partitions:{measure:string;measureLabel:string;currencyReference:unknown;currency:string}[];
  matrix:{columns:string[];rows:{id:string;scenarioValues:string[];losses:string[]}[]};
  comparison:{studyId:string;report:ParametricView|null;unavailableReason?:{code:string;message:string};request?:Omit<ParametricRequest,'history'>}|null};
-export type HistoricalContainer={historical:HistoricalView;context:{contextId:string};snapshotId:string;tradeIds?:string[]|null;excludedPositions?:ExcludedPosition[];inputs?:{positions:{bookId:string;tradeId:string;bindingId:string;measure:string}[]};parametric?:unknown;joint?:unknown;factors?:unknown};
+export type HistoricalContainer={historical:HistoricalView;context:{contextId:string};snapshotId:string;tradeIds?:string[]|null;queryCoverage?:TradeQueryCoverage|null;excludedPositions?:ExcludedPosition[];inputs?:{positions:{bookId:string;tradeId:string;bindingId:string;measure:string}[]};parametric?:unknown;joint?:unknown;factors?:unknown};
 const canonical=(v:unknown)=>JSON.stringify(v,(_k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).sort(([a],[b])=>a.localeCompare(b))):x);
 const number=(v:unknown):v is string=>typeof v==='string'&&exactNumber(v)!==null;
 const distinct=(v:unknown[])=>new Set(v).size===v.length;
@@ -36,7 +37,7 @@ export function validateHistorical(report:HistoricalContainer,expected?:Historic
   q.policy?.convention!=='dated_factor_full_pv_historical_v1'||q.policy.numericalPolicy!=='exact_empirical_probability_mass_v1'||q.policy.horizon!=='frozen_portfolio_one_adjacent_session_v1'||
   q.policy.samplePolicy!=='equal_weight_raw_joint_changes_v1'||q.policy.quantilePolicy!=='empirical_inverse_cdf_v1'||q.policy.tailPolicy!=='signed_upper_loss_fractional_mass_uniform_ties_v1'||q.policy.valuationPolicy!=='current_instrument_pv_frozen_nonfactor_inputs_v1'||
   canonical(r.policy)!==canonical(q.policy)||!number(q.policy.confidence)||h.forecast?.contextId!==report.context?.contextId||q.history.scope.context.contextId!==report.context.contextId||q.history.scope.context.snapshotId!==report.snapshotId||
-  !sameTradeSelection(report.tradeIds,q.history.scope.tradeIds)||expected&&canonical({...q,factors:undefined})!==canonical({...expected,factors:undefined}))throw bad();
+  !reportMatchesRiskScope(report,q.history.scope)||expected&&canonical({...q,factors:undefined})!==canonical({...expected,factors:undefined}))throw bad();
  validateHistoryPrices(h,q.history.policy);
  if(!Array.isArray(h.columns)||!h.columns.length||!distinct(h.columns.map(c=>c.id))||!Array.isArray(h.samples)||!distinct(h.samples.map(s=>s.id))||r.samples!==h.samples.length||
   h.samples.some(s=>s.changes.length!==h.columns.length||s.changes.some(x=>!number(x)))||!Array.isArray(v.factors)||v.factors.length!==h.columns.length||v.factors.some((f,i)=>f.id!==h.columns[i].id||!f.factor?.unit)||

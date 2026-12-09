@@ -5,7 +5,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 from check_portfolio_risk import initial_frame
-from preview_client import PreviewClient
+from preview_client import PreviewClient, explicit_trades_query, whole_scope_query
 
 
 def run_checks(
@@ -25,7 +25,7 @@ def run_checks(
         context = {'snapshotId': frame['id'], 'convention': 'trading_workspace_v1', 'knowledgeMode': knowledge}
         if context_id:
             context['contextId'] = context_id
-        return risk.call('portfolio/risk/catalog', {'context': context, 'bookIds': [], 'portfolioIds': []})
+        return risk.call('portfolio/risk/catalog', {'context': context, 'query': whole_scope_query()})
 
     before = catalog()
     targets = before['scenarioTargets']
@@ -210,24 +210,13 @@ def run_checks(
         "knowledgeMode": "retained",
         "contextId": after["context"]["contextId"],
     }
-    configured = {
-        "context": retained_context,
-        "bookIds": [],
-        "portfolioIds": [],
-        "detail": "holdings",
-        "pricingPolicy": after["pricingPolicy"],
-        "convention": after["convention"],
-        "numericalPolicy": after["numericalPolicy"],
-        "stress": [],
-        "bumps": [
+    configured = {"context": retained_context, "query": whole_scope_query(), "detail": "holdings", "pricingPolicy": after["pricingPolicy"], "convention": after["convention"], "numericalPolicy": after["numericalPolicy"], "stress": [], "bumps": [
             {
                 "factor": selected["factor"],
                 "size": "",
                 "convention": after["bumpConvention"],
             }
-        ],
-        "priceSettings": {"version": "configured_curve_risk_v1", "overrides": []},
-    }
+        ], "priceSettings": {"version": "configured_curve_risk_v1", "overrides": []}}
     calculated = risk.call("portfolio/risk", configured)
     receipt = calculated["priceSettings"]["factors"][0]
     check(
@@ -520,9 +509,7 @@ def run_checks(
         "opening": endpoint(prior),
         "closing": endpoint(frame),
         "knownAt": after["context"]["knownAt"],
-        "bookIds": [swap["bookId"]],
-        "portfolioIds": [],
-        "tradeIds": [swap["tradeId"]],
+        "query": explicit_trades_query([swap["tradeId"]], book_ids=[swap["bookId"]]),
         "accountingPolicy": policies["accounting"],
         "attributionPolicy": policies["rateAttribution"],
         "factorPolicy": policies["factors"],

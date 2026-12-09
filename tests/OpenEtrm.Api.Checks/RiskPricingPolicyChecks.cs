@@ -10,7 +10,7 @@ internal static class RiskPricingPolicyChecks
         var policy=PortfolioRiskPreview.AccountingPricingPolicy;
         var request=new JsonObject{
             ["context"]=JsonSerializer.SerializeToNode(new FuturesReadRequest(Guid.NewGuid(),TradingBlotter.Convention,"retained",Guid.NewGuid()),RiskJobs.Json),
-            ["bookIds"]=new JsonArray(Guid.NewGuid()),["portfolioIds"]=new JsonArray(),
+            ["query"]=JsonSerializer.SerializeToNode(TradeQuery.WholeScope([Guid.NewGuid()],[]),RiskJobs.Json),
             ["pricingPolicy"]=JsonSerializer.SerializeToNode(policy,RiskJobs.Json)};
         var accepted=request.Deserialize<PortfolioRiskCatalogRequest>(RiskJobs.Json)??throw new Exception("Missing catalog policy request.");
         var recorded=JsonSerializer.SerializeToNode(accepted,RiskJobs.Json)!;
@@ -32,14 +32,14 @@ internal static class RiskPricingPolicyChecks
             RiskPricingPolicies.Choices(false,true).Length!=4||RiskPricingPolicies.Choices(true,false).Length!=4)
             throw new Exception("Risk must offer explicit source policies and gate independent gas ownership to authorized whole-book scopes.");
         foreach(var choice in choices)PortfolioValuation.ValidatePolicy(choice.PricingPolicy);
-        if(!RiskPricingPolicies.Same(RiskPricingPolicies.Resolve(null,false,null),policy)||
-            !RiskPricingPolicies.Same(RiskPricingPolicies.Resolve(policy,false,[Guid.NewGuid()]),policy)||
-            !RiskPricingPolicies.Same(RiskPricingPolicies.Resolve(surfaceBound,false,[Guid.NewGuid()]),surfaceBound)||
-            !RiskPricingPolicies.Same(RiskPricingPolicies.Resolve(native,true,null),native))
+        if(!RiskPricingPolicies.Same(RiskPricingPolicies.Resolve(null,false,isWholeBookScope:true),policy)||
+            !RiskPricingPolicies.Same(RiskPricingPolicies.Resolve(policy,false,isWholeBookScope:false),policy)||
+            !RiskPricingPolicies.Same(RiskPricingPolicies.Resolve(surfaceBound,false,isWholeBookScope:false),surfaceBound)||
+            !RiskPricingPolicies.Same(RiskPricingPolicies.Resolve(native,true,isWholeBookScope:true),native))
             throw new Exception("Policy omission preserves base compatibility; surface-bound and native ownership require explicit complete selection.");
-        Reject("gas_owned_scope",()=>RiskPricingPolicies.Resolve(native,true,[Guid.NewGuid()]));
-        Reject("risk_pricing_policy",()=>RiskPricingPolicies.Resolve(native with{BumpTicks=2},true,null));
-        try{RiskPricingPolicies.Resolve(native,false,null);throw new Exception("Missing current gas authority was accepted.");}
+        Reject("gas_owned_scope",()=>RiskPricingPolicies.Resolve(native,true,isWholeBookScope:false));
+        Reject("risk_pricing_policy",()=>RiskPricingPolicies.Resolve(native with{BumpTicks=2},true,isWholeBookScope:true));
+        try{RiskPricingPolicies.Resolve(native,false,isWholeBookScope:true);throw new Exception("Missing current gas authority was accepted.");}
         catch(PreviewDeniedException){}
         RiskPricingPolicies.RequireScopePolicy(accepted,policy);
         Reject("risk_pricing_policy",()=>RiskPricingPolicies.RequireScopePolicy(accepted,native));

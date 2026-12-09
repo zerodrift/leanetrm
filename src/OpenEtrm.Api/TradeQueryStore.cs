@@ -59,7 +59,7 @@ public static class TradeQueryStore
         TradeQueryRegistry registry,
         CancellationToken ct)
     {
-        var ctx = await ReadAuthorizedContextAsync(connection, catalogId, ct);
+        var ctx = await ReadAuthorizedContextAsync(connection, catalogId, registry, ct);
         var instrumentTypes = registry.Products.Values
             .OrderBy(p => p.Module, StringComparer.Ordinal)
             .ThenBy(p => p.Label, StringComparer.Ordinal)
@@ -138,7 +138,7 @@ public static class TradeQueryStore
         TradeQueryRegistry registry,
         CancellationToken ct)
     {
-        var ctx = await ReadAuthorizedContextAsync(connection, catalogId, ct);
+        var ctx = await ReadAuthorizedContextAsync(connection, catalogId, registry, ct);
         var resolution = await ResolveWithContextAsync(connection, catalogId, query, registry, ctx, ct);
         if (ctx.CanReadTradeParties && !await PreviewDatabase.HasPermission(connection, "ReadTradeParties", ct))
             throw new PreviewDeniedException();
@@ -153,7 +153,7 @@ public static class TradeQueryStore
     {
         if (query.Filters?.InstrumentTypes is not { } types)
             return;
-        var held = (await ReadPermissions(connection, ct)).ToHashSet(StringComparer.Ordinal);
+        var held = await ReadPermissions(connection, registry, ct);
         foreach (var code in types)
         {
             if (registry.Products.TryGetValue(code, out var spec) && spec.ExtraPermissions.Any(perm => !held.Contains(perm)))
@@ -177,7 +177,7 @@ public static class TradeQueryStore
             throw TradeQuery.Invalid($"Choose a non-negative offset and a page size from 1 to {TradeQuery.MaxPreviewLimit}.");
 
         var parsed = TradeQuery.Parse(request.Query, registry.ProductCodes);
-        var ctx = await ReadAuthorizedContextAsync(connection, catalogId, ct);
+        var ctx = await ReadAuthorizedContextAsync(connection, catalogId, registry, ct);
         var resolution = await ResolveWithContextAsync(connection, catalogId, parsed, registry, ctx, ct);
 
         var productsByCode = registry.Products;
@@ -237,7 +237,7 @@ public static class TradeQueryStore
         CancellationToken ct)
     {
         await RequireIdentity(connection, ct);
-        var held = (await ReadPermissions(connection, ct)).ToHashSet(StringComparer.Ordinal);
+        var held = await ReadPermissions(connection, registry, ct);
         var products = registry.Products;
 
         var items = new List<object>();
@@ -345,7 +345,7 @@ public static class TradeQueryStore
         var parsed = TradeQuery.ParseSavedDefinition(request.Definition, registry.ProductCodes);
         await EnsureStoredJsonbWithinLimit(connection, parsed.CanonicalJson, ct);
 
-        var held = (await ReadPermissions(connection, ct)).ToHashSet(StringComparer.Ordinal);
+        var held = await ReadPermissions(connection, registry, ct);
         if (parsed.Query.Filters?.InstrumentTypes is { } types)
         {
             foreach (var code in types)
@@ -653,9 +653,10 @@ public static class TradeQueryStore
     private static async Task<AuthorizedQueryContext> ReadAuthorizedContextAsync(
         NpgsqlConnection connection,
         Guid catalogId,
+        TradeQueryRegistry registry,
         CancellationToken ct)
     {
-        var held = (await ReadPermissions(connection, ct)).ToHashSet(StringComparer.Ordinal);
+        var held = await ReadPermissions(connection, registry, ct);
         var canParties = held.Contains("ReadTradeParties");
         var books = await BookScope.Read(connection, catalogId, ct);
         var booksById = books.ToImmutableDictionary(b => b.Id("id"), b => b.Text("name"));
@@ -786,10 +787,23 @@ public static class TradeQueryStore
         return [.. rows.Select(r => new CurrencyItem(r.Text("code"), r.Text("display_code"), r.Text("name")))];
     }
 
-    private static async Task<string[]> ReadPermissions(NpgsqlConnection connection, CancellationToken ct)
+    private static async Task<HashSet<string>> ReadPermissions(
+        NpgsqlConnection connection,
+        TradeQueryRegistry registry,
+        CancellationToken ct)
     {
-        await using var cmd = ScheduleStore.Command(connection, "SELECT security.current_permissions()");
-        return (string[]?)await cmd.ExecuteScalarAsync(ct) ?? [];
+        var needed = registry.Products.Values
+            .SelectMany(p => p.ExtraPermissions)
+            .Append("ReadTradeParties")
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        await using var cmd = new NpgsqlCommand(
+            "SELECT coalesce(array_agg(p ORDER BY p), ARRAY[]::text[]) FROM unnest($1::text[]) p WHERE security.has_permission(p)",
+            connection);
+        cmd.Parameters.AddWithValue(needed);
+        var granted = (string[]?)await cmd.ExecuteScalarAsync(ct) ?? [];
+        return granted.ToHashSet(StringComparer.Ordinal);
     }
 
     private static async Task RequireIdentity(NpgsqlConnection connection, CancellationToken ct)

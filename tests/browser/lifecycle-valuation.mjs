@@ -14,7 +14,7 @@ const passed=await withOwnedBrowser(process.argv[2],process.argv[3],async({comma
  await command('Page.navigate',{url});await wait(idle,60000);await persona('trader');
  await set('#close-session',f.sourceSession);await wait(idle,60000);await set('#snapshot',f.closeId);await wait(`document.querySelector('#snapshot').value===${q(f.closeId)}&&${idle}`,60000);
  await click('#nav-risk');await wait(idle,60000);
- await evaluate(`(()=>{const s=document.querySelector('#risk-workspace-books');for(const o of s.options)o.selected=o.value===${q(f.bookId)};s.dispatchEvent(new Event('change',{bubbles:true}));})()`);await wait(idle,60000);
+ await evaluate(`(()=>{const s=document.querySelector('#risk-workspace-books');for(const o of s.options)o.selected=o.value===${q(f.bookId)};s.dispatchEvent(new Event('change',{bubbles:true}));})()`);await click('#risk-workspace-scope-apply',60000);await wait(idle,60000);
  await click('#nav-risk-var');await click('[data-economic=configure]',60000);
  const setup=await evaluate("valuationReads.findLast(r=>r.path.endsWith('/economic/setup'))?.value");
  if(!setup?.physicalBindings||!Array.isArray(setup.cashOptionBindings))throw Error('The native selected source did not expose its exact held valuation bindings: '+q(setup));

@@ -11,7 +11,7 @@ from uuid import uuid4
 from benchmark_ppa_http import HttpFixture, terms
 from close_session_fixture import record
 from exact_values import fraction, instant
-from preview_client import PreviewClient
+from preview_client import PreviewClient, whole_scope_query
 
 
 def run_checks(
@@ -289,8 +289,7 @@ def run_checks(
     assert owner.call('jobs/close-book-risk/create',{**by_default,'definition':{**by_default['definition'],
         'valuationPolicy':{**policy,'bumpBasis':'curve_default','bumpTicks':1}}},expected=422)['code']=='pilot_close_inputs'
     analyst=PreviewClient(url);analyst.bootstrap();analyst.call('profile',{'profile':'risk'})
-    catalog=analyst.call('portfolio/risk/catalog',{'context':{'snapshotId':held_frame['id'],'convention':'trading_workspace_v1','knowledgeMode':'current'},
-        'bookIds':[held_book],'portfolioIds':[]})
+    catalog=analyst.call('portfolio/risk/catalog',{'context': {'snapshotId':held_frame['id'],'convention':'trading_workspace_v1','knowledgeMode':'current'}, 'query': whole_scope_query(book_ids=[held_book])})
     owners=[]
     for target in catalog['scenarioTargets']:
         for source in target['shockDefault']['sources']:

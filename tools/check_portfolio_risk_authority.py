@@ -3,20 +3,16 @@ import json
 from pathlib import Path
 from uuid import uuid4
 
-from preview_client import initial_frame
+from preview_client import initial_frame, whole_scope_query
 
 
 def run_checks(Client, query, check, manifest, temporary):
     risk = Client(); risk.bootstrap(); risk.call('profile', {'profile': 'risk'})
     frame = initial_frame(risk.call('workspace'), '2020-12-18')
     context = {'snapshotId': frame['id'], 'convention': 'trading_workspace_v1', 'knowledgeMode': 'current'}
-    catalog = risk.call('portfolio/risk/catalog', {'context': context, 'bookIds': [], 'portfolioIds': []})
+    catalog = risk.call('portfolio/risk/catalog', {'context': context, 'query': whole_scope_query()})
     factor = catalog['factors'][0]
-    request = {'context': {**context, 'knowledgeMode': 'retained', 'contextId': catalog['context']['contextId']},
-               'bookIds': [], 'portfolioIds': [], 'detail': 'books', 'stress': [],
-               'convention': catalog['convention'], 'numericalPolicy': catalog['numericalPolicy'],
-               'pricingPolicy': catalog['pricingPolicy'],
-               'bumps': [{'factor': factor['factor'], 'size': '0.1',
+    request = {'context': {**context, 'knowledgeMode': 'retained', 'contextId': catalog['context']['contextId']}, 'query': whole_scope_query(), 'detail': 'books', 'stress': [], 'convention': catalog['convention'], 'numericalPolicy': catalog['numericalPolicy'], 'pricingPolicy': catalog['pricingPolicy'], 'bumps': [{'factor': factor['factor'], 'size': '0.1',
                           'convention': catalog['bumpConvention']}]}
     actor = query("SELECT principal_id FROM security.identity_bindings WHERE issuer='https://preview.invalid' AND subject='risk';")
     tenant, workspace = (manifest[key] for key in ('tenantId', 'workspaceId'))

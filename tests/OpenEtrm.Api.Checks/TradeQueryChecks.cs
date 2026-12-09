@@ -307,6 +307,33 @@ static class TradeQueryChecks
             || coverage.OmittedProducts.Length != 1)
             throw new Exception("TradeQueryResolution.ToCoverage must retain digest, resolved set hash, scope flag, counts and omitted products.");
 
-        Console.WriteLine("PASS trade-queries: D570 21-product modular registry, trade_query_v1 strict validation, canonical digest, multi-commodity & delivery matching, Decision #6 permission guards, and Phase 2 resolution helpers");
+        // Phase 3: ExplicitTrades / FromPreCutoverScope helpers, tuple digest parity, and Risk scope compatibility.
+        var explicitEl = TradeQuery.ExplicitTrades([bookB, bookA], [], [hrTrade.TradeId, powerOnly.TradeId]);
+        var parsedExplicit = TradeQuery.Parse(explicitEl, allowed);
+        if (parsedExplicit.Mode != TradeQuery.ModeExplicitTrades
+            || parsedExplicit.IsWholeBookScope
+            || !parsedExplicit.TradeIdSet!.SetEquals([hrTrade.TradeId, powerOnly.TradeId]))
+            throw new Exception("TradeQuery.ExplicitTrades must emit a canonical explicit_trades query.");
+
+        var fromLegacyNull = TradeQuery.Parse(TradeQuery.FromPreCutoverScope([bookA], [], null), allowed);
+        var fromLegacyIds = TradeQuery.Parse(TradeQuery.FromPreCutoverScope([bookA], [], [hrTrade.TradeId]), allowed);
+        if (!fromLegacyNull.IsWholeBookScope || fromLegacyIds.Mode != TradeQuery.ModeExplicitTrades)
+            throw new Exception("TradeQuery.FromPreCutoverScope must preserve whole-book vs explicit_trades semantics.");
+
+        var tupleDigest = TradeQuery.ComputeResolvedSetDigest([(powerOnly.TradeId, powerOnly.Revision), (hrTrade.TradeId, hrTrade.Revision)]);
+        if (tupleDigest != digest1)
+            throw new Exception("Tuple ComputeResolvedSetDigest overload must match candidate overload identically.");
+
+        var sameA = TradeQuery.WholeScope([bookA, bookB], []);
+        var sameB = TradeQuery.WholeScope([bookB, bookA], []);
+        var parsedSameA = TradeQuery.Parse(sameA, allowed);
+        var parsedSameB = TradeQuery.Parse(sameB, allowed);
+        if (!PortfolioRiskPreview.SameRiskQueryScope(parsedSameA, parsedSameB, [])
+            || !PortfolioRiskPreview.CompatibleRiskQueryScope(sameA, sameB)
+            || PortfolioRiskPreview.SameRiskQueryScope(parsedSameA, parsedExplicit, [])
+            || PortfolioRiskPreview.CompatibleRiskQueryScope(sameA, explicitEl))
+            throw new Exception("PortfolioRiskPreview query scope comparison must compare canonical predicate digests.");
+
+        Console.WriteLine("PASS trade-queries: D570 21-product modular registry, trade_query_v1 strict validation, canonical digest, multi-commodity & delivery matching, Decision #6 permission guards, and Phase 2/3 helpers");
     }
 }

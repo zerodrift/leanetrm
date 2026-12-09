@@ -4,7 +4,7 @@ from copy import deepcopy
 from fractions import Fraction
 from uuid import uuid4
 
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, initial_frame, whole_scope_query
 from preview_fixture import trade_booking
 
 
@@ -96,13 +96,11 @@ def run_checks(url, manifest, query, run_worker):
     print('PASS connected booking: idempotent receipt, exact editor/blotter values and rejected missing version/output', flush=True)
     client.call('profile', {'profile': 'risk'})
     selected = {**context, 'convention': 'trading_workspace_v1', 'knowledgeMode': 'current'}
-    risk_catalog = client.call('portfolio/risk/catalog', {'context': selected, 'bookIds': [terms['bookId']], 'portfolioIds': []})
+    risk_catalog = client.call('portfolio/risk/catalog', {'context': selected, 'query': whole_scope_query(book_ids=[terms['bookId']])})
     retained = {**selected, 'knowledgeMode': 'retained', 'contextId': risk_catalog['context']['contextId']}
     bumps = [{'factor': f['factor'], 'size': '0.1', 'convention': risk_catalog['bumpConvention']}
              for f in risk_catalog['factors']]
-    request = {'context': retained, 'bookIds': [terms['bookId']], 'portfolioIds': [], 'detail': 'holdings',
-        'bumps': bumps, 'stress': [], 'convention': risk_catalog['convention'],
-        'numericalPolicy': risk_catalog['numericalPolicy'], 'pricingPolicy': risk_catalog['pricingPolicy']}
+    request = {'context': retained, 'query': whole_scope_query(book_ids=[terms['bookId']]), 'detail': 'holdings', 'bumps': bumps, 'stress': [], 'convention': risk_catalog['convention'], 'numericalPolicy': risk_catalog['numericalPolicy'], 'pricingPolicy': risk_catalog['pricingPolicy']}
     result = client.call('portfolio/risk', request)
     assert len(result['factors']) == 2
     draft_factors = {f['factor']['seriesId']: f for f in draft_risk['factors']}

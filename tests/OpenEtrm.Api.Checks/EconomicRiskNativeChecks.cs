@@ -12,7 +12,7 @@ internal static class EconomicRiskNativeChecks
         ImmutableArray<Guid> books,PortfolioValuationPolicy pricing,PortfolioEconomicProjectionRequest projection,string expectedTail,CancellationToken ct,
         ImmutableArray<AccountingPositionKey> futureOwners=default)
     {
-        var scope=new PortfolioRiskCatalogRequest(new(frame.Id,TradingBlotter.Convention,"retained",frame.ContextId),books,[],null);
+        var scope=new PortfolioRiskCatalogRequest(new(frame.Id,TradingBlotter.Convention,"retained",frame.ContextId),TradeQuery.WholeScope(books,[]));
         var source=new PortfolioEconomicSourceRequest(scope,pricing,projection);
         var history=new PortfolioHistoryRequest(scope,pricing,new(RiskHistoryPolicy.Version1,CurveModel.NumericalPolicy,RiskHistoryPolicy.Raw,
             RiskHistoryPolicy.Heads,RiskHistoryPolicy.ExactCloses,RiskHistoryPolicy.Absolute,RiskHistoryPolicy.Complete,RiskHistoryPolicy.Fixed,2),
@@ -22,7 +22,7 @@ internal static class EconomicRiskNativeChecks
         var captured=capture.GetProperty("request").Deserialize<PortfolioHistoryRequest>(RiskJobs.Json)!;
         var factors=capture.GetProperty("factors").Deserialize<ImmutableArray<CurveRiskAxisRequest>>(RiskJobs.Json);
         var policy=new LifecycleEconomicRiskPolicy(LifecycleEconomicRiskPolicy.Historical,"0.99",HistoricalRiskPolicy.Quantile,HistoricalRiskPolicy.Tail);
-        var request=new PortfolioRiskRequest(captured.Scope.Context,books,[],[],PortfolioRiskPreview.Convention,RiskEngine.ExactNumericalPolicy,
+        var request=new PortfolioRiskRequest(captured.Scope.Context,scope.Query,[],PortfolioRiskPreview.Convention,RiskEngine.ExactNumericalPolicy,
             pricing,"holdings",[],Economic:new(projection,policy,captured,null,factors));
         var prepared=await calculator.Prepare(connection,data,frame,request,ct);
         var report=JsonSerializer.SerializeToElement(PortfolioRiskPreview.Calculate(prepared,ct),RiskJobs.Json);
@@ -64,8 +64,8 @@ internal static class EconomicRiskNativeChecks
             !JsonElement.DeepEquals(discovered.GetProperty("horizon"),expected.HorizonEvidence)||
             discovered.GetProperty("parametricAvailable").GetBoolean())
             throw new Exception("Economic source discovery omitted the complete event factor union or changed the selected next close.");
-        var request=new PortfolioRiskRequest(scope.Context,scope.BookIds,scope.PortfolioIds,[],PortfolioRiskPreview.Convention,RiskEngine.ExactNumericalPolicy,
-            pricing,"holdings",[],scope.TradeIds,Economic:new(projection,new(LifecycleEconomicRiskPolicy.Deterministic,"0.99",HistoricalRiskPolicy.Quantile,HistoricalRiskPolicy.Tail),null,null,[]));
+        var request=new PortfolioRiskRequest(scope.Context,scope.Query,[],PortfolioRiskPreview.Convention,RiskEngine.ExactNumericalPolicy,
+            pricing,"holdings",[],Economic:new(projection,new(LifecycleEconomicRiskPolicy.Deterministic,"0.99",HistoricalRiskPolicy.Quantile,HistoricalRiskPolicy.Tail),null,null,[]));
         if(expected.Factors.IsEmpty)
         {
             var prepared=await calculator.Prepare(connection,data,frame,request,ct);

@@ -5,6 +5,7 @@ from fractions import Fraction
 from uuid import uuid4
 
 from preview_fixture import CAT, R, REV, identity
+from preview_client import whole_scope_query
 
 INDEX = 'synthetic_override_index'
 UNQUALIFIED = 'synthetic_unqualified_index'
@@ -161,13 +162,13 @@ def run_checks(client, query, manifest, frames):
     # scenario moves only the position reading that primitive forward quote.
     client.call('profile', {'profile': 'risk'})
     context = {**saved[0][1]['context'], 'convention': 'trading_workspace_v1'}
-    catalog = client.call('portfolio/risk/catalog', {'context': context, 'bookIds': [book], 'portfolioIds': []})
+    catalog = client.call('portfolio/risk/catalog', {'context': context, 'query': whole_scope_query(book_ids=[book])})
     context = {**context, 'knowledgeMode': 'retained', 'contextId': catalog['context']['contextId']}
     for trade, _, displayed_factor, delta in saved:
         factor = next(row['factor'] for row in catalog['factors'] if row['seriesId'] == displayed_factor['seriesId']
                       and row['contractId'] == displayed_factor['contract']['id'])
         request = risk_request(catalog, context, factor)
-        request.update(bookIds=[book], portfolioIds=[])
+        request.update(query=whole_scope_query(book_ids=[book]))
         report = client.call('portfolio/risk', request)
         assert len(report['projectionPolicies']) == 2
         assert all(policy['settlement']['selectedIndex']['code'] == INDEX and

@@ -6,6 +6,8 @@ import {valuationReason} from './valuation-status.js';
 import {renderHistoryGrid,historyGridState,historyPriceLabels} from './risk-history-grid.js';
 import {validateFactorHistory,factorHistoryChart,type HistoryCapabilities,type HistoryScope,type HistoryRequest,type HistoryReport} from './factor-history.js';
 import {friendly} from './market-view.js';
+import {formatCapturedScope} from './risk-scope.js';
+import {formatOmittedProductsNotice} from './trade-query-picker.js';
 
 type Options={api:<T>(path:string,body?:unknown,signal?:AbortSignal)=>Promise<T>;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;identity:()=>string;scope:()=>HistoryScope;instant:(at:string)=>string;zone?:()=>string;unconfirmed:()=>boolean;calculate:(request:StatisticalRequest,metadata:{pricingPolicy:unknown;convention:string;numericalPolicy:string;context:HistoryReport['context'];asOf:string},queued:boolean,signal?:AbortSignal)=>Promise<void>};
 type Configuration=StatisticalCapabilities&{scope:HistoryScope;history:HistoryCapabilities;pricingPolicy:unknown;convention:string;numericalPolicy:string};
@@ -133,7 +135,9 @@ export function setupFactorHistory(o:Options){
   for(const p of plots)clearChart(p);plots=[];results.replaceChildren();if(!result)return;
   const r=result,c=r.coverage,status=node('div');status.className='risk-coverage';status.dataset.state=c.available?'complete':'incomplete';
   status.append(node('strong',c.available?'Aligned history ready':'Price coverage needs attention'),node('p',`${c.factors} dated factor${c.factors===1?'':'s'} · ${c.samples} common changes · ${c.rejected} rejected intervals · minimum ${c.minimumSamples}.`));
-  results.append(status,node('p',`${o.instant(r.asOf)} · known at ${o.instant(r.manifest.forecast.knownAt)} · ${r.scope.bookIds.length} books · ${r.scope.tradeIds==null?'all trades':r.scope.tradeIds.length+' selected trade'+(r.scope.tradeIds.length===1?'':'s')}`));
+  results.append(status,node('p',`${o.instant(r.asOf)} · known at ${o.instant(r.manifest.forecast.knownAt)} · ${formatCapturedScope(r.scope)}${r.queryCoverage?` · ${r.queryCoverage.totalMatchedTrades} matched ${r.queryCoverage.totalMatchedTrades===1?'trade':'trades'}`:''}`));
+  const omittedProducts=formatOmittedProductsNotice(r.queryCoverage?.omittedProducts);
+  if(omittedProducts)results.append(node('p',omittedProducts));
   const omitted=(r.manifest.calendar?.businessDates.length??r.manifest.sessions.length)-r.manifest.sessions.length;if(omitted)results.append(node('p',`${omitted} unfinished business sessions omitted at the captured forecast cutoff.`));
   if(r.excludedPositions.length)results.append(node('p','Excluded positions: '+r.excludedPositions.map(p=>p.tradeReference+' · '+valuationReason(p.reason,p.instrumentType)).join('; ')));
   renderHistoryGrid(results,r.manifest,r.columns.map(c=>({id:c.id,label:c.factor.label,unit:c.factor.unit})),gridState,draw,o.zone?.()??'UTC');

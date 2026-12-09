@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 import subprocess
 import time
+from preview_client import whole_scope_query
 
 
 def run_checks(url, query, manifest, psql, environment):
@@ -149,9 +150,9 @@ def run_checks(url, query, manifest, psql, environment):
     check('contract replacement retains trade reference and changes only instrument reference', edited['tradeReference'] == initial['state']['tradeReference'] and edited['instrumentReference'] != initial['state']['instrumentReference'])
     check('contract replacement creates a new binding without changing the shared original', fourth['revision'] == 4 and edited['instrumentId'] != initial['state']['instrumentId'] and next(h for h in c.call('futures/holdings', context)['holdings'] if h['tradeId'] == other['tradeId'])['instrumentId'] == initial['state']['instrumentId'])
     risk_context = {**analyst_context, 'convention': 'trading_workspace_v1'}
-    risk_catalog = analyst.call('portfolio/risk/catalog', {'context': risk_context, 'bookIds': [], 'portfolioIds': []})
+    risk_catalog = analyst.call('portfolio/risk/catalog', {'context': risk_context, 'query': whole_scope_query()})
     factor = next(f for f in risk_catalog['factors'] if f['contractId'] == february['id'] and 'future' in f['curves'])
-    risk = analyst.call('portfolio/risk', {'context': risk_context, 'bookIds': [], 'portfolioIds': [], 'bumps': [{'factor': factor['factor'], 'size': '0.1', 'convention': risk_catalog['bumpConvention']}], 'convention': risk_catalog['convention'], 'numericalPolicy': risk_catalog['numericalPolicy'], 'pricingPolicy': risk_catalog['pricingPolicy'], 'stress': []})
+    risk = analyst.call('portfolio/risk', {'context': risk_context, 'query': whole_scope_query(), 'bumps': [{'factor': factor['factor'], 'size': '0.1', 'convention': risk_catalog['bumpConvention']}], 'convention': risk_catalog['convention'], 'numericalPolicy': risk_catalog['numericalPolicy'], 'pricingPolicy': risk_catalog['pricingPolicy'], 'stress': []})
     pinned = next(r for r in risk['inputs']['positions'] if r['tradeId'] == trade['tradeId'])
     accepted = json.loads(query(f"SELECT json_build_object('revision',revision,'eventId',event_id,'eventSchema',event_schema,'bindingId',binding_id,'instrumentId',instrument_id) FROM trading.trade_revisions WHERE catalog_id='{manifest['catalogId']}' AND trade_id='{trade['tradeId']}' AND revision=4"))
     check('risk inputs pin the accepted replacement revision and exact event binding',

@@ -54,11 +54,23 @@ public static class RiskJobs
         if((body.Request.Joint is not null||body.Request.Parametric is not null||body.Request.Historical is not null||body.Request.MonteCarlo is not null||body.Request.Economic is not null)&&run is not null)throw new MarketDataException("risk_job_run","A joint or statistical request is one complete job; independent sensitivity parts do not combine complete results.");
         var prepared=admitted??await calculator.Prepare(connection,data,frame,body.Request,ct,retainedReport:true);
         CloseBookRiskJobs.RequirePowerWorkerEvidence(prepared.Portfolio);
-        var request=prepared.Request with {BookIds=prepared.BookIds,PortfolioIds=[],
+        var resolution=prepared.QueryResolution??throw new MarketDataException("risk_trade_scope","The prepared portfolio risk run requires its resolved trade query.");
+        var resolvedTradeIds=PortfolioRiskPreview.ResolvedTradeIds(resolution);
+        var request=prepared.Request with {
             Detail=prepared.Detail==OpenEtrm.MarketData.Risk.RiskDetail.Books?"books":"holdings",
             Stress=prepared.Request.Stress};
         var payload=JsonSerializer.SerializeToNode(request,Json)!.AsObject();
         payload["engineVersion"]=EngineVersion;
+        // Internal worker-fencing projections read by SQL admission and product worker-scope guards.
+        payload["bookIds"]=JsonSerializer.SerializeToNode(prepared.BookIds,Json);
+        payload["portfolioIds"]=new JsonArray();
+        if(resolvedTradeIds is {} tids)payload["tradeIds"]=JsonSerializer.SerializeToNode(tids,Json);
+        if(payload["economic"]?["history"]?["scope"] is JsonObject econScope)
+        {
+            econScope["bookIds"]=JsonSerializer.SerializeToNode(prepared.BookIds,Json);
+            econScope["portfolioIds"]=new JsonArray();
+            if(resolvedTradeIds is {} etids)econScope["tradeIds"]=JsonSerializer.SerializeToNode(etids,Json);
+        }
         var supplemental=new JsonObject();
         var supplementalInputs=prepared.SupplementalMarkets.Concat(prepared.Economic?.CashAccumulationInputs??[])
             .Where(m=>m.Data.DefinitionRevision.RevisionId!=data.DefinitionRevision.RevisionId)
@@ -101,12 +113,16 @@ public static class RiskJobs
             pinnedFrame["economicLifecycle"]=EconomicFrame(economic);
         var ppaSources=prepared.Portfolio.Ppas.SelectMany(p=>p.ReadContexts).Distinct().Order().ToImmutableArray();
         pinnedFrame["ppaReadContexts"]=JsonSerializer.SerializeToNode(ppaSources,Json);
-        // The books and portfolios the run was asked for, as chosen: its results are shown only against a read of the same (D222).
-        pinnedFrame["scope"]=ScopeFrame(body.Request.BookIds,body.Request.PortfolioIds,body.Request.TradeIds);
+        // The canonical trade query and resolved trade-revision digest the run was asked for (D222, D580).
+        pinnedFrame["scope"]=ScopeFrame(resolution);
         if(run is not null)pinnedFrame["run"]=run;
+        var matchedIds=resolution.MatchedTrades.Select(t=>t.TradeId).ToArray();
+        var matchedRevs=resolution.MatchedTrades.Select(t=>t.Revision).ToArray();
         await using var command=ScheduleStore.Command(connection,
-            "SELECT risk.submit_portfolio($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8::jsonb)::text",manifest.CatalogId,body.RequestId,contextId,
-            data.DefinitionRevision.RevisionId,frame.At,payload.ToJsonString(Json),pinnedFrame.ToJsonString(Json),JsonSerializer.Serialize(body,Json));
+            "SELECT risk.submit_portfolio_query($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8::jsonb,$9::jsonb,$10,$11,$12::uuid[],$13::integer[])::text",
+            manifest.CatalogId,body.RequestId,contextId,data.DefinitionRevision.RevisionId,frame.At,
+            payload.ToJsonString(Json),pinnedFrame.ToJsonString(Json),JsonSerializer.Serialize(body,Json),
+            resolution.Query.CanonicalJson,resolution.Query.PredicateDigest,resolution.ResolvedSetSha256,matchedIds,matchedRevs);
         var submitted=JsonNode.Parse((string)(await command.ExecuteScalarAsync(ct))!)!.AsObject();
         return await Read(connection,manifest.CatalogId,(submitted["id"]??submitted["jobId"])!.GetValue<Guid>(),ct);
     }
@@ -199,7 +215,16 @@ public static class RiskJobs
         return JsonSerializer.SerializeToNode(run,Json)!.AsObject();
     }
 
-    /// <summary>The books and portfolios a run was asked for, in the order they were chosen, as its retained frame keeps them.</summary>
+    /// <summary>The canonical trade query and resolved trade-revision digest a run was asked for (D222, D580).</summary>
+    internal static JsonObject ScopeFrame(TradeQueryResolution resolution)=>
+        JsonSerializer.SerializeToNode(new{
+            query=TradeQuery.FromCanonicalJson(resolution.Query.CanonicalJson),
+            predicateDigest=resolution.Query.PredicateDigest,
+            resolvedSetSha256=resolution.ResolvedSetSha256,
+            isWholeBookScope=resolution.Query.IsWholeBookScope,
+            omittedProducts=resolution.OmittedProducts,
+            bookIds=resolution.ResolvedBookIds.Order().ToImmutableArray(),
+            portfolioIds=ImmutableArray<Guid>.Empty},Json)!.AsObject();
     internal static JsonObject ScopeFrame(ImmutableArray<Guid> bookIds,ImmutableArray<Guid> portfolioIds)=>
         JsonSerializer.SerializeToNode(new{bookIds,portfolioIds},Json)!.AsObject();
     internal static JsonObject ScopeFrame(ImmutableArray<Guid> bookIds,ImmutableArray<Guid> portfolioIds,ImmutableArray<Guid>? tradeIds)=>
@@ -229,6 +254,12 @@ public static class RiskJobs
             value=await ReadValue();
         }
         var receipt=await Receipt(connection,catalog,value,ct,expose);
+        if(receipt["convention"]?.GetValue<string>()==PortfolioRiskPreview.Convention)
+        {
+            await using var queryCmd=ScheduleStore.Command(connection,"SELECT risk.read_job_query($1)::text",id);
+            var rawQuery=await queryCmd.ExecuteScalarAsync(ct);
+            receipt["queryCoverage"]=rawQuery is string queryText?JsonNode.Parse(queryText):null;
+        }
         if(receipt["result"] is JsonObject result)
         {
             var summary=result["reportStorage"] is null?result:result["summary"]!;
@@ -313,6 +344,11 @@ public static class RiskJobs
             string c when CurveVolSurfaceBindingStore.RefusalCode(c)=>CurveVolSurfaceBindingStore.Refusal(c),
             string c when c.StartsWith("curve_vol_shock_default",StringComparison.Ordinal)||c=="curve_vol_shock_owner"=>CurveVolShockDefaultStore.Refusal(c),
             "unsupported_numerical_policy"=>"The selected numerical policy does not support this risk mode or one or more instruments in the portfolio. Use exact rational portfolio repricing instead.",
+            "trade_query_invalid"=>"The trade query is invalid. Review the query scope and filter criteria before submitting a new run.",
+            "trade_query_unavailable_selector"=>"A selector in the trade query is unavailable at this context. Review the query filters before submitting a new run.",
+            "trade_query_unavailable_trade"=>"A trade selected in the trade query is unavailable in this scope and context.",
+            "trade_query_product_denied"=>"Current workspace access does not permit querying one or more explicitly selected product families.",
+            "gas_owned_scope"=>"Independent gas ownership requires a whole-book scope without trade filters. Select contractual pricing for filtered or explicit-trade queries.",
             string c when FxWorkspaceStore.RefusalCode(c)=>FxWorkspaceStore.Refusal(c),
             string c when FxTradeStore.RefusalCode(c)=>FxTradeStore.Refusal(c),
             _=>"The risk job could not complete under its retained inputs and current authority."

@@ -189,6 +189,15 @@ export const wholeScopeTradeQuery=(bookIds:readonly string[],portfolioIds:readon
     bookIds:sortOrdinal([...new Set(bookIds.map(id=>id.toLowerCase()))]),
   },
 });
+export const explicitTradesQuery=(bookIds:readonly string[],portfolioIds:readonly string[],tradeIds:readonly string[]):TradeQueryV1=>parseTradeQueryV1({
+  version:1,
+  mode:'explicit_trades',
+  scope:{
+    portfolioIds:sortOrdinal([...new Set(portfolioIds.map(id=>id.toLowerCase()))]),
+    bookIds:sortOrdinal([...new Set(bookIds.map(id=>id.toLowerCase()))]),
+  },
+  tradeIds:sortOrdinal([...new Set(tradeIds.map(id=>id.toLowerCase()))]),
+});
 export const isWholeBookScope=(query:TradeQueryV1):boolean=>query.mode==='query'&&(!query.filters||Object.keys(query.filters).length===0);
 export const sameTradeQuery=(a:TradeQueryV1,b:TradeQueryV1):boolean=>JSON.stringify(parseTradeQueryV1(a))===JSON.stringify(parseTradeQueryV1(b));
 
@@ -313,14 +322,14 @@ export function summarizeTradeQueryChips(query:TradeQueryV1,catalog?:Partial<Tra
   const bookName=(id:string)=>{const b=catalog?.books?.find(x=>x.id.toLowerCase()===id);return b?`${displayName(b.portfolio)} · ${displayName(b.name)}`:'Selected book';};
   const productLabel=(code:string)=>catalog?.instrumentTypes?.find(x=>x.code===code)?.label??'Selected instrument';
   const partyLabel=(items:readonly TradeQueryCatalogNamed[]|undefined,id:string,fallback:string)=>displayName(items?.find(x=>x.id.toLowerCase()===id)?.name??fallback);
-  const commodityLabel=(code:string)=>displayName(catalog?.commodities?.find(x=>x.code===code)?.name??code.toUpperCase());
+  const commodityLabel=(code:string)=>displayName(catalog?.commodities?.find(x=>x.code===code)?.name??friendly(code));
   const currencyLabel=(code:string)=>catalog?.currencies?.find(x=>x.code===code)?.displayCode??code.toUpperCase();
 
   for(const id of query.scope.portfolioIds)chips.push({kind:'portfolio',key:id,label:'Portfolio',value:portfolioName(id)});
   for(const id of query.scope.bookIds)chips.push({kind:'book',key:id,label:'Book',value:bookName(id)});
   if(query.mode==='explicit_trades'){
     const n=query.tradeIds?.length??0;
-    chips.push({kind:'explicitTrades',label:'Trades',value:`${n} explicit ${n===1?'trade':'trades'}`});
+    chips.push({kind:'explicitTrades',label:'Trades',value:`${n} selected ${n===1?'trade':'trades'}`});
     return chips;
   }
   const f=query.filters;

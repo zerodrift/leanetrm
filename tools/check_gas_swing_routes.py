@@ -9,7 +9,7 @@ from itertools import islice
 from uuid import uuid4
 
 from gas_swing_reference import day, fixture, reference
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, explicit_trades_query, initial_frame, whole_scope_query
 
 DAYS = ['2021-01-31', '2021-02-01', '2021-02-02']
 AT = '2020-12-18T16:00:00Z'
@@ -27,7 +27,7 @@ def pnl_report(risk, policies, trade, opening, closing, known_at, refusal=None):
     def endpoint(ctx):
         return dict(snapshotId=ctx['snapshotId'],convention='trading_workspace_v1',knowledgeMode='at')
     request = dict(opening=endpoint(opening),closing=endpoint(closing),knownAt=known_at,
-        bookIds=[],portfolioIds=[],tradeIds=[trade['tradeId']],accountingPolicy=policies['accounting'],
+        query=explicit_trades_query([trade['tradeId']]),accountingPolicy=policies['accounting'],
         attributionPolicy=policies['attribution'],factorPolicy=policies['factors'],factorBump=policies['factorBump']['offered'],
         time=dict(mode='opening_to_closing_clock_v1',policy=policies['clockPolicy'],clock=None))
     result = risk.call('portfolio/pnl/run',request,timeout=300,expected=(200,422) if refusal else 200)
@@ -172,7 +172,7 @@ def upgraded_book_checks(c, ctx, book, swing, companion):
     risk = PreviewClient(c.url)
     risk.bootstrap()
     risk.call('profile',dict(profile='risk'))
-    scope = dict(context=shared,bookIds=[book],portfolioIds=[],tradeIds=None)
+    scope = dict(context=shared, query=whole_scope_query(book_ids=[book]))
     cat = risk.call('portfolio/risk/catalog',scope)
     assert [(p['tradeId'],p['reason']) for p in cat['excludedPositions']]==[(swing['tradeId'],'swing_model_scope')]
     result = risk.call('portfolio/risk',dict(scope,context={**shared,'knowledgeMode':'retained','contextId':cat['context']['contextId']},
@@ -289,7 +289,7 @@ def route_checks(c, query, manifest, context, template, run_worker, book, cashou
         if ctx.get('contextId'):
             restored = risk.call('date-schedules/context',coordinates[ctx['contextId']])['context']
             assert restored['contextId']==ctx['contextId']
-        scope = dict(context=shared(ctx),bookIds=[],portfolioIds=[],tradeIds=[trade,companion['tradeId']]+([peer[0]['tradeId']] if peer else [])+([cashout['tradeId']] if cashout_report else []))
+        scope = dict(context=shared(ctx), query=explicit_trades_query([trade,companion['tradeId']]+([peer[0]['tradeId']] if peer else [])+([cashout['tradeId']] if cashout_report else [])))
         cat = risk.call('portfolio/risk/catalog',scope)
         assert [(x['tradeId'],x['reason']) for x in cat['excludedPositions']]==([(trade,reason)] if reason else []),cat['excludedPositions']
         curve = 'synthetic_swing_overlap_location' if reason else case[0]['physicalSides'][0]['deliveryPoint'].replace('_point','_location')

@@ -3,7 +3,7 @@ from synthetic_side_calendars import all_dates_policy
 from fractions import Fraction
 import json
 from uuid import uuid4
-from preview_client import PreviewClient
+from preview_client import PreviewClient, explicit_trades_query
 from preview_fixture import trade_booking, futures_brokers, futures_brokers_sql
 
 
@@ -120,8 +120,7 @@ def run_checks(url, query, manifest, client=None):
         'Distinct strikes on the same floating terms must share one retained floating_side_id.'
     c.call('profile', {'profile': 'risk'})
     workspace = {'snapshotId': frame['id'], 'convention': 'trading_workspace_v1', 'knowledgeMode': 'current'}
-    risk_scope = {'context': workspace, 'bookIds': [book_a, book_b], 'portfolioIds': [],
-        'tradeIds': [plain['tradeId'], other_strike['tradeId']]}
+    risk_scope = {'context': workspace, 'query': explicit_trades_query([plain['tradeId'], other_strike['tradeId']], book_ids=[book_a, book_b])}
     risk_catalog = c.call('portfolio/risk/catalog', risk_scope, timeout=60)
     assert len(risk_catalog['factors']) == 2, risk_catalog['factors']
     factor = risk_catalog['factors'][0]

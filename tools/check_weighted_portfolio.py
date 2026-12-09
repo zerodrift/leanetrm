@@ -4,7 +4,7 @@ from copy import deepcopy
 from fractions import Fraction
 from uuid import uuid4
 
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, initial_frame, whole_scope_query
 from preview_fixture import trade_booking
 
 
@@ -76,18 +76,14 @@ def run_checks(url, manifest, query, run_worker):
     assert detail['state']['terms']['floating']['customProjection'] == choice['reference']
     client.call('profile', {'profile': 'risk'})
     risk_context = {**context, 'convention': 'trading_workspace_v1'}
-    risk_catalog = client.call('portfolio/risk/catalog', {'context': risk_context, 'bookIds': [terms['bookId']], 'portfolioIds': []})
+    risk_catalog = client.call('portfolio/risk/catalog', {'context': risk_context, 'query': whole_scope_query(book_ids=[terms['bookId']])})
     bucket = next(t for t in risk_catalog['scenarioTargets'] if t['factor']['coordinate'] == 'computed_output'
                   and t['factor']['target']['curve']['code'] == definition['code'] and t['kind'] == 'delivery_bucket')
     assert bucket['label'] == f"{definition['name']} · version {saved['version']} · delivery bucket", bucket['label']
     axis = next(t['factor'] for t in risk_catalog['scenarioTargets'] if t['factor']['coordinate'] == 'computed_output'
                 and t['factor']['target']['curve']['code'] == definition['code'] and t['factor']['target']['kind'] == 'points'
                 and len(t['factor']['target']['points']) == 1)
-    request = {'context': {**risk_context, 'knowledgeMode': 'retained', 'contextId': risk_catalog['context']['contextId']},
-        'bookIds': [terms['bookId']], 'portfolioIds': [], 'detail': 'holdings',
-        'bumps': [{'factor': axis, 'size': '0.1', 'convention': risk_catalog['bumpConvention']}],
-        'stress': [{'factor': axis, 'size': '1', 'convention': risk_catalog['stressConvention']}],
-        'convention': risk_catalog['convention'], 'numericalPolicy': risk_catalog['numericalPolicy'], 'pricingPolicy': risk_catalog['pricingPolicy']}
+    request = {'context': {**risk_context, 'knowledgeMode': 'retained', 'contextId': risk_catalog['context']['contextId']}, 'query': whole_scope_query(book_ids=[terms['bookId']]), 'detail': 'holdings', 'bumps': [{'factor': axis, 'size': '0.1', 'convention': risk_catalog['bumpConvention']}], 'stress': [{'factor': axis, 'size': '1', 'convention': risk_catalog['stressConvention']}], 'convention': risk_catalog['convention'], 'numericalPolicy': risk_catalog['numericalPolicy'], 'pricingPolicy': risk_catalog['pricingPolicy']}
     result = client.call('portfolio/risk', request)
     value = next(p['values'] for p in result['factors'][0]['positions'] if p['tradeId'] == booked['tradeId'])
     assert Fraction(value['base']) == (expected + 1) * 10

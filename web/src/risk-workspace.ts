@@ -6,47 +6,70 @@ import {copyRiskEditor,setupRiskResults} from './risk-results-view.js';
 import {opensAsCurrent,recentCompletedRuns,riskAddress} from './risk-results.js';
 import {askInPanel} from './side-panel.js';
 import {prepareAmountDisplay,riskReportRead} from './amount-display.js';
-import {publicText,displayName} from './market-view.js';
-import {riskScopeSummary,sameRiskScope} from './risk-scope.js';
+import {publicText,displayName,friendly} from './market-view.js';
+import {sameRiskScope} from './risk-scope.js';
 import type {RiskView} from './risk-views.js';
-import {setupBookScopePicker} from './scope-picker.js';
+import {
+ emptyTradeQuery,
+ explicitTradesQuery,
+ formatTradeQuerySummary,
+ isWholeBookScope,
+ parseTradeQueryV1,
+ setupTradeQueryPicker,
+ type TradeQueryCoverage,
+ type TradeQueryV1,
+} from './trade-query-picker.js';
 import {setupPnlView} from './pnl-view.js';
 import {setupEconomicRisk} from './economic-risk-view.js';
 import type {EconomicJob} from './economic-risk.js';
 
 type Source={snapshotId:string;context?:{contextId?:string}};
-type Scope={bookIds:string[];portfolioIds:string[];tradeIds:string[]|null};
 type Trade={tradeId:string;bookId:string;tradeReference:string;product:string;available:boolean};
-type TradePage={trades:Trade[];selectedTrades:Trade[];total:number;allAvailable:boolean;nextOffset:number|null;contextId:string;snapshotId:string;maxSelectedTrades:number};
+type TradePage={trades:Trade[];selectedTrades:Trade[];total:number;allAvailable:boolean;nextOffset:number|null;contextId:string;snapshotId:string;maxSelectedTrades:number;queryCoverage?:TradeQueryCoverage|null};
 type Directory={kind:string;asOf:string;context:{contextId:string;knownAt:string};books:{id:string;name:string;portfolio_id:string;portfolio:string}[]};
 type PricingChoice={id:string;label:string;pricingPolicy:unknown;wholeBooksOnly:boolean};
 type PricingSetup={pricingPolicies:PricingChoice[];selectedPricingPolicyId:string};
 type Options={api:<T>(path:string,body?:unknown,signal?:AbortSignal)=>Promise<T>;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;zone:()=>string;
  failed?:(error:unknown)=>void;failureCleared?:()=>void;identity:()=>string;canRun:()=>boolean;canRecordShockDefaults:()=>boolean;instant:(value:string)=>string;source:()=>Source;convention:()=>string|null;frames:()=>{id:string;at:string;label:string;session:string|null}[];changed:()=>void;view:(view:RiskView)=>void};
-/** Risk owns its setup and report, while using the same editor, request contracts and result widget as the Blotter. */
+/** Risk owns its setup and report, while using the same editor, Trade Query Builder, request contracts and result widget as the Blotter. */
 export function setupRiskWorkspace(o:Options){
  const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
  const prefix='workspace-',host=get('risk-page'),editor=get<HTMLDetailsElement>('risk-workspace-editor');
  copyRiskEditor(get('risk-workspace-editor-body'),prefix);
  const start=(view:RiskView)=>()=>{if(!o.busy())o.view(view);};
  const results=setupRiskResults(get('risk-workspace-results'),o.zone,undefined,[{label:'Run scenarios & Greeks',go:start('risk-scenarios')},{label:'Run VaR / ES',go:start('risk-var')}]);
- const scopePicker=setupBookScopePicker({books:get('risk-workspace-books'),portfolios:get('risk-workspace-portfolios'),busy:o.busy});
  let epoch=0,directory:Directory|undefined,selection:Source|undefined,selectedJob:string|undefined,owner='',engine:ReturnType<typeof setupRisk>|undefined;
- let shown:RunView|undefined,question:AbortController|undefined,scope:Scope={bookIds:[],portfolioIds:[],tradeIds:null},unreadRecovery=false;
- let tradeChoices=new Map<string,Trade>(),tradesReady=false,allTradesAvailable=false,totalTrades=0,nextTradeOffset:number|null=null,maxTrades=256;
+ let shown:RunView|undefined,question:AbortController|undefined,scope:TradeQueryV1=emptyTradeQuery(),unreadRecovery=false;
+ let tradeChoices=new Map<string,Trade>(),tradesReady=false,allTradesAvailable=false,totalTrades=0,nextTradeOffset:number|null=null,maxTrades=100000;
+ let lastQueryCoverage:TradeQueryCoverage|null=null;
  let scopeController:AbortController|undefined;
  let pricingChoices:PricingChoice[]=[],pricing:PricingChoice|undefined,pricingReady=false,pricingInitialized=false;
  let history:ReturnType<typeof setupFactorHistory>|undefined,economic:ReturnType<typeof setupEconomicRisk>|undefined,view:RiskView='risk',entering=false;
  const storedKey=()=>`openetrm.risk.workspace.submission.${o.identity()}`;
- const parentsValid=()=>!!directory&&directory.books.length>0&&scope.bookIds.every(id=>directory!.books.some(b=>b.id===id&&(!scope.portfolioIds.length||scope.portfolioIds.includes(b.portfolio_id))))&&scope.portfolioIds.every(id=>directory!.books.some(b=>b.portfolio_id===id));
- const pricingValid=()=>pricingReady&&!!pricing&&pricingChoices.some(choice=>choice.id===pricing!.id&&JSON.stringify(choice.pricingPolicy)===JSON.stringify(pricing!.pricingPolicy))&&(!pricing.wholeBooksOnly||scope.tradeIds===null);
- const scopeValid=()=>parentsValid()&&pricingValid()&&tradesReady&&(scope.tradeIds===null?allTradesAvailable:scope.tradeIds.length>0&&scope.tradeIds.length<=maxTrades&&scope.tradeIds.every(id=>tradeChoices.get(id)?.available));
+ const readContext=()=>directory&&selection?{snapshotId:selection.snapshotId,convention:'trading_workspace_v1',...retainedKnowledge(directory.context)}:undefined;
+ const queryPicker=setupTradeQueryPicker({
+  host:get('risk-workspace-query-picker'),
+  chipsHost:get('risk-workspace-query-bar'),
+  idPrefix:'risk-workspace',
+  applyLabel:'Apply scope',
+  api:o.api,
+  busy:()=>o.busy()||!directory,
+  readContext,
+  readOnlySaved:()=>!!selection?.context?.contextId,
+  onApply:next=>void o.act(()=>changeScope(next)),
+  onStatus:text=>{get('risk-workspace-note').textContent=text;},
+  onError:error=>{get('risk-workspace-note').textContent=publicText(error instanceof Error?error.message:'Trade query action failed.');},
+ });
+ const parentsValid=()=>!!directory&&directory.books.length>0&&scope.scope.bookIds.every(id=>directory!.books.some(b=>b.id===id&&(!scope.scope.portfolioIds.length||scope.scope.portfolioIds.includes(b.portfolio_id))))&&scope.scope.portfolioIds.every(id=>directory!.books.some(b=>b.portfolio_id===id));
+ const pricingValid=()=>pricingReady&&!!pricing&&pricingChoices.some(choice=>choice.id===pricing!.id&&JSON.stringify(choice.pricingPolicy)===JSON.stringify(pricing!.pricingPolicy))&&(!pricing.wholeBooksOnly||isWholeBookScope(scope));
+ const pnlScopeValid=()=>parentsValid()&&tradesReady&&allTradesAvailable&&(scope.mode==='query'?true:(scope.tradeIds?.length??0)>0&&(scope.tradeIds?.length??0)<=maxTrades);
+ const scopeValid=()=>pnlScopeValid()&&pricingValid();
  function drawPricing(){
   const control=get<HTMLSelectElement>('risk-workspace-pricing-policy');
   control.replaceChildren(new Option('Choose a pricing policy…',''),...pricingChoices.map(choice=>new Option(choice.label,choice.id)));
   control.value=pricingValid()?pricing!.id:'';
   get('risk-workspace-pricing-help').textContent=!pricingReady?'Read the selected scope to choose its pricing policy.':pricingValid()?'Scenarios and static VaR / ES retain this exact pricing policy.':
-   pricing?.wholeBooksOnly&&scope.tradeIds!==null?'This pricing policy requires whole books. Choose a policy offered for individual trades, or explicitly select all trades.':'The previous pricing policy is unavailable. Choose an offered policy before a new calculation.';
+   pricing?.wholeBooksOnly&&!isWholeBookScope(scope)?'This pricing policy requires whole books without trade filters. Choose another policy or clear trade filters.':'The previous pricing policy is unavailable. Choose an offered policy before a new calculation.';
  }
  const catalogApi=async<T>(path:string,body?:unknown,signal?:AbortSignal):Promise<T>=>{
   if(path!=='portfolio/risk/catalog')return o.api<T>(path,body,signal);
@@ -85,15 +108,19 @@ export function setupRiskWorkspace(o:Options){
   if(different){shown=run;if(run){economic?.clearReport();get('risk-workspace-results').hidden=false;}results.show(run);if(run&&!engine.unconfirmed())get('risk-workspace-note').textContent='';}
   if(finished)o.view('risk');
   const first=run?.parts.find(p=>p.report)?.report;
-  const differentScope=run?.scope&&!sameRiskScope(run.scope,scope);
-  get('risk-workspace-context-note').textContent=first&&selection&&first.snapshotId!==selection.snapshotId?'Retained report from a different close than the header. Its captured inputs are shown below. Run a new calculation to use the header selection.':differentScope?'Retained report from a different portfolio, book or trade selection. Its captured scope is shown in the report; the filters above apply to a new run.':run?.retained?'Retained report: values use the captured context below, independently of the current header.':'';
+  const differentScope=run?.scope&&!sameRiskScope(run.scope,{query:scope});
+  get('risk-workspace-context-note').textContent=first&&selection&&first.snapshotId!==selection.snapshotId?'Retained report from a different close than the header. Its captured inputs are shown below. Run a new calculation to use the header selection.':differentScope?'Retained report from a different trade query scope. Its captured query is shown in the report; the query above applies to a new run.':run?.retained?'Retained report: values use the captured context below, independently of the current header.':'';
   get<HTMLButtonElement>('risk-workspace-export').disabled=o.busy()||!economic?.canDownload()&&(!run||!run.parts.every(p=>p.report));o.changed();
  }
  function requestScope(){
   if(!directory||!selection||!scopeValid()||JSON.stringify(o.source())!==JSON.stringify(selection))throw Error('Choose a market close and refresh the Risk scope first.');
-  return {...scope,context:{snapshotId:selection.snapshotId,convention:'trading_workspace_v1',...retainedKnowledge(directory.context)}};
+  return {context:{snapshotId:selection.snapshotId,convention:'trading_workspace_v1',...retainedKnowledge(directory.context)},query:parseTradeQueryV1(scope)};
  }
- const pnl=setupPnlView(get('risk-pnl-view'),{...o,scope:()=>{const selected=requestScope();return {bookIds:selected.bookIds,portfolioIds:selected.portfolioIds,tradeIds:selected.tradeIds};},
+ function pnlRequestScope(){
+  if(!directory||!selection||!pnlScopeValid()||JSON.stringify(o.source())!==JSON.stringify(selection))throw Error('Choose a market close and refresh the Risk scope first.');
+  return {query:parseTradeQueryV1(scope)};
+ }
+ const pnl=setupPnlView(get('risk-pnl-view'),{...o,scope:pnlRequestScope,scopeMode:()=>scope.mode,
   knownAt:()=>directory?.context.knownAt??'',
   // The header's close, when it can be read: the P&L page starts its comparison from it.
   selected:()=>{try{return o.source().snapshotId;}catch{return undefined;}}});
@@ -123,10 +150,10 @@ export function setupRiskWorkspace(o:Options){
  function clear(){
   epoch++;scopeController?.abort();scopeController=undefined;question?.abort();question=undefined;directory=undefined;selection=undefined;selectedJob=undefined;shown=undefined;
   history?.reset();economic?.reset();results.reset();get('risk-workspace-results').hidden=false;engine?.reset();jobs.reset();editor.open=false;get('risk-workspace-note').textContent='';get('risk-workspace-context-note').textContent='';
-  for(const id of ['risk-workspace-books','risk-workspace-portfolios'])get(id).replaceChildren();
-  tradesReady=false;tradeChoices=new Map();totalTrades=0;nextTradeOffset=null;pricingReady=false;pricingChoices=[];drawPricing();drawTrades();
+  tradesReady=false;tradeChoices=new Map();totalTrades=0;nextTradeOffset=null;lastQueryCoverage=null;pricingReady=false;pricingChoices=[];
+  queryPicker.reset();drawPricing();drawTrades();
  }
- function reset(){clear();pnl.reset();scope={bookIds:[],portfolioIds:[],tradeIds:null};pricing=undefined;pricingInitialized=false;drawPricing();drawTrades();owner='';unreadRecovery=false;}
+ function reset(){clear();pnl.reset();scope=emptyTradeQuery();pricing=undefined;pricingInitialized=false;queryPicker.setQuery(scope);drawPricing();drawTrades();owner='';unreadRecovery=false;}
  async function leave(){
   if(!engine!.edited()&&!economic?.edited())return true;if(question)return false;
   const asking=question=new AbortController();host.tabIndex=-1;
@@ -162,43 +189,48 @@ export function setupRiskWorkspace(o:Options){
   }catch(error){if(version===epoch){results.reset();get('risk-workspace-note').textContent='The retained report could not be read under current authority. Refresh to try again.';}throw error;}
  }
  function drawSummary(){
-  const books=directory?.books??[],names=(ids:readonly string[],name:(id:string)=>string|undefined)=>ids.map(id=>name(id)??id);
-  get('risk-scope-summary').textContent=riskScopeSummary({portfolios:names(scope.portfolioIds,id=>books.find(b=>b.portfolio_id===id)?.portfolio),books:names(scope.bookIds,id=>books.find(b=>b.id===id)?.name),trades:scope.tradeIds===null?null:scope.tradeIds.length});
+  const fallback=directory?{books:directory.books.map(b=>({id:b.id,name:b.name,portfolioId:b.portfolio_id,portfolio:b.portfolio})),portfolios:[...new Map(directory.books.map(b=>[b.portfolio_id,{id:b.portfolio_id,name:b.portfolio}])).values()]}:undefined;
+  const label=formatTradeQuerySummary(scope,queryPicker.catalog()??fallback);
+  const matched=tradesReady?` · ${totalTrades} matched ${totalTrades===1?'trade':'trades'}`:'';
+  get('risk-scope-summary').textContent=label+matched;
+  queryPicker.renderChips(scope,lastQueryCoverage);
  }
  function drawScope(){
-  scopePicker.set(directory?.books??[],scope);drawSummary();
+  queryPicker.setBooksFallback(directory?.books??[]);
+  queryPicker.setQuery(scope);
+  drawSummary();
  }
  function drawTrades(){
   drawSummary();
-  get<HTMLSelectElement>('risk-workspace-trade-mode').value=scope.tradeIds===null?'all':'selected';
   const groups=new Map<string,HTMLOptGroupElement>();
-  const products:Record<string,string>={operating_right:'Operating right',rec_forward:'REC forward',iso_ftr_obligation:'ISO FTR/CRR obligation',iso_ftr_option:'ISO FTR/CRR option',iso_arr:'ISO ARR',iso_virtual:'ISO virtual / UTC',heat_rate_call:'Heat-rate call option',gas_storage:'Gas storage',future:'Futures',financial_swap:'Swap',ppa:'PPA',physical_gas:'Gas',physical_gas_park_loan:'Park and loan',physical_gas_park_custody:'Park custody',physical_crude:'Crude',physical_lng:'LNG',futures_option:'Futures option'};
+  const products:Record<string,string>={operating_right:'Operating right',rec_forward:'REC forward',iso_ftr_obligation:'ISO FTR/CRR obligation',iso_ftr_option:'ISO FTR/CRR option',iso_arr:'ISO ARR',iso_virtual:'ISO virtual / UTC',heat_rate:'Heat-rate swap',heat_rate_call:'Heat-rate call option',gas_storage:'Gas storage',future:'Futures',financial_swap:'Swap',ppa:'PPA',physical_gas:'Gas',physical_gas_park_loan:'Park and loan',physical_gas_park_custody:'Park custody',physical_gas_transport:'Gas transport',physical_crude:'Crude',physical_lng:'LNG',futures_option:'Futures option',fx_forward:'FX forward',fx_swap:'FX swap'};
+  const selectedIds=scope.mode==='explicit_trades'?(scope.tradeIds??[]):[];
   for(const trade of tradeChoices.values()){
    let group=groups.get(trade.bookId);
    if(!group){group=document.createElement('optgroup');const book=directory?.books.find(b=>b.id===trade.bookId);group.label=book?`${displayName(book.portfolio)} · ${displayName(book.name)}`:'Selected book';groups.set(trade.bookId,group);}
-   const option=new Option(`${trade.tradeReference} · ${products[trade.product]??trade.product}`,trade.tradeId);option.selected=scope.tradeIds?.includes(trade.tradeId)??false;option.disabled=!trade.available;group.append(option);
+   const option=new Option(`${trade.tradeReference} · ${products[trade.product]??friendly(trade.product)}`,trade.tradeId);option.selected=selectedIds.includes(trade.tradeId);option.disabled=!trade.available;group.append(option);
   }
   get<HTMLSelectElement>('risk-workspace-trades').replaceChildren(...groups.values());
-  get('risk-workspace-trade-help').textContent=!tradesReady?'Choose an available portfolio/book scope to read its trades.':scope.tradeIds===null&&!allTradesAvailable?'Some trade identities are unavailable. Restore access or choose available individual trades before running risk.':scope.tradeIds===null?
-   `All ${totalTrades} trades in these books are included. Select trades below to switch to an individual selection.`:
-   scope.tradeIds.length?`${scope.tradeIds.length} selected ${scope.tradeIds.length===1?'trade':'trades'} · choose at most ${maxTrades}. Every instrument binding of each selected trade is included.`:'Select at least one trade before running risk. An empty selection does not mean the whole book.';
+  get('risk-workspace-trade-help').textContent=!tradesReady?'Refresh Risk to list trades matching this scope.':!allTradesAvailable?'Some matched trade identities are unavailable under current authority. Adjust the query or restore access before running risk.':
+   scope.mode==='explicit_trades'?`${selectedIds.length} selected ${selectedIds.length===1?'trade':'trades'} (explicit trade list · up to ${maxTrades}). Every instrument binding of each selected trade is included.`:
+    `${totalTrades} ${totalTrades===1?'trade matches':'trades match'} the active trade query. Select rows below and click "Use selected trades" to freeze an explicit trade list.`;
   get('risk-workspace-trades-more').hidden=nextTradeOffset===null;
  }
  async function readTrades(resetPage:boolean){
-  if(!directory||!selection||!parentsValid()){tradesReady=false;tradeChoices.clear();nextTradeOffset=null;drawTrades();return;}
+  if(!directory||!selection||!parentsValid()){tradesReady=false;tradeChoices.clear();nextTradeOffset=null;lastQueryCoverage=null;drawTrades();return;}
   const version=epoch,offset=resetPage?0:nextTradeOffset;if(offset===null)return;
-  tradesReady=false;get('risk-workspace-trade-help').textContent='Reading trades in these books…';
+  tradesReady=false;get('risk-workspace-trade-help').textContent='Resolving trades matching this query…';
   try{
    const page=await o.api<TradePage>('portfolio/risk/scope',{context:{snapshotId:selection.snapshotId,convention:'trading_workspace_v1',...retainedKnowledge(directory.context)},
-    ...scope,offset,limit:100},scopeController?.signal);if(version!==epoch)return;
+    query:parseTradeQueryV1(scope),offset,limit:100},scopeController?.signal);if(version!==epoch)return;
    if(page.contextId!==directory.context.contextId||page.snapshotId!==selection.snapshotId||!Array.isArray(page.trades)||!Array.isArray(page.selectedTrades))throw Error('The trade directory does not match the selected context.');
    if(resetPage)tradeChoices.clear();for(const trade of [...page.trades,...page.selectedTrades])tradeChoices.set(trade.tradeId,trade);
-   totalTrades=page.total;nextTradeOffset=page.nextOffset;maxTrades=page.maxSelectedTrades;allTradesAvailable=page.allAvailable;tradesReady=true;drawTrades();
-  }catch(error){if(version!==epoch)return;tradesReady=false;tradeChoices.clear();nextTradeOffset=null;drawTrades();get('risk-workspace-trade-help').textContent='The trade selection could not be read. Choose all trades or adjust the books, then refresh. Your selection has not been widened.';if((error as {code?:string}).code==='access_denied')throw error;}
+   totalTrades=page.total;nextTradeOffset=page.nextOffset;maxTrades=page.maxSelectedTrades;allTradesAvailable=page.allAvailable;lastQueryCoverage=page.queryCoverage??null;tradesReady=true;drawTrades();
+  }catch(error){if(version!==epoch)return;tradesReady=false;tradeChoices.clear();nextTradeOffset=null;lastQueryCoverage=null;drawTrades();get('risk-workspace-trade-help').textContent='The trade query scope could not be resolved. Adjust the query or refresh; the scope has not been widened.';if((error as {code?:string}).code==='access_denied')throw error;}
  }
  async function readPricing(){
   if(!directory||!selection||!parentsValid())return;
-  const version=epoch,setup=await o.api<PricingSetup>('portfolio/risk/setup',{...scope,context:{snapshotId:selection.snapshotId,convention:'trading_workspace_v1',...retainedKnowledge(directory.context)}},scopeController?.signal);
+  const version=epoch,setup=await o.api<PricingSetup>('portfolio/risk/setup',{query:parseTradeQueryV1(scope),context:{snapshotId:selection.snapshotId,convention:'trading_workspace_v1',...retainedKnowledge(directory.context)}},scopeController?.signal);
   if(version!==epoch)return;
   if(!Array.isArray(setup.pricingPolicies)||!setup.pricingPolicies.length||new Set(setup.pricingPolicies.map(choice=>choice.id)).size!==setup.pricingPolicies.length||
    setup.pricingPolicies.some(choice=>!choice.id||!choice.label||typeof choice.wholeBooksOnly!=='boolean'||!choice.pricingPolicy||typeof choice.pricingPolicy!=='object')||!setup.pricingPolicies.some(choice=>choice.id===setup.selectedPricingPolicyId))throw Error('The Risk pricing choices are incomplete. Refresh the scope.');
@@ -207,7 +239,7 @@ export function setupRiskWorkspace(o:Options){
   pricingReady=true;drawPricing();
  }
  async function load(selectedAddress?:string){
-  if(owner!==o.identity()){scope={bookIds:[],portfolioIds:[],tradeIds:null};pricing=undefined;pricingInitialized=false;}
+  if(owner!==o.identity()){scope=emptyTradeQuery();pricing=undefined;pricingInitialized=false;}
   // Local loading renders before recovery can adopt the saved command. Until
   // that read succeeds, an empty engine must not erase the command's custody.
   unreadRecovery=true;
@@ -221,8 +253,11 @@ export function setupRiskWorkspace(o:Options){
    const read=await o.api<Directory>('trading/directory',{snapshotId:source.snapshotId,convention:'trading_workspace_v1',knowledgeMode:source.context?'retained':'current',...(source.context?retainedKnowledge(source.context):{})},controller.signal);
    if(version!==epoch)return;
    if(read.kind!=='directory'||!read.context?.contextId||!Array.isArray(read.books))throw Error('The selected scope directory is inconsistent.');
-   directory=read;drawScope();await readTrades(true);if(version!==epoch)return;await readPricing();if(version!==epoch)return;
-   get('risk-workspace-note').textContent=scopeValid()?'Select portfolios, their books, and either all trades or individual trades. Reports retain their own exact context.':'Choose an available scope and at least one trade when using an individual selection.';
+   directory=read;drawScope();
+   await queryPicker.loadCatalog(true).catch(()=>undefined);if(version!==epoch)return;
+   await readTrades(true);if(version!==epoch)return;
+   await readPricing();if(version!==epoch)return;
+   get('risk-workspace-note').textContent=scopeValid()?'Filter by portfolio, book, product, commodity, currency, party, trader, Trade ID or dates. Reports retain their exact query snapshot.':'Choose an available scope before running risk.';
   }catch(error){
    if(version!==epoch)return;if((error as {code?:string}).code==='access_denied'){clear();throw error;}
    directory=undefined;get('risk-workspace-note').textContent=publicText(`Run setup unavailable: ${error instanceof Error?error.message:'Choose a market close.'} Retained reports can still be opened.`);
@@ -240,18 +275,19 @@ export function setupRiskWorkspace(o:Options){
   const openRetained=async(open:()=>Promise<void>)=>{await open();if(version===epoch&&view==='risk-pnl')await pnl.load();};
   const address=selectedAddress??riskAddress(location.hash);if(address){await openRetained(()=>openJob(address));return;}
   if(directory&&selection&&scopeValid()){
-   for(const candidate of recentCompletedRuns(jobs.recent(),scope,directory.asOf)){
+   for(const candidate of recentCompletedRuns(jobs.recent(),{query:scope},directory.asOf)){
     const job=await o.api<RiskJob>('portfolio/risk/jobs/'+encodeURIComponent(candidate.id));if(version!==epoch)return;
     if(!opensAsCurrent(job,selection.snapshotId,pricing!.id))continue;
     await openRetained(()=>openJob(job.id,job,false));return;
    }
-   get('risk-workspace-note').textContent='No completed recent report matches these books and this close. Run risk here, or open a retained report from Reports and runs.';
+   get('risk-workspace-note').textContent='No completed recent report matches this query and close. Run risk here, or open a retained report from Reports and runs.';
   }
   entering=true;
  }
- async function changeScope(next:Scope){
-  if(!await leave()){drawScope();drawTrades();return;}scopeController?.abort();scopeController=new AbortController();const version=++epoch;scope=next;pricingReady=false;pricingChoices=[];drawPricing();pnl.reset();history?.reset();economic?.reset();engine!.inputsChanged(false);results.show(undefined);shown=undefined;selectedJob=undefined;
-  window.history.replaceState(window.history.state,'',location.pathname+location.search);get('risk-workspace-note').textContent='Scope changed. Run risk for this selection or open a retained report.';
+ async function changeScope(next:TradeQueryV1){
+  const normalized=parseTradeQueryV1(next);
+  if(!await leave()){drawScope();drawTrades();return;}scopeController?.abort();scopeController=new AbortController();const version=++epoch;scope=normalized;pricingReady=false;pricingChoices=[];lastQueryCoverage=null;drawPricing();pnl.reset();history?.reset();economic?.reset();engine!.inputsChanged(false);results.show(undefined);shown=undefined;selectedJob=undefined;
+  window.history.replaceState(window.history.state,'',location.pathname+location.search);get('risk-workspace-note').textContent='Trade query scope changed. Run risk for this selection or open a retained report.';
   drawScope();await readTrades(true);if(version!==epoch)return;await readPricing();if(version!==epoch)return;if(editor.open&&scopeValid())await engine!.open();o.changed();
  }
  get('risk-workspace-pricing-policy').onchange=()=>void o.act(async()=>{
@@ -263,10 +299,11 @@ export function setupRiskWorkspace(o:Options){
   window.history.replaceState(window.history.state,'',location.pathname+location.search);drawPricing();
   if(pricingValid()){if(view==='risk-var')history?.prepare();else if(editor.open)await engine!.open();}o.changed();
  });
- for(const id of ['risk-workspace-books','risk-workspace-portfolios'])get(id).onchange=()=>void o.act(()=>changeScope({
-  bookIds:Array.from(get<HTMLSelectElement>('risk-workspace-books').selectedOptions).map(o=>o.value),portfolioIds:Array.from(get<HTMLSelectElement>('risk-workspace-portfolios').selectedOptions).map(o=>o.value),tradeIds:scope.tradeIds===null?null:[]}));
- get('risk-workspace-trade-mode').onchange=()=>void o.act(()=>changeScope({...scope,tradeIds:get<HTMLSelectElement>('risk-workspace-trade-mode').value==='all'?null:[]}));
- get('risk-workspace-trades').onchange=()=>void o.act(()=>changeScope({...scope,tradeIds:Array.from(get<HTMLSelectElement>('risk-workspace-trades').selectedOptions).map(o=>o.value)}));
+ get('risk-workspace-trades-apply').onclick=()=>void o.act(async()=>{
+  const chosen=Array.from(get<HTMLSelectElement>('risk-workspace-trades').selectedOptions).map(opt=>opt.value);
+  if(!chosen.length)throw Error('Select at least one trade before applying an explicit trade list.');
+  await changeScope(explicitTradesQuery(scope.scope.bookIds,scope.scope.portfolioIds,chosen));
+ });
  get('risk-workspace-trades-more').onclick=()=>void o.act(()=>readTrades(false));
  get('risk-jobs-new').onclick=()=>void o.act(newRun);
  // The view shows its panels at once; what it opens waits for the scope and for the application to be free.
@@ -275,20 +312,21 @@ export function setupRiskWorkspace(o:Options){
  get('risk-workspace-refresh').onclick=()=>void (async()=>{if(!o.busy()&&await leave())await o.act(load);})();
  get('risk-workspace-export').onclick=()=>void o.act(async()=>{if(economic?.shown())economic.download();else await engine!.download();});
  return {load,reset,leave,openJob,refresh:()=>{if(!host.hidden)results.refresh();engine!.refresh();economic?.refresh();void pnl.refresh();},
-  showView,sync(){pnl.sync(scopeValid());history?.sync(scopeValid()&&o.canRun());economic?.sync(scopeValid()&&o.canRun());engine!.sync();get<HTMLButtonElement>('risk-jobs-new').disabled=o.busy()||!o.canRun()||!scopeValid()||unreadRecovery||!!economic?.unconfirmed();if(entering&&!o.busy()&&directory)enterView();
+  showView,sync(){pnl.sync(pnlScopeValid());history?.sync(scopeValid()&&o.canRun());economic?.sync(scopeValid()&&o.canRun());engine!.sync();get<HTMLButtonElement>('risk-jobs-new').disabled=o.busy()||!o.canRun()||!scopeValid()||unreadRecovery||!!economic?.unconfirmed();if(entering&&!o.busy()&&directory)enterView();
    get<HTMLSelectElement>('risk-workspace-pricing-policy').disabled=o.busy()||!pricingReady||unreadRecovery||!!engine!.unconfirmed()||!!economic?.unconfirmed();
    get<HTMLButtonElement>('risk-workspace-export').disabled=o.busy()||!(economic?.shown()?economic.canDownload():engine!.current()?.parts.every(p=>p.report));
-   for(const id of ['risk-workspace-portfolios','risk-workspace-books','risk-workspace-trade-mode','risk-workspace-trades'])get<HTMLSelectElement>(id).disabled=o.busy()||!directory;
-   get<HTMLButtonElement>('risk-workspace-trades-more').disabled=o.busy()||!tradesReady;scopePicker.sync();},
+   get<HTMLSelectElement>('risk-workspace-trades').disabled=o.busy()||!directory;
+   get<HTMLButtonElement>('risk-workspace-trades-apply').disabled=o.busy()||!directory||!tradesReady;
+   get<HTMLButtonElement>('risk-workspace-trades-more').disabled=o.busy()||!tradesReady;queryPicker.sync();},
   financialChanged(){
    epoch++;history?.reset();economic?.financialChanged();
    if(!engine!.current()?.retained){engine!.inputsChanged(engine!.edited());results.reset();shown=undefined;}
-   directory=undefined;selection=undefined;tradesReady=false;tradeChoices.clear();pricingReady=false;pricingChoices=[];drawPricing();drawTrades();
+   directory=undefined;selection=undefined;tradesReady=false;tradeChoices.clear();lastQueryCoverage=null;pricingReady=false;pricingChoices=[];drawPricing();drawTrades();
    get('risk-workspace-note').textContent='Lifecycle facts changed. Refresh Risk scope before a new run. Captured reports and original submissions retain their inputs.';
    get('risk-workspace-context-note').textContent=shown?.retained||economic?.shown()?'This captured report predates the lifecycle change and retains its original source.':'';
    o.changed();
   },
-  contextChanged(){epoch++;pnl.reset();history?.reset();economic?.reset();engine!.inputsChanged(engine!.edited());results.reset();shown=undefined;directory=undefined;selection=undefined;scopePicker.set([],{bookIds:[],portfolioIds:[]});tradesReady=false;tradeChoices.clear();pricingReady=false;pricingChoices=[];drawPricing();drawTrades();get('risk-workspace-note').textContent='The selected market context changed. Refresh Risk to read the new scope.';},
+  contextChanged(){epoch++;pnl.reset();history?.reset();economic?.reset();engine!.inputsChanged(engine!.edited());results.reset();shown=undefined;directory=undefined;selection=undefined;queryPicker.reset();tradesReady=false;tradeChoices.clear();lastQueryCoverage=null;pricingReady=false;pricingChoices=[];drawPricing();drawTrades();get('risk-workspace-note').textContent='The selected market context changed. Refresh Risk to read the new scope.';},
   edited:()=>engine!.edited()||!!economic?.edited(),unconfirmed:()=>engine!.unconfirmed()||pnl.unconfirmed()||!!economic?.unconfirmed(),
   address:()=>selectedJob?'#risk/job/'+encodeURIComponent(selectedJob):'',
   pnlAssistant:()=>pnl.assistant(),

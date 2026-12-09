@@ -1116,8 +1116,11 @@ def run_checks(
         "portfolio/risk/catalog",
         {
             "context": retained_before_rev2,
-            "bookIds": [book1_id, book2_id],
-            "portfolioIds": [],
+            "query": {
+                "version": 1,
+                "mode": "query",
+                "scope": {"bookIds": [book1_id, book2_id], "portfolioIds": []},
+            },
         },
     )
     open_mwh = Fraction(len(pjm_dec18_open) * 10)
@@ -1135,8 +1138,11 @@ def run_checks(
 
     risk_req = {
         "context": retained_before_rev2,
-        "bookIds": [book1_id, book2_id],
-        "portfolioIds": [],
+        "query": {
+            "version": 1,
+            "mode": "query",
+            "scope": {"bookIds": [book1_id, book2_id], "portfolioIds": []},
+        },
         "detail": "holdings",
         "stress": [],
         "convention": risk_cat["convention"],
@@ -1299,8 +1305,11 @@ def run_checks(
                 "knowledgeMode": "retained",
                 "contextId": blotter_with_err["context"]["contextId"],
             },
-            "bookIds": [book1_id],
-            "portfolioIds": [],
+            "query": {
+                "version": 1,
+                "mode": "query",
+                "scope": {"bookIds": [book1_id], "portfolioIds": []},
+            },
         },
         expected=409,
     )

@@ -1,6 +1,7 @@
 """Shared scenario checks in the owner's disposable synthetic fixture only."""
 from decimal import Decimal
 from uuid import uuid4
+from preview_client import whole_scope_query
 
 
 def run_checks(Client, check):
@@ -11,15 +12,15 @@ def run_checks(Client, check):
     holdings = risk.call('futures/holdings', context)
     retained = {**context, 'knowledgeMode': 'retained', 'contextId': holdings['context']['contextId']}
     risk_context = {**retained, 'convention': 'trading_workspace_v1'}
-    for missing in [{}, {'context': None, 'bookIds': [], 'portfolioIds': []}]:
-        failure = risk.call('portfolio/risk/catalog', missing, expected=422)
-        check('factor discovery rejects missing market context explicitly', failure['code'] == 'risk_context')
-    catalog = risk.call('portfolio/risk/catalog', {'context': risk_context, 'bookIds': [], 'portfolioIds': []})
+    risk.call('portfolio/risk/catalog', {}, expected=400)
+    failure = risk.call('portfolio/risk/catalog', {'context': None, 'query': whole_scope_query()}, expected=422)
+    check('factor discovery rejects missing market context explicitly', failure['code'] == 'risk_context')
+    catalog = risk.call('portfolio/risk/catalog', {'context': risk_context, 'query': whole_scope_query()})
     held_contracts = {h['contractId'] for h in holdings['holdings']}
     check('factor discovery includes every held future alongside the selected portfolio dependencies',
           held_contracts <= {f['contractId'] for f in catalog['factors']} and len(catalog['availableFactors']) > len(catalog['factors']))
     factor = next(f for f in catalog['factors'] if 'future' in f['curves'] and f['deliveryFrom'] == '2021-01-01')
-    request = {'context': risk_context, 'bookIds': [], 'portfolioIds': [], 'bumps': [{'factor': factor['factor'], 'size': '0.1', 'convention': catalog['bumpConvention']}],
+    request = {'context': risk_context, 'query': whole_scope_query(), 'bumps': [{'factor': factor['factor'], 'size': '0.1', 'convention': catalog['bumpConvention']}],
                'convention': catalog['convention'], 'numericalPolicy': catalog['numericalPolicy'], 'pricingPolicy': catalog['pricingPolicy'], 'stress': []}
     before = risk.call('evaluate', {'snapshotId': frame['id'], 'curve': 'future'})
     result = risk.call('portfolio/risk', request)
@@ -71,18 +72,18 @@ def run_checks(Client, check):
     for stress in [[{**shift, 'convention': 'relative'}], [{**shift, 'size': '0'}], [shift] * 17, [None]]:
         risk.call('portfolio/risk', {**request, 'stress': stress}, expected=422)
         check('stress composition rejects unsupported conventions, zero shifts and excessive depth')
-    selected = risk.call('portfolio/risk', {**request, 'bookIds': [holdings['holdings'][0]['bookId']]})
+    selected = risk.call('portfolio/risk', {**request, 'query': whole_scope_query(book_ids=[holdings['holdings'][0]['bookId']])})
     check('risk scope uses selected books before presentation filters', {p['bookId'] for p in selected['factors'][0]['totals']} == {holdings['holdings'][0]['bookId']} and all(p['bookId'] == holdings['holdings'][0]['bookId'] for p in selected['factors'][0]['positions']))
     other = next(f for f in catalog['availableFactors'] if 'power_basis' in f['curves'])
     unrelated = risk.call('portfolio/risk', {**request, 'bumps': [{**request['bumps'][0], 'factor': other['factor']}]})
     check('an unrelated power input retains explicit zero sensitivity for every held future', all(p['values']['delta'] == '0' for p in unrelated['factors'][0]['positions'] if p['instrumentType'] == 'future'))
-    for patch in [{'convention': None}, {'numericalPolicy': None}, {'bumps': []}, {'bumps': [None]}, {'bookIds': [str(uuid4())]}, {'bumps': [{**request['bumps'][0], 'size': '0'}]}, {'bumps': [{**request['bumps'][0], 'convention': 'relative'}]}, {'bumps': [{**request['bumps'][0], 'factor': {**factor['factor'], 'coordinate': 'correlation'}}]}, {'bumps': request['bumps'] * 2}]:
+    for patch in [{'convention': None}, {'numericalPolicy': None}, {'bumps': []}, {'bumps': [None]}, {'query': whole_scope_query(book_ids=[str(uuid4())])}, {'bumps': [{**request['bumps'][0], 'size': '0'}]}, {'bumps': [{**request['bumps'][0], 'convention': 'relative'}]}, {'bumps': [{**request['bumps'][0], 'factor': {**factor['factor'], 'coordinate': 'correlation'}}]}, {'bumps': request['bumps'] * 2}]:
         risk.call('portfolio/risk', {**request, **patch}, expected=422)
         check('risk rejects missing ambiguous or unsupported financial choices')
     trader = Client(); trader.bootstrap(); trader.call('profile', {'profile': 'trader'})
     trader_frame = next(f for f in trader.call('workspace')['frames'] if f['at'] == frame['at'])
     trader_context = {**context, 'snapshotId': trader_frame['id'], 'convention': 'trading_workspace_v1'}
-    trader.call('portfolio/risk/catalog', {'context': trader_context, 'bookIds': [], 'portfolioIds': []}, expected=403)
+    trader.call('portfolio/risk/catalog', {'context': trader_context, 'query': whole_scope_query()}, expected=403)
     trader.call('portfolio/risk', {**request, 'context': trader_context}, expected=403)
     check('trading permission does not silently grant scenario execution')
     admin = Client(); admin.bootstrap(); admin.call('profile', {'profile': 'admin'})

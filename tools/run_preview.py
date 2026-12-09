@@ -265,6 +265,11 @@ def main():
         action="store_true",
         help="Qualify populated legacy risk jobs and saved definitions across the curve risk settings migrations",
     )
+    parser.add_argument(
+        "--trade-query-upgrade-check",
+        action="store_true",
+        help="Qualify D541 populated-database upgrade for migrations 0544 and 0545 (D580 Phase 3)",
+    )
     parser.add_argument('--close-risk-settings-upgrade-check',action='store_true',help='Qualify pre-settings existing-close profiles and worker replay across migration 0501')
     parser.add_argument('--vol-surface-valuation-check',action='store_true',help='Qualify D512 Increment 2 product bindings, vol_surface_bound_v1 parity and worker pinning over HTTP')
     parser.add_argument(
@@ -304,7 +309,12 @@ def main():
     if args.ephemeral_context_check or args.curve_marks_check: args.check=True
     if args.historical_pool_check or args.risk_pool_workload_check: args.jobs_check=True
     if args.risk_report_check: args.monte_carlo_risk_check=True
-    if args.curve_risk_settings_check or args.curve_risk_upgrade_check: args.check=True
+    if (
+        args.curve_risk_settings_check
+        or args.curve_risk_upgrade_check
+        or args.trade_query_upgrade_check
+    ):
+        args.check = True
     if args.scheduler_check:
         if any(value for name,value in vars(args).items() if name.endswith(('_check','_benchmark')) and name!='scheduler_check'):
             parser.error('--scheduler-check runs alone; omit other named checks and benchmarks')
@@ -569,7 +579,11 @@ def main():
         operating_predecessors=None
         query((ROOT/'db/bootstrap.sql').read_text())
         curve_risk_chain=[]
+        trade_query_chain: list[Path] = []
         for migration in sorted((ROOT/'db/migrations').glob('[0-9][0-9][0-9][0-9]_*.sql')):
+            if args.trade_query_upgrade_check and migration.name[:4] >= "0544":
+                trade_query_chain.append(migration)
+                continue
             if (
                 args.curve_risk_upgrade_check
                 and migration.name[:4] >= "0508"
@@ -1359,7 +1373,27 @@ def main():
                     print(f'WORKLOAD fresh Debug worker first observed RSS {first_sample} KiB, peak {peak} KiB',flush=True)
                 return peak
             return run
-        if (scheduler_enabled or args.curve_risk_settings_check or args.curve_risk_upgrade_check or args.regional_seed_check or not gas_demo and not args.check or args.jobs_check or args.live_calculation_check or args.unit_check or args.risk_jobs_check or args.async_workbench_check or args.factor_history_check or args.parametric_risk_check or args.historical_risk_check or args.monte_carlo_risk_check or args.valuation_status_check or args.desk_fields_check or args.ephemeral_context_check) and args.example=='standard':
+        if (
+            scheduler_enabled
+            or args.curve_risk_settings_check
+            or args.curve_risk_upgrade_check
+            or args.trade_query_upgrade_check
+            or args.regional_seed_check
+            or not gas_demo
+            and not args.check
+            or args.jobs_check
+            or args.live_calculation_check
+            or args.unit_check
+            or args.risk_jobs_check
+            or args.async_workbench_check
+            or args.factor_history_check
+            or args.parametric_risk_check
+            or args.historical_risk_check
+            or args.monte_carlo_risk_check
+            or args.valuation_status_check
+            or args.desk_fields_check
+            or args.ephemeral_context_check
+        ) and args.example == "standard":
             if not args.check and date_plan is not None:
                 from demo_date_plan import verify_instrument_dates
                 count=verify_instrument_dates(query,date_plan,manifest['catalogId'],manifest['revisionId'],manifest.get('contractsOutsideDatePlan',()))
@@ -1468,6 +1502,21 @@ def main():
                     manifest,
                     curve_risk_chain,
                     risk_worker_runner(manifest, "curve_upgrade_worker"),
+                )
+            elif args.trade_query_upgrade_check:
+                from check_trade_query_phase3_upgrade import (
+                    run_checks as check_trade_query_phase3_upgrade,
+                )
+
+                assert trade_query_chain, (
+                    "Phase 3 trade-query migrations (0544+) were not found."
+                )
+                check_trade_query_phase3_upgrade(
+                    url,
+                    query,
+                    manifest,
+                    trade_query_chain,
+                    risk_worker_runner(manifest, "trade_query_upgrade_worker"),
                 )
             elif args.curve_risk_settings_check:
                 from check_curve_shock_defaults import (
@@ -2813,7 +2862,12 @@ def main():
                 check_amendments(url,query,manifest,psql,env)
                 from check_trade_queries import run_checks as check_trade_queries
 
-                check_trade_queries(url, query, browsers)
+                check_trade_queries(
+                    url,
+                    query,
+                    browsers,
+                    run_worker=risk_worker_runner(manifest, "trade_query_worker"),
+                )
                 adapter_fixture=temporary/'adapter-fixture.json'
                 adapter_fixture.write_text(json.dumps(workspace))
                 subprocess.run([str(dotnet),'run','--project','tests/OpenEtrm.Api.Checks','--',str(adapter_fixture)],cwd=ROOT,env=env,check=True,timeout=60)

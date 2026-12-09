@@ -39,27 +39,31 @@ with-trades startup check) -> Stage 4 (`power`) -> Stage 5 (`gas`) -> Stage 6
 (separate `.csproj` assemblies only when an outside-repo module is required,
 amending D405).
 
-D580 (**Phases 0–2 implemented on PR branches `feat/trade-query-builder-phase1`
-and `feat/trade-query-builder-phase2`; Phases 3–4 follow on stacked branches or
-remain planned; review, merge and deployment qualification remain separate**)
+D580 (**Phases 0–3 implemented on PR branches `feat/trade-query-builder-phase1`,
+`feat/trade-query-builder-phase2`, and `feat/trade-query-builder-phase3`; Phase 4
+remains planned; review, merge and deployment qualification remain separate**)
 delivers the reusable server-side [Trade Query Builder](trade-query.md)
 (`trade_query_v1`) behind D570 modular boundaries: account-owned saved queries
 (`presentation.trade_queries`, `presentation.trade_query_requests`, forced RLS
 via `security.trade_query_identity()`), five D570 SQL candidate projections
 (`0539`–`0543`) covering all 21 official booked product families (including
 `iso_virtual`) with head-first bi-temporal resolution at the active D375 cutoff,
-lifted `100,000`-trade SQL scope caps across all 15 module scope functions, the
-`/api/trading/query/{catalog,preview}` and `/api/trading/queries/{catalog,save,delete}`
-endpoints, and the Phase 2 single D541 Blotter cutover (`TradingBlotter`, all 21
-product `*Blotter.Run` pipelines, `TradePositionFacts`, `/api/v1/trading/{positions,blotter}`
-with strict `oneOf` `TradeQueryV1` OpenAPI 3.1 schema, `PageDigest.Blotter`,
-`BlotterView` v6 → v7, shared `web/src/trade-query-picker.ts` UI, and the D558
-`trade-query-blotter` feature-evidence flow). Remaining phases: Phase 3 (Risk
-Suite / P&L / Margin single D541 cutover with explicit required
-`endpointQueryPolicy`, `risk.job_trades` + worker digest verification, and
-populated-database D541 upgrade reconciliation), and Phase 4 (agreement-safe
-Settlements facets, remaining `/api/v1/*` OpenAPI parity, Assistant query tools,
-Perspectives `defaultFilters`, and workspace-shared read-only saved queries). See
+lifted `100,000`-trade SQL scope caps across all module scope and Gas helper
+functions (`0539`–`0543`, `0545`), the `/api/trading/query/{catalog,preview}` and
+`/api/trading/queries/{catalog,save,delete}` endpoints, the Phase 2 single D541
+Blotter cutover (`TradingBlotter`, all 21 product `*Blotter.Run` pipelines,
+`TradePositionFacts`, `/api/v1/trading/{positions,blotter}` with strict `oneOf`
+`TradeQueryV1` OpenAPI 3.1 schema, `PageDigest.Blotter`, `BlotterView` v6 → v7,
+shared `web/src/trade-query-picker.ts` UI, and D558 `trade-query-blotter` flow),
+and the Phase 3 single D541 Risk Suite / P&L / Margin / Saved Risk Run
+Definitions / `/api/v1/risk/*` cutover (`0544`–`0545`, `risk.job_trades` +
+`RiskWorker` digest verification, `risk.run_definition_portfolios`, explicit
+required `endpointQueryPolicy` on dynamic P&L queries, `GasOwned` whole-book
+guard, pre-cutover read-only replay, populated-database D541 upgrade check, and
+D558 `trade-query-risk` flow). Remaining work: Phase 4 (agreement-safe
+Settlements facets, remaining `/api/v1/*` P&L and saved-query OpenAPI parity,
+Assistant query tools, Perspectives `defaultFilters`, and workspace-shared
+read-only saved queries). See
 [D580](decisions.md#d580--reusable-server-side-trade-query-builder-d570-modular-resolution-and-saved-query-store).
 
 ## Dashboard widget workspace (D569)

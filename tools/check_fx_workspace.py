@@ -8,7 +8,7 @@ from typing import Any
 from urllib.parse import quote
 from uuid import uuid4
 
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, explicit_trades_query, initial_frame, whole_scope_query
 from preview_fixture import futures_brokers, trade_booking
 from synthetic_side_calendars import all_dates_policy
 
@@ -651,7 +651,7 @@ def run_checks(
     risk_client.call("profile", {"profile": "risk"})
     risk_cat = risk_client.call(
         "portfolio/risk/catalog",
-        {"context": base_ctx, "bookIds": [book], "portfolioIds": []},
+        {"context": base_ctx, "query": whole_scope_query(book_ids=[book])},
     )
     retained_ctx = {
         **base_ctx,
@@ -659,32 +659,20 @@ def run_checks(
         "contextId": risk_cat["context"]["contextId"],
     }
     fut_factor = next(f for f in risk_cat["factors"] if "future" in f["curves"])
-    risk_body = {
-        "context": retained_ctx,
-        "bookIds": [book],
-        "portfolioIds": [],
-        "detail": "holdings",
-        "bumps": [
+    risk_body = {"context": retained_ctx, "query": whole_scope_query(book_ids=[book]), "detail": "holdings", "bumps": [
             {
                 "factor": fut_factor["factor"],
                 "size": "0.1",
                 "convention": risk_cat["bumpConvention"],
             }
-        ],
-        "convention": risk_cat["convention"],
-        "numericalPolicy": risk_cat["numericalPolicy"],
-        "pricingPolicy": risk_cat["pricingPolicy"],
-        "stress": [],
-        "reportingFx": reporting_fx,
-        "fxBumps": [
+        ], "convention": risk_cat["convention"], "numericalPolicy": risk_cat["numericalPolicy"], "pricingPolicy": risk_cat["pricingPolicy"], "stress": [], "reportingFx": reporting_fx, "fxBumps": [
             {
                 "baseCurrency": "eur",
                 "quoteCurrency": "usd",
                 "size": "0.01",
                 "convention": "symmetric_absolute_fx_rate_bump_v1",
             }
-        ],
-    }
+        ]}
     # Negative risk.jobs FX contract refusals.
     no_rfx_body = {k: v for k, v in risk_body.items() if k != "reportingFx"}
     no_rfx_refused = risk_client.call(
@@ -969,7 +957,7 @@ def run_checks(
     # Re-capture retained context (now including the booked FX-converted custom curve swap!)
     risk_cat2 = risk_client.call(
         "portfolio/risk/catalog",
-        {"context": base_ctx, "bookIds": [book], "portfolioIds": []},
+        {"context": base_ctx, "query": whole_scope_query(book_ids=[book])},
     )
     retained_ctx2 = {
         **base_ctx,
@@ -1272,41 +1260,21 @@ def run_checks(
     # FX-only Portfolio Risk (bumps=[], fxValuation Rev 2, reportingFx EUR Rev 2, fxBumps=[EUR/USD ±0.01])!
     fx_risk_cat = risk_client.call(
         "portfolio/risk/catalog",
-        {
-            "context": base_ctx,
-            "bookIds": [book, book_b],
-            "portfolioIds": [],
-            "tradeIds": [fwd1_id, fwd2_id, swap_fx_id],
-            "fxValuation": fx_val_rev2,
-        },
+        {"context": base_ctx, "query": explicit_trades_query([fwd1_id, fwd2_id, swap_fx_id], book_ids=[book, book_b]), "fxValuation": fx_val_rev2},
     )
     fx_retained_ctx = {
         **base_ctx,
         "knowledgeMode": "retained",
         "contextId": fx_risk_cat["context"]["contextId"],
     }
-    fx_only_risk_body = {
-        "context": fx_retained_ctx,
-        "bookIds": [book, book_b],
-        "portfolioIds": [],
-        "tradeIds": [fwd1_id, fwd2_id, swap_fx_id],
-        "bumps": [],
-        "convention": fx_risk_cat["convention"],
-        "numericalPolicy": fx_risk_cat["numericalPolicy"],
-        "pricingPolicy": fx_risk_cat["pricingPolicy"],
-        "detail": "books",
-        "stress": [],
-        "fxValuation": fx_val_rev2,
-        "reportingFx": reporting_fx,
-        "fxBumps": [
+    fx_only_risk_body = {"context": fx_retained_ctx, "query": explicit_trades_query([fwd1_id, fwd2_id, swap_fx_id], book_ids=[book, book_b]), "bumps": [], "convention": fx_risk_cat["convention"], "numericalPolicy": fx_risk_cat["numericalPolicy"], "pricingPolicy": fx_risk_cat["pricingPolicy"], "detail": "books", "stress": [], "fxValuation": fx_val_rev2, "reportingFx": reporting_fx, "fxBumps": [
             {
                 "baseCurrency": "eur",
                 "quoteCurrency": "usd",
                 "size": "0.01",
                 "convention": "symmetric_absolute_fx_rate_bump_v1",
             }
-        ],
-    }
+        ]}
     # H2 regression: unknown currency in fxBumps returns 422 fx_bump (not 500), and all-excluded portfolio + reportingFx succeeds cleanly.
     bad_bump_ccy = risk_client.call(
         "portfolio/risk",

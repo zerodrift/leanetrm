@@ -2,7 +2,7 @@
 from fractions import Fraction
 from pathlib import Path
 from uuid import uuid4
-from preview_client import PreviewClient
+from preview_client import PreviewClient, whole_scope_query
 from seed_demo_instruments import seed_heat_rates, seed_ppas
 from seed_preview_positions import BOOKS
 from seed_preview_ppa import seed_ppa
@@ -48,13 +48,12 @@ def run_checks(url, manifest, query, *, run_worker, owned_root, run_id, psql, en
     c.call('profile', {'profile': 'risk'})
     c.select_inputs(only['catalog']['context'])
     c.select_inputs(workspace['catalog']['context'])
-    earlier = c.call('portfolio/risk/catalog', dict(context=original_context, bookIds=[BOOKS[1]], portfolioIds=[]))
+    earlier = c.call('portfolio/risk/catalog', dict(context=original_context, query=whole_scope_query(book_ids=[BOOKS[1]])))
     assert {m['measure'] for m in earlier['measures']} == {'ppa_value_excluding_overdue'}
     print('PASS retained PPA-only context excludes later futures, swaps and heat-rate bookings', flush=True)
-    catalog = c.call('portfolio/risk/catalog', dict(context=context, bookIds=[BOOKS[1]], portfolioIds=[]))
+    catalog = c.call('portfolio/risk/catalog', dict(context=context, query=whole_scope_query(book_ids=[BOOKS[1]])))
     factor = next(f for f in catalog['factors'] if 'future' in f['curves'] and f['deliveryFrom'] == '2021-01-01')
-    request = dict(context=context, bookIds=[BOOKS[1]], portfolioIds=[], bumps=[dict(factor=factor['factor'], size='0.1', convention=catalog['bumpConvention'])],
-                   convention=catalog['convention'], numericalPolicy=catalog['numericalPolicy'], pricingPolicy=catalog['pricingPolicy'], stress=[])
+    request = dict(context=context, query=whole_scope_query(book_ids=[BOOKS[1]]), bumps=[dict(factor=factor['factor'], size='0.1', convention=catalog['bumpConvention'])], convention=catalog['convention'], numericalPolicy=catalog['numericalPolicy'], pricingPolicy=catalog['pricingPolicy'], stress=[])
     report = c.call('portfolio/risk', request)
     positions = report['factors'][0]['positions']
     assert len(positions) == 33 and not report['excludedPositions']

@@ -2,7 +2,8 @@ import {validateHistoryPrices,type HistoryRequest,type HistoryManifest} from './
 import type {RiskFactor,ExcludedPosition} from './risk-report.js';
 import type {ChartSpec} from './chart-view.js';
 import {exactNumber} from './exact-number.js';
-import {sameTradeSelection} from './risk-scope.js';
+import {reportMatchesRiskScope} from './risk-scope.js';
+import type {TradeQueryCoverage} from './trade-query-picker.js';
 
 export type ParametricPolicy={convention:string;numericalPolicy:string;estimator:string;centering:string;drift:string;horizon:string;tail:string;confidence:string};
 export type ParametricRequest={history:HistoryRequest;policy:ParametricPolicy;finiteDifference:{convention:string;tradingTicks:number|null;deltaTolerance:{absolute:string;relative:string}};priceSettings?:{version:string;overrides:unknown[]}};
@@ -14,7 +15,7 @@ export type ParametricView={request:ParametricRequest;history:HistoryManifest;re
  calibration:{historyId:string;samples:number;columns:string[];means:string[];covariance:string[][];correlation:(string|null)[][];rank:number;constantColumns:string[];conditioning:string;correlationCondition:string|null};partitions:ParametricPartition[]};
  exposures:{bookId:string;measure:string;currency:unknown}[];factors:{id:string;factor:RiskFactor}[];books:{id:string;name:string}[];partitions:{measure:string;measureLabel:string;currencyReference:unknown;currency:string}[];
  finiteDifference:{convention:string;tradingTicks:number|null;deltaTolerance:{absolute:string;relative:string};evaluated:boolean;estimates:{columnId:string;bookId:string;measure:string;currency:unknown;half:string;nominal:string;double:string;stable:boolean;gamma:string;bump:string;unit:unknown}[]};passes:unknown[]};
-export type ParametricContainer={parametric:ParametricView;context:{contextId:string};snapshotId:string;tradeIds?:string[]|null;excludedPositions?:ExcludedPosition[];joint?:unknown;factors?:unknown};
+export type ParametricContainer={parametric:ParametricView;context:{contextId:string};snapshotId:string;tradeIds?:string[]|null;queryCoverage?:TradeQueryCoverage|null;excludedPositions?:ExcludedPosition[];joint?:unknown;factors?:unknown};
 const canonical=(value:unknown)=>JSON.stringify(value,(_key,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v);
 const number=(value:unknown):value is string=>typeof value==='string'&&exactNumber(value)!==null;
 const pair=(measure:string,currency:unknown)=>canonical([measure,currency]);
@@ -26,7 +27,7 @@ export function validateParametric(report:ParametricContainer,expected?:Parametr
   r.policy?.convention!=='dated_factor_delta_normal_v1'||r.policy.numericalPolicy!=='exact_moments_binary64_normal_v1'||canonical(r.policy)!==canonical(request.policy)||
   !/^[0-9a-f]{64}$/.test(h.id)||h.id!==request.history?.expectedManifestId||c.historyId!==h.id||
   h.forecast?.contextId!==report.context?.contextId||request.history.scope.context.contextId!==report.context.contextId||request.history.scope.context.snapshotId!==report.snapshotId||
-  !sameTradeSelection(report.tradeIds,request.history.scope.tradeIds)||expected&&canonical(request)!==canonical(expected))throw bad();
+  !reportMatchesRiskScope(report,request.history.scope)||expected&&canonical(request)!==canonical(expected))throw bad();
  if(!Array.isArray(c.columns)||!c.columns.length||new Set(c.columns).size!==c.columns.length||!Array.isArray(h.columns)||
   c.columns.some((id,i)=>id!==h.columns[i]?.id)||h.columns.length!==c.columns.length||!Array.isArray(h.samples)||c.samples!==h.samples.length||
   h.samples.some(s=>s.changes.length!==c.columns.length||s.changes.some(v=>!number(v)))||!Array.isArray(view.factors)||view.factors.length!==c.columns.length||

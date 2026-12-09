@@ -93,7 +93,7 @@ internal static class PhysicalOptionValueChecks
                 FuturesOptions=policy.FuturesOptions! with{Physical=null}},[],[],ct,selection:scope);
             if(!vanilla.Sources.Single().Portfolio.Setup.PhysicalOptionValueBindings.IsEmpty||vanilla.Markets.Length!=1)
                 throw new Exception("Legacy explicit vanilla reference valuation cannot inherit the physical source or selected model.");
-            var scopeRequest=new PortfolioRiskCatalogRequest(new(frame.Id,TradingBlotter.Convention,"retained",context.ContextId),books,[],trades);
+            var scopeRequest=new PortfolioRiskCatalogRequest(new(frame.Id,TradingBlotter.Convention,"retained",context.ContextId),TradeQuery.FromPreCutoverScope(books,[],trades));
             readonlySetup=async(other,token)=>
             {
                 await PinnedContext.BindExact(other,manifest.CatalogId,context,token);
@@ -111,7 +111,7 @@ internal static class PhysicalOptionValueChecks
                 await PinnedContext.BindExact(other,manifest.CatalogId,context,token);
                 await TradingContext.Bind(other,manifest.CatalogId,context,frame.At,token);
                 _=await new PortfolioRiskPreview(database).Prepare(other,data,frame,
-                    new(scopeRequest.Context,books,[],[],PortfolioRiskPreview.Convention,RiskEngine.ExactNumericalPolicy,policy,"holdings",[],trades,Joint:named),token);
+                    new(scopeRequest.Context,scopeRequest.Query,[],PortfolioRiskPreview.Convention,RiskEngine.ExactNumericalPolicy,policy,"holdings",[],Joint:named),token);
             };
             var setup=JsonSerializer.SerializeToElement(await new PortfolioRiskPreview(database).EconomicSetup(connection,data,frame,scopeRequest,ct),RiskJobs.Json);
             PhysicalOptionPolicyChecks.RequireBindingFlags(setup);

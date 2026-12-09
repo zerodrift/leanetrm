@@ -340,6 +340,42 @@ the backup taken before the upgrade.
   responses for `POST /api/market-data/curve-grids` and
   `POST /api/market-data/curve-grid-slabs`; re-render the gateway configuration
   when deploying curve-grid write routes.
+- **Reusable server-side Trade Query Builder cutover on Risk, P&L, Margin and
+  Saved Risk Run Definitions (D580 Phase 3, migrations `0544`–`0545`, pending
+  PR branch `feat/trade-query-builder-phase3`).**
+  Migrations [0544_risk_job_trade_query.sql](../db/migrations/0544_risk_job_trade_query.sql)
+  (`-- module: core`) and [0545_gas_trade_query_ceiling.sql](../db/migrations/0545_gas_trade_query_ceiling.sql)
+  (`-- module: gas`) apply directly after schema `0543` with no intermediate
+  release stop. Prerequisites: schema through `0543_lng_trade_query.sql`, a
+  verified pre-upgrade backup, matching API, `RiskWorker`, and web bundle
+  artifacts, and verifying that no existing `risk.run_definition_versions` row
+  references more than `128` books (otherwise `0544` refuses atomically naming
+  `(catalog_id, definition_id, version)` so that definition can be narrowed or
+  superseded before upgrading).
+  - **Stored data and evidence preservation (D541):** Existing `risk.jobs` rows
+    are never rewritten; their new `query_json`, `predicate_digest`, and
+    `resolved_set_sha256` columns stay `NULL`, `risk.job_trades` remains empty
+    for pre-cutover jobs, and both completed and previously queued pre-cutover
+    jobs replay read-only (with `queryCoverage: null`) preserving exact original
+    positions, cash, and valuations. Existing `risk.run_definition_versions`
+    rows receive deterministic canonical `trade_query_v1` `query_json` derived
+    solely from `risk.run_definition_books` without adding a version or altering
+    names, presets, sizes, or timestamps; `risk.run_definition_portfolios` adds
+    exact foreign keys for portfolio-scoped definitions. Migration `0545` lifts
+    the remaining `4,096`-trade array caps across six Gas helpers to `100,000`
+    under exact predecessor SHA-256/owner/ACL/config guards.
+  - **Affected interfaces:** `POST /api/portfolio/risk/{scope,setup,catalog,history,parametric,historical,monte-carlo,economic/*,jobs}`,
+    `POST /api/portfolio/risk`, `POST /api/portfolio/pnl/run` (requiring explicit
+    `endpointQueryPolicy` on dynamic `mode: "query"` requests, refusing omitted
+    policy with `422 pnl_endpoint_query_policy`), `POST /api/margin/{catalog,evaluate}`,
+    `POST /api/iso/ftr/credit/evaluate`, `POST /api/risk/definitions`, and
+    `POST /api/v1/risk/{catalog,calculate,jobs}` all require canonical `query`
+    (`trade_query_v1`) and reject legacy `bookIds`/`portfolioIds`/`tradeIds`
+    with `400 request_format`. Older browser sessions or API clients sending
+    pre-cutover scope fields are refused until reloaded/updated to this release.
+  - **Recovery:** To return to release `0543` after applying `0544`–`0545`,
+    restore the pre-upgrade database backup and prior release binaries; do not
+    hand-drop columns or triggers on a live database.
 
 ### ISO FTR / CRR / TCR / TCC obligations (D561, migration 0527)
 

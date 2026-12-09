@@ -33,7 +33,8 @@ test('a delayed price-unit read cannot populate sizes for books the person has s
   throw Error('Unexpected operation '+path);
  });
  const reading=f.read.onclick();await new Promise(resolve=>setImmediate(resolve));
- assert.deepEqual(sent.at(-1)[1].bookIds,['a']);
+ assert.deepEqual(sent.at(-1)[1].query,{version:1,mode:'query',scope:{portfolioIds:[],bookIds:['a']}});
+ assert.equal('bookIds' in sent.at(-1)[1],false);
  f.books.options[0].selected=false;f.books.options[1].selected=true;f.books.onchange();
  complete(catalog);await reading;
  assert.equal(f.sizes().length,0,'old Book A risk units must not be offered for current Book B');
@@ -63,7 +64,9 @@ test('current price units are shown and their exact entered sizes reach the save
  f.sizes()[0].value='0.25';
  assert.deepEqual(await f.control.settle(),{kind:'positions',config:{definitionId:'saved-definition'}});
  const [path,body]=sent.at(-1);assert.equal(path,'risk/definitions');
- assert.equal(body.name,'Synthetic book exposure');assert.deepEqual(body.bookIds,['a']);
+ assert.equal(body.name,'Synthetic book exposure');
+ assert.deepEqual(body.query,{version:1,mode:'query',scope:{portfolioIds:[],bookIds:['a']}});
+ assert.equal('bookIds' in body,false);
  assert.equal(body.preset,'held_contracts');assert.deepEqual(body.sizes,[{unit:target.priceUnit,size:'0.25'}]);
  assert.equal(body.volatilityDynamics,'sticky_strike_v1','the visible starting value is saved');
  assert.ok(body.requestId,'the saved definition has its idempotent request identity');

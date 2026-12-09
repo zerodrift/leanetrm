@@ -78,9 +78,9 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
   await evaluate("document.querySelector('#nav-risk-runs').click();__reads.release()");
   await wait("document.querySelector('#risk-history-panel').dataset.readState==='ready'",30000);
   await check('late VaR setup does not navigate away from the selected report view',"document.querySelector('#nav-risk-runs').classList.contains('active')&&document.querySelector('#error').hidden");
-  await set('#risk-workspace-trade-mode','selected');await wait(idle,30000);
+  await evaluate("document.querySelector('#risk-workspace-explicit-panel').open=true;true");
   const trade=await evaluate("[...document.querySelector('#risk-workspace-trades').options].find(option=>option.textContent.includes(' · Futures')).value");
-  await set('#risk-workspace-trades',trade);await wait(idle,30000);await click('#nav-risk-var');
+  await set('#risk-workspace-trades',trade);await click('#risk-workspace-trades-apply');await wait(idle,30000);await click('#nav-risk-var');
   await wait("document.querySelector('#risk-history-panel').dataset.readState==='ready'",30000);
   const calendar=await evaluate("[...document.querySelector('#risk-history-calendar').options].find(option=>option.value&&JSON.parse(option.value).code==='weekdays_utc').value");
   await set('#risk-history-calendar',calendar);

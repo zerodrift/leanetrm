@@ -15480,10 +15480,15 @@ Status: Phase 0 and Phase 1 implemented on PR branch
 products including `iso_virtual`, `TradePositionFacts`,
 `/api/v1/trading/{positions,blotter}`, `BlotterView` v6 → v7, shared GUI Trade
 Query builder, and D558 `trade-query-blotter` flow) implemented on PR branch
-`feat/trade-query-builder-phase2` (2026-12-08, rebased 2026-12-09); Phases 3–4
-(Risk/P&L/Margin cutover and Settlements/Assistant/workspace-shared queries)
-follow on stacked branches or remain planned; review, merge, and deployment
-qualification remain separate. See [trade-query.md](trade-query.md).
+`feat/trade-query-builder-phase2` (2026-12-08, rebased 2026-12-09); Phase 3
+(Risk Suite, P&L with explicit `endpointQueryPolicy`, Margin, Saved Risk Run
+Definitions, `/api/v1/risk/{catalog,calculate,jobs}`, `risk.job_trades`,
+`risk.run_definition_portfolios`, migrations `0544`–`0545`, populated-database
+D541 upgrade check, and D558 `trade-query-risk` flow) implemented on PR branch
+`feat/trade-query-builder-phase3` (2026-12-08, rebased 2026-12-09); Phase 4
+(Settlements, Assistant query tools, Perspectives `defaultFilters`, and
+workspace-shared read-only queries) remains planned; review, merge, and
+deployment qualification remain separate. See [trade-query.md](trade-query.md).
 
 ### Why
 

@@ -359,8 +359,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     if(!lastReadRequest)throw Error('Load the blotter before running risk.');
     // A trade the read on screen no longer holds is refused once, by name, and given up: the next report is asked for anew.
     const trade=riskTrade;
-    const matchedIds=holdings?[...new Set(holdings.holdings.map(h=>h.tradeId))]:[];
-    try{return blotterRiskScope((lastReadRequest as {context:Record<string,unknown>}).context,view,trade,id=>!holdings||holdings.holdings.some(h=>h.tradeId===id),matchedIds);}
+    try{return blotterRiskScope((lastReadRequest as {context:Record<string,unknown>}).context,view,trade,id=>!holdings||holdings.holdings.some(h=>h.tradeId===id));}
     catch(error){riskTrade=null;throw error;}
   }});
   const fullReport=setupRiskResults(get('desk-risk-full-results'),options.zone,options.riskReportUrl),fullReportPanel=get<HTMLDetailsElement>('desk-risk-full');
@@ -1049,7 +1048,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     }
     const results=inline===undefined||inline.key!==resultsKey(run)?{state:'none' as const}:inline.state==='shown'?{state:view.mode==='pivot'?'pivot' as const:'shown' as const,excluded:inline.excluded}
       :inline.state==='failed'?{state:'failed' as const,reason:inline.reason}:(inline.state==='joint'||inline.state==='statistical')?{state:inline.state,excluded:inline.excluded}:{state:'elsewhere' as const};
-    const bar=runBar(run,{zone:options.zone(),knowledge:knowledgeWords[options.knowledge()],results}),covers=tradeScopeNote(run.scope,tradeReference);
+    const bar=runBar(run,{zone:options.zone(),knowledge:knowledgeWords[options.knowledge()],results}),covers=tradeScopeNote(run.scope,tradeReference,run.parts.find(p=>p.report)?.report?.tradeIds);
     renderRunBar(get('desk-run'),{...bar,notes:covers?[{kind:'note',text:covers},...bar.notes]:bar.notes,setup:run.setupText},busy());
   }
   // The results of a run are the reports its parts returned, and what became of the parts that returned none, at the read on screen. A
@@ -1137,7 +1136,8 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   // not known; one the run leaves out says so with the reason its own row states, which is why the run leaves it out (D220).
   function lensRow(shown:Extract<Inline,{state:'shown'}>,h:Holding,row:DeskRow):LensRowView{
     const cell=shown.cells.get(positionKey(h));
-    if(!cell&&outsideRunScope(risk.current()?.scope,h.tradeId))return {state:'outside'};
+    const currentRun=risk.current();
+    if(!cell&&outsideRunScope(currentRun?.scope,h.tradeId,currentRun?.parts.find(p=>p.report)?.report?.tradeIds))return {state:'outside'};
     if(!cell)return {state:'left',reason:row.unavailable??'Not valued at this close'};
     const moves=positionMoves(cell,shown.gaps);
     return moves.state==='shocks'?{state:'shocks',shocks:moves.shocks,scale:shown.scales.get(moves.shocks[0].currencyKey)}:moves;
@@ -1151,7 +1151,8 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     const run=risk.current();
     if(inline?.state!=='shown')return risk.running()?{state:'running'}:run&&!run.parts.some(p=>p.report)?{state:'empty',reason:gapsText(runGaps(run))}:{state:'none'};
     const cell=inline.cells.get(positionKey(h));
-    if(!cell&&outsideRunScope(run?.scope,h.tradeId))return {state:'outside',covers:tradeScopeNote(run?.scope,tradeReference)!};
+    const reportTradeIds=run?.parts.find(p=>p.report)?.report?.tradeIds;
+    if(!cell&&outsideRunScope(run?.scope,h.tradeId,reportTradeIds))return {state:'outside',covers:tradeScopeNote(run?.scope,tradeReference,reportTradeIds)!};
     if(!cell)return {state:'left',reason:row.unavailable??'Not valued at this close'};
     return {state:'shown',cell,factors:inline.summary.factors,gaps:inline.gaps};
   }
@@ -1644,8 +1645,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
         const previous={catalog,holdings,summaries,shapes,lastReadRequest,readPlace};
         catalog=combined.catalog;holdings=combined.blotter;summaries=combined.summaries;shapes=live?previous.shapes:undefined;drafts.reset();
         const reportRequest={context:{...request,convention:'trading_workspace_v1',...retainedKnowledge(selected)},view:selectedView};lastReadRequest=reportRequest;
-        const matchedTradeIds=isWholeBookScope(selectedView.query)?undefined:[...new Set(combined.blotter.holdings.map(h=>h.tradeId))].sort();
-        readPlace=carryReadReferences({contextId:selected.contextId,asOf:combined.blotter.asOf,snapshotId:request.snapshotId,bookIds:[...selectedView.query.scope.bookIds],portfolioIds:[...selectedView.query.scope.portfolioIds],...(matchedTradeIds?{tradeIds:matchedTradeIds}:{})},selected);
+        readPlace=carryReadReferences({contextId:selected.contextId,asOf:combined.blotter.asOf,snapshotId:request.snapshotId,query:cloneRead(selectedView.query),bookIds:[...selectedView.query.scope.bookIds],portfolioIds:[...selectedView.query.scope.portfolioIds]},selected);
         try{viewControls();acceptValuedRows(holdings.holdings.slice(arrived.length));if(serverVersion)await (table??ladderTable)?.updated();}catch(error){({catalog,holdings,summaries,shapes,lastReadRequest,readPlace}=previous);throw error;}
         facts=undefined;factsRequest=undefined;booked=undefined;readInputs=inputs;showLoad(undefined);
         if(view.mode==='trades')loadShapes(started,scope,source,live);

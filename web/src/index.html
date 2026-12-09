@@ -493,12 +493,17 @@
     <div class="card risk-workspace-heading">
       <div class="risk-scope-bar"><span class="risk-scope-label">Scope</span><span id="risk-scope-summary"></span>
       <details id="risk-scope-editor" class="risk-scope-editor"><summary>Change scope</summary>
-      <div class="risk-workspace-scope"><label>Portfolios<select id="risk-workspace-portfolios" multiple size="3" aria-describedby="risk-workspace-scope-help"></select></label><label>Books<select id="risk-workspace-books" multiple size="3" aria-describedby="risk-workspace-scope-help"></select></label></div>
-      <p id="risk-workspace-scope-help" class="field-help">Portfolio → books → trades. No portfolio or book filter means all readable books. Scope changes affect the next calculation; a retained report keeps its captured selection.</p>
-      <div class="risk-trade-scope"><label>Trade scope<select id="risk-workspace-trade-mode"><option value="all">All trades in these books</option><option value="selected">Choose individual trades</option></select></label><label>Trades in these books<select id="risk-workspace-trades" multiple size="7" aria-describedby="risk-workspace-trade-help"></select></label><p id="risk-workspace-trade-help" class="field-help" role="status"></p><button id="risk-workspace-trades-more" type="button" class="secondary" hidden>Load more trades</button></div>
+      <p id="risk-workspace-scope-help" class="field-help">Filter trades server-side by portfolio, book, product, commodity, currency, party, trader, Trade ID or dates, or choose an explicit trade list. Scope changes apply to the next calculation; retained reports keep their captured query.</p>
+      <div id="risk-workspace-query-picker"></div>
+      <details id="risk-workspace-explicit-panel" class="risk-trade-scope"><summary>Pick individual trades (optional)</summary>
+      <p id="risk-workspace-trade-help" class="field-help" role="status"></p>
+      <label>Matching trades<select id="risk-workspace-trades" multiple size="7" aria-describedby="risk-workspace-trade-help"></select></label>
+      <div class="actions"><button id="risk-workspace-trades-apply" type="button" class="secondary">Use selected trades</button><button id="risk-workspace-trades-more" type="button" class="secondary" hidden>Load more trades</button></div>
+      </details>
       </details>
       <label>Pricing policy<select id="risk-workspace-pricing-policy" aria-describedby="risk-workspace-pricing-help" disabled><option value="">Read the Risk scope first…</option></select></label><p id="risk-workspace-pricing-help" class="field-help" role="status"></p>
       <div class="actions"><button id="risk-jobs-new" class="secondary" type="button" data-risk-view="risk-scenarios">New run</button><button id="risk-history-open" type="button" disabled data-risk-view="risk-var">Prepare static VaR / ES</button><button id="risk-workspace-export" class="secondary" type="button" disabled data-risk-view="risk">Export report</button><button id="risk-workspace-refresh" class="secondary" type="button" data-risk-view="risk">Refresh Risk</button></div></div>
+      <div id="risk-workspace-query-bar" class="tqp-chips-bar" hidden></div>
       <p id="risk-workspace-note" role="status"></p>
     </div>
     <p id="risk-workspace-context-note" class="risk-context-note" role="status"></p>

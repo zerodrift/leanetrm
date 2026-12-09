@@ -11,7 +11,7 @@ internal static class DerivativeMethodChecks
         var revision=new ReferenceRevision(Guid.NewGuid(),Guid.NewGuid());
         var contract=new UnitPricingContract(Guid.NewGuid(),"synthetic_value_only_v1",[],new(revision,"quantity"),new(revision,"currency")){
             Time=ValuationTimeDependency.Independent,StaticDerivatives=new(StaticDerivativeRestriction.Version,"synthetic_unqualified_model")};
-        var request=new PortfolioRiskRequest(new(Guid.NewGuid(),"trading_workspace_v1","current"),[],[],[],PortfolioRiskPreview.Convention,RiskEngine.ExactNumericalPolicy,null!);
+        var request=new PortfolioRiskRequest(new(Guid.NewGuid(),"trading_workspace_v1","current"),TradeQuery.EmptyQueryElement,[],PortfolioRiskPreview.Convention,RiskEngine.ExactNumericalPolicy,null!);
         var parametric=new ParametricRiskPolicy(ParametricRiskPolicy.Version1,ParametricRiskPolicy.Numerics,ParametricRiskPolicy.Sample,ParametricRiskPolicy.Centered,
             ParametricRiskPolicy.Zero,ParametricRiskPolicy.Session,ParametricRiskPolicy.Signed,"0.99");
         var finite=new ParametricFiniteDifference(ParametricFiniteDifference.Version1,1,new("0","0"));

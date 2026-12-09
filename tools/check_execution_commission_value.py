@@ -5,7 +5,7 @@ the read's knowledge cutoff; an amendment's reversal nets with the fee it revers
 from decimal import Decimal
 from fractions import Fraction
 from uuid import uuid4
-from preview_client import PreviewClient
+from preview_client import PreviewClient, explicit_trades_query
 
 TRADING = 'trading_workspace_v1'
 FUTURES = 'contract_lot_execution_pnl_v2'
@@ -272,8 +272,8 @@ def run_option_checks(url, query, manifest):
     def pnl(trade, mode='restated_v1'):
         return c.call('portfolio/pnl/run', {'opening': endpoint(earlier), 'closing': endpoint(frame), 'knownAt': None,
                                             'knowledge': {'mode': mode, 'openingKnownAt': catalog['context']['knownAt'] if mode == 'original_endpoints_v1' else cutoff, 'closingKnownAt': cutoff},
-                                            'pricingPolicy': policies['pricingPolicy'], 'bookIds': [book], 'portfolioIds': [],
-                                            'tradeIds': [trade], 'accountingPolicy': policies['accounting'], 'attributionPolicy': policies['attribution'],
+                                            'pricingPolicy': policies['pricingPolicy'], 'query': explicit_trades_query([trade], book_ids=[book]),
+                                            'accountingPolicy': policies['accounting'], 'attributionPolicy': policies['attribution'],
                                             'factorPolicy': policies['factors'], 'factorBump': policies['factorBump']['offered'],
                                             'time': {'mode': 'one_calendar_day_model_decay_v1', 'policy': policies['clockPolicy'], 'clock': clock}},
                       timeout=300)['report']

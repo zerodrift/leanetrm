@@ -127,7 +127,7 @@ internal static class VolSurfaceStickyMoneynessApiChecks
         var policy = new PortfolioValuationPolicy(CurveModel.NumericalPolicy, RiskEngine.ExactNumericalPolicy,
             FuturesRisk.Implementation, SwapStore.Convention, "rate_zero_curve_v1", "log_linear_discount_v1",
             QuoteBump.Convention, "trading_tick", 1, "estimate_until_actual_v1", FuturesOptionValuationPolicy.SurfaceBound);
-        var plain = new PortfolioRiskRequest(ctx, [Guid.NewGuid()], [], [], PortfolioRiskPreview.Convention,
+        var plain = new PortfolioRiskRequest(ctx, TradeQuery.WholeScope([Guid.NewGuid()], []), [], PortfolioRiskPreview.Convention,
             RiskEngine.ExactNumericalPolicy, policy, "holdings", []);
         var plainJson = JsonSerializer.Serialize(plain, RiskJobs.Json);
         if (plainJson.Contains("volatilityDynamics", StringComparison.Ordinal))
@@ -177,7 +177,7 @@ internal static class VolSurfaceStickyMoneynessApiChecks
     {
         // The parametric, historical and Monte Carlo methods take no choice: sticky strike is a fixed term of theirs (D522).
         var context = new FuturesReadRequest(Guid.NewGuid(), TradingBlotter.Convention, "retained", Guid.NewGuid());
-        var history = new PortfolioHistoryRequest(new(context, [Guid.NewGuid()], [], []), SurfacePolicy, null!, default,
+        var history = new PortfolioHistoryRequest(new(context, TradeQuery.WholeScope([Guid.NewGuid()], [])), SurfacePolicy, null!, default,
             "2026-01-01", "2026-02-01", "end_of_day", "reject", "reject", new('a', 64));
         var statistical = new (string Method, PortfolioRiskRequest Request)[]
         {
@@ -226,9 +226,9 @@ internal static class VolSurfaceStickyMoneynessApiChecks
         var surfacePolicy = heldPolicy with { FuturesOptions = FuturesOptionValuationPolicy.SurfaceBound };
 
         // Legacy request (volatilityDynamics null + OpeningGreeks) admitted cleanly.
-        var legacy = new TradingPnlRequest(openRef, closeRef, [bookId], [], null,
+        var legacy = new TradingPnlRequest(openRef, closeRef, TradeQuery.WholeScope([bookId], []),
             TradingPnlAccounting.Version1, TradingPnlAttribution.OpeningGreeks, TradingPnlReport.SelectedBump, null, time, bump)
-        { PricingPolicy = heldPolicy };
+        { EndpointQueryPolicy = TradingPnlReport.EndpointPolicyUnionWithReclassified, PricingPolicy = heldPolicy };
         _ = TradingPnlReport.Admit(legacy, openFrame, closeFrame);
         var legacyJson = JsonSerializer.Serialize(legacy, RiskJobs.Json);
         if (legacyJson.Contains("volatilityDynamics", StringComparison.Ordinal))

@@ -93,24 +93,20 @@ public sealed record ApiTradeReadRequest(
 public sealed record ApiRiskCatalogRequest(
     [property: JsonRequired] ApiContextInput Context,
     [property: JsonRequired] Guid CloseId,
-    [property: JsonRequired] ImmutableArray<Guid> BookIds,
-    [property: JsonRequired] ImmutableArray<Guid> PortfolioIds,
-    ImmutableArray<Guid>? TradeIds = null,
+    [property: JsonRequired] JsonElement Query,
     PortfolioValuationPolicy? PricingPolicy = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ApiRiskCalculateRequest(
     [property: JsonRequired] ApiContextInput Context,
     [property: JsonRequired] Guid CloseId,
-    [property: JsonRequired] ImmutableArray<Guid> BookIds,
-    [property: JsonRequired] ImmutableArray<Guid> PortfolioIds,
+    [property: JsonRequired] JsonElement Query,
     [property: JsonRequired] ImmutableArray<CurveBumpRequest> Bumps,
     [property: JsonRequired] string Convention,
     [property: JsonRequired] string NumericalPolicy,
     [property: JsonRequired] PortfolioValuationPolicy PricingPolicy,
     string? Detail = null,
     ImmutableArray<CurveShiftRequest> Stress = default,
-    ImmutableArray<Guid>? TradeIds = null,
     PortfolioJointRiskRequest? Joint = null,
     PortfolioParametricRequest? Parametric = null,
     PortfolioHistoricalRequest? Historical = null,
@@ -125,15 +121,13 @@ public sealed record ApiRiskJobSubmitRequest(
     [property: JsonRequired] Guid RequestId,
     [property: JsonRequired] ApiContextInput Context,
     [property: JsonRequired] Guid CloseId,
-    [property: JsonRequired] ImmutableArray<Guid> BookIds,
-    [property: JsonRequired] ImmutableArray<Guid> PortfolioIds,
+    [property: JsonRequired] JsonElement Query,
     [property: JsonRequired] ImmutableArray<CurveBumpRequest> Bumps,
     [property: JsonRequired] string Convention,
     [property: JsonRequired] string NumericalPolicy,
     [property: JsonRequired] PortfolioValuationPolicy PricingPolicy,
     string? Detail = null,
     ImmutableArray<CurveShiftRequest> Stress = default,
-    ImmutableArray<Guid>? TradeIds = null,
     PortfolioJointRiskRequest? Joint = null,
     PortfolioParametricRequest? Parametric = null,
     PortfolioHistoricalRequest? Historical = null,
@@ -148,15 +142,13 @@ public sealed record ApiRiskJobSubmitRequest(
         RequestId,
         new PortfolioRiskRequest(
             new FuturesReadRequest(CloseId, TradingBlotter.Convention, "retained", contextId),
-            BookIds,
-            PortfolioIds,
+            Query,
             Bumps,
             Convention,
             NumericalPolicy,
             PricingPolicy,
             Detail,
             Stress.IsDefault ? [] : Stress,
-            TradeIds,
             Joint,
             Parametric,
             Historical,
@@ -532,8 +524,7 @@ public static class ProgrammaticApi
 
         v1.MapPost("/risk/catalog", (HttpContext c, ApiRiskCatalogRequest body) =>
         {
-            RequireGuidArray(body.BookIds, "bookIds");
-            RequireGuidArray(body.PortfolioIds, "portfolioIds");
+            RequireTradeQuery(body.Query);
             return ExecuteTrading(c, database, body.Context, body.CloseId, scenario: true,
                 (connection, view, ct) => tradeReads.Read(
                     connection,
@@ -544,9 +535,7 @@ public static class ProgrammaticApi
                         view.CalculationFrame,
                         new PortfolioRiskCatalogRequest(
                             new FuturesReadRequest(body.CloseId, TradingBlotter.Convention, body.Context.IsCurrent ? "current" : "retained", body.Context.IsCurrent ? null : view.Context.ContextId),
-                            body.BookIds,
-                            body.PortfolioIds,
-                            body.TradeIds,
+                            body.Query,
                             body.PricingPolicy),
                         ct),
                     ct,
@@ -556,7 +545,7 @@ public static class ProgrammaticApi
 
         v1.MapPost("/risk/calculate", (HttpContext c, ApiRiskCalculateRequest body) =>
         {
-            RequireRiskInputs(body.BookIds, body.PortfolioIds, body.Bumps, body.Convention, body.NumericalPolicy, body.PricingPolicy);
+            RequireRiskInputs(body.Query, body.Bumps, body.Convention, body.NumericalPolicy, body.PricingPolicy);
             return ExecuteTrading(c, database, body.Context, body.CloseId, scenario: true,
                 (connection, view, ct) => tradeReads.Read(
                     connection,
@@ -567,15 +556,13 @@ public static class ProgrammaticApi
                         view.CalculationFrame,
                         new PortfolioRiskRequest(
                             new FuturesReadRequest(body.CloseId, TradingBlotter.Convention, body.Context.IsCurrent ? "current" : "retained", body.Context.IsCurrent ? null : view.Context.ContextId),
-                            body.BookIds,
-                            body.PortfolioIds,
+                            body.Query,
                             body.Bumps,
                             body.Convention,
                             body.NumericalPolicy,
                             body.PricingPolicy,
                             body.Detail,
                             body.Stress.IsDefault ? [] : body.Stress,
-                            body.TradeIds,
                             body.Joint,
                             body.Parametric,
                             body.Historical,
@@ -599,7 +586,7 @@ public static class ProgrammaticApi
             if (body.Context.Mode != "at")
                 throw new MarketDataException("risk_job_context", "Durable risk jobs require an explicit pinned historical 'at' context with exact effectiveOn and UTC knownAt. Resolve coordinates via POST /api/v1/contexts/resolve first.");
             RequireCloseId(body.CloseId);
-            RequireRiskInputs(body.BookIds, body.PortfolioIds, body.Bumps, body.Convention, body.NumericalPolicy, body.PricingPolicy);
+            RequireRiskInputs(body.Query, body.Bumps, body.Convention, body.NumericalPolicy, body.PricingPolicy);
             return await database.WithApiToken(identity.TokenDigest, RiskPermissions, async (connection, ct) =>
             {
                 await RequireTradingAccess(connection, catalog, scenario: true, ct);
@@ -699,10 +686,11 @@ public static class ProgrammaticApi
         context.Validate();
     }
 
-    private static void RequireGuidArray(ImmutableArray<Guid> values, string field)
+    private static void RequireTradeQuery(JsonElement query)
     {
-        if (values.IsDefault)
-            throw new MarketDataException("api_input", $"Supply an explicit array for '{field}' (use [] when empty).");
+        if (query.ValueKind != JsonValueKind.Object)
+            throw new MarketDataException("trade_query_invalid", "Supply an explicit trade_query_v1 JSON object for 'query'.");
+        _ = TradeQuery.Parse(query, TradeQueryRegistry.Default.ProductCodes);
     }
 
     private static void RequireTradingView(FuturesBlotterView? view)
@@ -712,15 +700,13 @@ public static class ProgrammaticApi
     }
 
     private static void RequireRiskInputs(
-        ImmutableArray<Guid> bookIds,
-        ImmutableArray<Guid> portfolioIds,
+        JsonElement query,
         ImmutableArray<CurveBumpRequest> bumps,
         string? convention,
         string? numericalPolicy,
         PortfolioValuationPolicy? pricingPolicy)
     {
-        RequireGuidArray(bookIds, "bookIds");
-        RequireGuidArray(portfolioIds, "portfolioIds");
+        RequireTradeQuery(query);
         if (bumps.IsDefault || bumps.Any(static b => b is null))
             throw new MarketDataException("risk_input", "Supply an explicit bumps array without null entries.");
         if (string.IsNullOrWhiteSpace(convention) || string.IsNullOrWhiteSpace(numericalPolicy) || pricingPolicy is null)
@@ -1243,12 +1229,10 @@ public static class ProgrammaticSchema
                             {
                                 ["context"] = contextRef.DeepClone(),
                                 ["closeId"] = uuidSchema.DeepClone(),
-                                ["bookIds"] = ArrayOf(uuidSchema.DeepClone()),
-                                ["portfolioIds"] = ArrayOf(uuidSchema.DeepClone()),
-                                ["tradeIds"] = Nullable(ArrayOf(uuidSchema.DeepClone())),
+                                ["query"] = Ref("#/components/schemas/TradeQueryV1"),
                                 ["pricingPolicy"] = Nullable(new JsonObject { ["type"] = "object" })
                             },
-                            ["context", "closeId", "bookIds", "portfolioIds"]))
+                            ["context", "closeId", "query"]))
                 },
                 ["/api/v1/risk/calculate"] = new JsonObject
                 {
@@ -1298,8 +1282,7 @@ public static class ProgrammaticSchema
         }
         props["context"] = contextRef.DeepClone();
         props["closeId"] = uuidSchema.DeepClone();
-        props["bookIds"] = ArrayOf(uuidSchema.DeepClone());
-        props["portfolioIds"] = ArrayOf(uuidSchema.DeepClone());
+        props["query"] = Ref("#/components/schemas/TradeQueryV1");
         props["bumps"] = ArrayOf(new JsonObject
         {
             ["type"] = "object",
@@ -1317,7 +1300,6 @@ public static class ProgrammaticSchema
         props["pricingPolicy"] = new JsonObject { ["type"] = "object" };
         props["detail"] = Nullable(EnumSchema("books", "holdings"));
         props["stress"] = Nullable(ArrayOf(new JsonObject { ["type"] = "object" }));
-        props["tradeIds"] = Nullable(ArrayOf(uuidSchema.DeepClone()));
         props["joint"] = Nullable(new JsonObject { ["type"] = "object" });
         props["parametric"] = Nullable(new JsonObject { ["type"] = "object" });
         props["historical"] = Nullable(new JsonObject { ["type"] = "object" });
@@ -1328,7 +1310,7 @@ public static class ProgrammaticSchema
         props["volatilityDynamics"] = Nullable(StringSchema());
         if (includeJobFields)
             props["run"] = Nullable(Ref("#/components/schemas/RiskJobRun"));
-        required.AddRange(["context", "closeId", "bookIds", "portfolioIds", "bumps", "convention", "numericalPolicy", "pricingPolicy"]);
+        required.AddRange(["context", "closeId", "query", "bumps", "convention", "numericalPolicy", "pricingPolicy"]);
         return StrictObject(props, required);
     }
 

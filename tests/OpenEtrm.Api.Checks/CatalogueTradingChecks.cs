@@ -246,10 +246,10 @@ internal static class CatalogueTradingChecks
         var calculator=new PortfolioRiskPreview(database);
         var readContext=new FuturesReadRequest(frame.Id,TradingBlotter.Convention,"retained",context.Context.ContextId);
         Guid book=Guid.Parse("d1000000-0000-0000-0000-000000000001");
-        var riskCatalog=JsonSerializer.SerializeToElement(await calculator.Catalog(connection,data,frame,new(readContext,[book],[]),default),RiskJobs.Json);
+        var riskCatalog=JsonSerializer.SerializeToElement(await calculator.Catalog(connection,data,frame,new(readContext,TradeQuery.WholeScope([book],[])),default),RiskJobs.Json);
         var target=riskCatalog.GetProperty("scenarioTargets")[0].GetProperty("factor").Deserialize<CurveRiskAxisRequest>(RiskJobs.Json)!;
         var policy=riskCatalog.GetProperty("pricingPolicy").Deserialize<PortfolioValuationPolicy>(RiskJobs.Json)!;
-        var request=new PortfolioRiskRequest(readContext,[book],[],[new(target,"0.01",riskCatalog.GetProperty("bumpConvention").GetString()!)],
+        var request=new PortfolioRiskRequest(readContext,TradeQuery.WholeScope([book],[]),[new(target,"0.01",riskCatalog.GetProperty("bumpConvention").GetString()!)],
             riskCatalog.GetProperty("convention").GetString(),riskCatalog.GetProperty("numericalPolicy").GetString(),policy,Stress:[]);
         try
         {

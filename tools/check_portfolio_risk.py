@@ -7,7 +7,7 @@ import json
 import re
 from uuid import uuid4
 
-from preview_client import initial_frame
+from preview_client import explicit_trades_query, initial_frame, whole_scope_query
 
 
 AMOUNTS = ('base', 'up', 'down', 'upPnl', 'downPnl', 'delta', 'gamma')
@@ -103,7 +103,7 @@ def run_checks(Client, check, run_worker, query=None):
           == {'future': 8, 'financial_swap': 16}
           and len({row['definitionRevisionId'] for row in holdings['holdings']}) > 1)
     retained = {**context, 'knowledgeMode': 'retained', 'contextId': holdings['context']['contextId']}
-    catalog = risk.call('portfolio/risk/catalog', {'context': retained, 'bookIds': [], 'portfolioIds': []})
+    catalog = risk.call('portfolio/risk/catalog', {'context': retained, 'query': whole_scope_query()})
     check('portfolio factor discovery uses the same retained trading context and explicit pricing policies',
           catalog['context'] == holdings['context']
           and catalog['convention'] == 'portfolio_instrument_repricing_v1'
@@ -111,7 +111,7 @@ def run_checks(Client, check, run_worker, query=None):
           and catalog['pricingPolicy'])
     factor = next(f for f in catalog['factors'] if 'future' in f['curves'] and f['deliveryFrom'] == '2021-01-01')
     daily_factor = next(f for f in catalog['factors'] if 'daily_gas' in f['curves'] and f['deliveryFrom'] == '2021-01-01')
-    request = {'context': retained, 'bookIds': [], 'portfolioIds': [], 'detail': 'holdings',
+    request = {'context': retained, 'query': whole_scope_query(), 'detail': 'holdings',
                'convention': catalog['convention'], 'numericalPolicy': catalog['numericalPolicy'],
                'pricingPolicy': catalog['pricingPolicy'], 'stress': [],
                'bumps': [{'factor': factor['factor'], 'size': '0.1',
@@ -273,9 +273,9 @@ def run_supplemental_scope(Client, check, query, manifest, run_worker):
     holdings = client.call('trading/blotter', {'context': context, 'view': {**VIEW, 'query': {'version': 1, 'mode': 'query', 'scope': {'portfolioIds': [], 'bookIds': [book_id]}}}})
     assert len(holdings['holdings']) == 1 and holdings['holdings'][0]['tradeId'] == booked['tradeId']
     retained = {**context, 'knowledgeMode': 'retained', 'contextId': holdings['context']['contextId']}
-    catalog = client.call('portfolio/risk/catalog', {'context': retained, 'bookIds': [book_id], 'portfolioIds': []})
+    catalog = client.call('portfolio/risk/catalog', {'context': retained, 'query': whole_scope_query(book_ids=[book_id])})
     factor = next(f for f in catalog['factors'] if 'daily_gas' in f['curves'] and f['deliveryFrom'] == '2021-01-01')
-    request = {'context': retained, 'bookIds': [book_id], 'portfolioIds': [], 'detail': 'holdings', 'stress': [],
+    request = {'context': retained, 'query': whole_scope_query(book_ids=[book_id]), 'detail': 'holdings', 'stress': [],
                'convention': catalog['convention'], 'numericalPolicy': catalog['numericalPolicy'],
                'pricingPolicy': catalog['pricingPolicy'],
                'bumps': [{'factor': factor['factor'], 'size': '0.1', 'convention': catalog['bumpConvention']}]}
@@ -305,8 +305,8 @@ def run_supplemental_scope(Client, check, query, manifest, run_worker):
 
 def check_trade_selection(risk, context, holdings, request, whole, check, run_worker, query):
     """Exact selected trades, before pricing, with the same bindings and retained scope."""
-    choices = risk.call('portfolio/risk/scope', {'context': context, 'bookIds': [], 'portfolioIds': [],
-                                               'tradeIds': None, 'offset': 0, 'limit': 2})
+    choices = risk.call('portfolio/risk/scope', {'context': context, 'query': whole_scope_query(),
+                                               'offset': 0, 'limit': 2})
     held = {row['tradeId']: row for row in holdings['holdings']}
     check('Risk trade directory pages trade identities under the same retained context without pricing',
           choices['contextId'] == context['contextId'] and choices['snapshotId'] == context['snapshotId']
@@ -315,38 +315,64 @@ def check_trade_selection(risk, context, holdings, request, whole, check, run_wo
     future = next(row for row in positions if held[row['tradeId']]['instrumentType'] == 'future'
                   and Fraction(row['values']['delta']) != 0)
     swap = next(row for row in positions if held[row['tradeId']]['instrumentType'] == 'financial_swap')
-    chosen = [future['tradeId'], swap['tradeId']]
-    selected = {**request, 'tradeIds': chosen}
-    catalog = risk.call('portfolio/risk/catalog', {k: selected[k] for k in ('context', 'bookIds', 'portfolioIds', 'tradeIds')})
+    chosen = sorted([future['tradeId'], swap['tradeId']])
+    chosen_query = explicit_trades_query(chosen)
+    selected = {**request, 'query': chosen_query}
+    catalog = risk.call('portfolio/risk/catalog', {'context': selected['context'], 'query': chosen_query})
     assert catalog['context'] == whole['context']
     subset = risk.call('portfolio/risk', selected)
     check('individual trade risk retains exactly the selected trades and every instrument binding',
           subset['tradeIds'] == chosen and {p['tradeId'] for p in subset['inputs']['positions']} == set(chosen)
           and sorted(subset['factors'][0]['positions'], key=identity)
               == sorted((p for p in positions if p['tradeId'] in chosen), key=identity))
-    page = risk.call('portfolio/risk/scope', {'context': context, 'bookIds': [], 'portfolioIds': [],
-                                           'tradeIds': chosen, 'offset': 0, 'limit': 1})
-    check('selected trades remain identified independently of the current directory page',
-          len(page['trades']) == 1 and {t['tradeId'] for t in page['selectedTrades']} == set(chosen))
-    for ids in ([], [chosen[0], chosen[0]], [str(uuid4())]):
-        failure = risk.call('portfolio/risk/catalog', {k: selected[k] for k in ('context', 'bookIds', 'portfolioIds')} | {'tradeIds': ids}, expected=422)
-        assert failure['code'] == 'risk_trade_scope', failure
-    other_book = next(row['bookId'] for row in holdings['holdings'] if row['bookId'] != future['bookId'])
-    failure = risk.call('portfolio/risk/catalog', {'context': context, 'bookIds': [other_book], 'portfolioIds': [], 'tradeIds': [chosen[0]]}, expected=422)
-    check('empty, duplicate, unknown and out-of-book selections refuse instead of becoming whole-book risk', failure['code'] == 'risk_trade_scope')
+    page = risk.call('portfolio/risk/scope', {'context': context, 'query': chosen_query,
+                                           'offset': 0, 'limit': 1})
+    check(
+        "selected trades remain identified independently of the current directory page",
+        len(page["trades"]) == 1
+        and {t["tradeId"] for t in page["selectedTrades"]} == set(chosen),
+    )
+    for ids, expected_code in (
+        ([], "trade_query_invalid"),
+        ([chosen[0], chosen[0]], "trade_query_invalid"),
+        ([str(uuid4())], "trade_query_unavailable_trade"),
+    ):
+        failure = risk.call(
+            "portfolio/risk/catalog",
+            {"context": selected["context"], "query": explicit_trades_query(ids)},
+            expected=422,
+        )
+        assert failure["code"] == expected_code, (ids, failure)
+    other_book = next(
+        row["bookId"]
+        for row in holdings["holdings"]
+        if row["bookId"] != held[chosen[0]]["bookId"]
+    )
+    failure = risk.call(
+        "portfolio/risk/catalog",
+        {
+            "context": context,
+            "query": explicit_trades_query([chosen[0]], book_ids=[other_book]),
+        },
+        expected=422,
+    )
+    check(
+        "empty, duplicate, unknown and out-of-book selections refuse instead of becoming whole-book risk",
+        failure["code"] == "trade_query_unavailable_trade",
+    )
     operation = str(uuid4())
     job = risk.call('portfolio/risk/jobs', {'requestId': operation, 'request': selected})
-    check('queued subset jobs retain the exact requested trade scope', job['scope']['tradeIds'] == chosen)
+    check('queued subset jobs retain the exact requested trade scope', job['scope']['query']['tradeIds'] == chosen)
     assert risk.call('portfolio/risk/jobs', {'requestId': operation, 'request': selected})['id'] == job['id']
     run_worker()
     done = risk.call('portfolio/risk/jobs/' + job['id'])
     check('selected trade risk replays through the worker with identical financial results',
-          done['state'] == 'completed' and done['scope']['tradeIds'] == chosen and financial(done['result']) == financial(subset))
+          done['state'] == 'completed' and done['scope']['query']['tradeIds'] == chosen and financial(done['result']) == financial(subset))
     run = str(uuid4())
     first = risk.call('portfolio/risk/jobs', {'requestId': str(uuid4()), 'request': request, 'run': {'id': run, 'part': 1, 'parts': 2}})
-    later = risk.call('portfolio/risk/jobs', {'requestId': str(uuid4()), 'request': {**request, 'tradeIds': None}, 'run': {'id': run, 'part': 2, 'parts': 2}})
-    check('a legacy whole-book run prefix admits a later ordinal without changing its retained scope shape',
-          'tradeIds' not in first['scope'] and later['scope'] == first['scope'])
+    later = risk.call('portfolio/risk/jobs', {'requestId': str(uuid4()), 'request': {**request, 'query': whole_scope_query()}, 'run': {'id': run, 'part': 2, 'parts': 2}})
+    check('a whole-book run prefix admits a later ordinal with matching canonical query scope',
+          first['scope']['isWholeBookScope'] is True and later['scope'] == first['scope'])
     risk.call('portfolio/risk/jobs/' + first['id'] + '/cancel', {})
     risk.call('portfolio/risk/jobs/' + later['id'] + '/cancel', {})
     if query is not None:
@@ -356,12 +382,12 @@ def check_trade_selection(risk, context, holdings, request, whole, check, run_wo
             narrowed = risk.call('portfolio/risk', selected)
             check('an unselected unreadable trade reference cannot block or enter selected trade risk',
                   narrowed['factors'][0]['positions'] == subset['factors'][0]['positions'])
-            unavailable = risk.call('portfolio/risk/scope', {'context': context, 'bookIds': [], 'portfolioIds': [], 'tradeIds': None, 'offset': 0, 'limit': 100})
+            unavailable = risk.call('portfolio/risk/scope', {'context': context, 'query': whole_scope_query(), 'offset': 0, 'limit': 100})
             check('an unavailable directory identity is visible as unavailable, not erased or assigned zero exposure',
                   not unavailable['allAvailable'] and any(t['tradeId'] == hidden and not t['available'] for t in unavailable['trades']))
-            rejected = risk.call('portfolio/risk/catalog', {'context': context, 'bookIds': [], 'portfolioIds': [], 'tradeIds': [hidden]}, expected=422)
+            rejected = risk.call('portfolio/risk/catalog', {'context': context, 'query': explicit_trades_query([hidden])}, expected=422)
             assert rejected['code'] == 'risk_trade_scope'
-            rejected = risk.call('portfolio/risk/catalog', {'context': context, 'bookIds': [], 'portfolioIds': []}, expected=422)
+            rejected = risk.call('portfolio/risk/catalog', {'context': context, 'query': whole_scope_query()}, expected=422)
             check('an unreadable selected identity or whole-book scope refuses rather than losing that trade', rejected['code'] == 'risk_trade_scope')
         finally:
             query('DROP POLICY synthetic_risk_trade_reference ON trading.trade_references;')

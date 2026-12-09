@@ -5,7 +5,7 @@ from copy import deepcopy
 from fractions import Fraction
 from uuid import uuid4
 
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, explicit_trades_query, initial_frame
 from preview_fixture import trade_booking
 from synthetic_side_calendars import side_calendar_policy
 
@@ -139,7 +139,7 @@ def run_checks(url,query,manifest,run_worker):
     assert len(current_obligations)==1
     assert query(f"SELECT count(DISTINCT id) FROM trading.gas_delivery_obligations WHERE trade_id='{trade}';")=='3'
     c.call('profile',dict(profile='risk'))
-    scope=dict(context=shared,bookIds=[],portfolioIds=[],tradeIds=[trade])
+    scope=dict(context=shared, query=explicit_trades_query([trade]))
     risk_catalog=c.call('portfolio/risk/catalog',scope)
     risk_request={**scope,'context':{**shared,'knowledgeMode':'retained','contextId':risk_catalog['context']['contextId']},'detail':'holdings',
         'convention':risk_catalog['convention'],'numericalPolicy':risk_catalog['numericalPolicy'],'pricingPolicy':risk_catalog['pricingPolicy'],'stress':[],

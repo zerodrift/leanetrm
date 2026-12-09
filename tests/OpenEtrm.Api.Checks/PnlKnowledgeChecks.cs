@@ -8,7 +8,7 @@ internal static class PnlKnowledgeChecks
     {
         const string first="2026-11-20T18:00:00Z",last="2026-11-23T18:00:00Z";
         TradingPnlRequest Request(string? shared,PnlKnowledgeSelection? knowledge)=>
-            new(null!,null!,[],[],null,"","","",shared,null!,null){Knowledge=knowledge};
+            new(null!,null!,TradeQuery.EmptyQueryElement,"","","",shared,null!,null){EndpointQueryPolicy=TradingPnlReport.EndpointPolicyUnionWithReclassified,Knowledge=knowledge};
         static void Reject(Action action)
         {try{action();}catch(MarketDataException e)when(e.Code=="pnl_knowledge"){return;}throw new Exception("Expected explicit P&L knowledge refusal.");}
         var original=PnlKnowledge.Resolve(Request(null,new(PnlKnowledge.Original,first,last)));

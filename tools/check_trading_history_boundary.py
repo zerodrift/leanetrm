@@ -129,7 +129,7 @@ def run_http_checks(query, manifest, url, owned_root, client=None):
             print('PASS archived trading HTTP refusal: ' + path, flush=True)
         c.call('profile', {'profile': 'risk'})
         c.select_inputs(old)
-        error = c.call('portfolio/risk/catalog', {'context': retained, 'bookIds': [], 'portfolioIds': []}, expected=422)
+        error = c.call('portfolio/risk/catalog', {'context': retained, 'query': whole_scope_query()}, expected=422)
         assert error['code'] == 'trading_history_archived', error
         print('PASS archived historical risk cannot return a surviving-product subset', flush=True)
         c.call('profile', {'profile': 'viewer'})

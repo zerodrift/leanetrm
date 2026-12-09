@@ -4,14 +4,17 @@ import {PendingCommand,actorTransport,type RequestCommand} from './pending-comma
 import {zonedInput} from './user-time.js';
 import {drawReport} from './pnl-report.js';
 import {reportVersion,type Report} from './pnl-model.js';
+import type {TradeQueryV1} from './trade-query-picker.js';
 
 type ClockChoice={code:string;kind:string;fixedOffsetSeconds:number|null;ianaZone:string|null;tzdbVersion:string|null};
 // The price bump of the opening estimates and the agreement they must reach, as a request states them.
 type BumpSelection={ticks:number;priceSteps:number|null;absoluteTolerance:string;deltaRelativeTolerance:string;gammaRelativeTolerance:string};
 type Bounds={min:number;max:number};
+type EndpointQueryPolicyChoice={id:string;label:string;description:string};
 type Policies={accounting:string;attribution:string;volatilityAttribution?:string;volatilityDynamicsChoices?:{id:string;label:string}[];factors:string;pricingPolicy?:unknown;surfaceBoundPricingPolicy?:unknown;factorBump:{offered:BumpSelection;ticks:Bounds;priceSteps:number[]};clockPolicy:string;
  rateAttribution?:string;volatilityAndRateAttribution?:string;ratePolicy?:string;
  configuredFactors?:string;priceSettingsVersion?:string;
+ endpointQueryPolicies?:EndpointQueryPolicyChoice[];
  timeModes:{id:string;label:string}[];clocks:ClockChoice[]};
 // A date the person can compare: a recorded close of the header's close convention, named by its business day, or a working
 // snapshot, named by its instant. A working snapshot has no convention.
@@ -20,7 +23,7 @@ type SavedEntry={id:string;name:string;savedAt:string;openingAt:string;closingAt
 type Shown={report:Report;artifact?:string;name?:string;unsaved?:string};
 // convention names the close convention the header has in use, or is null when none is chosen.
 type Options={api:<T>(path:string,body?:unknown)=>Promise<T>;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;canRun:()=>boolean;identity:()=>string;zone:()=>string;
- convention:()=>string|null;frames:()=>Frame[];selected:()=>string|undefined;scope:()=>{bookIds:string[];portfolioIds:string[];tradeIds:string[]|null};knownAt:()=>string;instant:(at:string)=>string;changed:()=>void};
+ convention:()=>string|null;frames:()=>Frame[];selected:()=>string|undefined;scope:()=>{query:TradeQueryV1};scopeMode?:()=>'query'|'explicit_trades';knownAt:()=>string;instant:(at:string)=>string;changed:()=>void};
 const oneDay='one_calendar_day_model_decay_v1';
 const originalKnowledge='original_endpoints_v1',restatedKnowledge='restated_v1';
 // What the server answers when it refuses a save outright. Such a refusal of a first attempt leaves nothing saved.
@@ -28,17 +31,20 @@ const refused=(code:string|undefined)=>!!code&&(code.startsWith('pnl_')||code.st
 
 /** Compare endpoints under original or restated knowledge, then optionally save the exact result. */
 export function setupPnlView(host:HTMLElement,o:Options){
- const title=node('div'),controls=node('div'),convention=node('output'),opening=node('select'),closing=node('select'),known=node('input'),priorKnown=node('input'),knowledgeMode=node('select'),timeMode=node('select'),clock=node('select'),
+ const title=node('div'),controls=node('div'),convention=node('output'),opening=node('select'),closing=node('select'),known=node('input'),priorKnown=node('input'),knowledgeMode=node('select'),endpointPolicy=node('select'),endpointPolicyField=node('label','Endpoint membership'),endpointPolicyHelp=node('p'),timeMode=node('select'),clock=node('select'),
   clockField=node('label','Calendar clock'),run=node('button','Run P&L'),note=node('p');
  // The application's page title names the page; the card says what it does.
  title.className='pnl-intro';title.append(node('p','Compare a prior date with a current date for the selected Risk scope. The result reconciles value and cash, and shows what price Greeks at the prior date explain.'));
  controls.className='pnl-controls';run.type='button';note.setAttribute('role','status');known.type='datetime-local';known.step='1';
+ endpointPolicy.id='pnl-endpoint-query-policy';endpointPolicy.setAttribute('aria-describedby','pnl-endpoint-policy-help');
+ endpointPolicy.append(new Option('Choose endpoint membership…',''));
+ endpointPolicyHelp.id='pnl-endpoint-policy-help';endpointPolicyHelp.className='field-help';
  const knownName=()=>'Known as of · '+o.zone(),knownField=node('label',knownName());
  const priorKnownName=()=>'Prior known as of · '+o.zone(),priorKnownField=node('label',priorKnownName());
  priorKnown.type='datetime-local';priorKnown.step='1';priorKnownField.hidden=true;
  knowledgeMode.append(new Option('Restated at one cutoff',restatedKnowledge),new Option('As known at each endpoint',originalKnowledge));
  // The header chooses the close convention. It is stated once here: every recorded close the two pickers list is a business day of it.
- for(const [label,input] of [['Close convention',convention],['Prior date',opening],['Current date',closing],['Knowledge view',knowledgeMode],[priorKnownField,priorKnown],[knownField,known],['Time effect',timeMode],[clockField,clock]] as const){
+ for(const [label,input] of [['Close convention',convention],['Prior date',opening],['Current date',closing],['Knowledge view',knowledgeMode],[priorKnownField,priorKnown],[knownField,known],[endpointPolicyField,endpointPolicy],['Time effect',timeMode],[clockField,clock]] as const){
   const field=typeof label==='string'?node('label',label):label;field.append(input);controls.append(field);
   if(input===opening||input===closing)field.className='pnl-close';else if(input===known)field.className='pnl-known';else if(input===convention)field.className='pnl-convention';
  }
@@ -69,7 +75,7 @@ export function setupPnlView(host:HTMLElement,o:Options){
  // The cutoff reads as local time. Untouched, it stays the exact instant it was given; edited, the backend resolves it.
  const knownAt=zonedInput(known,o.zone,o.api),priorKnownAt=zonedInput(priorKnown,o.zone,o.api);
  const result=node('div'),library=node('details'),libraryBody=node('div');library.append(node('summary','Saved P&L reports'),libraryBody);library.className='pnl-library';
- host.classList.add('pnl-view');host.replaceChildren(title,controls,advanced,note,result,library);
+ host.classList.add('pnl-view');host.replaceChildren(title,controls,endpointPolicyHelp,advanced,note,result,library);
  let epoch=0,owner=o.identity(),current:Shown|undefined,currency=0,policies:Policies|undefined,chosen=false,bumpChosen=false,listed:Frame[]=[];
  let fxCatalog:{referenceRevision:{catalogId:string;revisionId:string};context?:{effectiveOn:string;knownAt:string;knowledgeMode?:string};currencies:{code:string;displayCode:string;name:string}[];fxTables:{tableId:string;revision:number;name:string;referenceCatalogId:string;referenceRevisionId:string;spotDate:string;entries:{baseCurrency:string;quoteCurrency:string}[]}[];policies:{numerical:string;currentPv:string}}|undefined;
  const pending=new PendingCommand(refused);
@@ -186,11 +192,32 @@ export function setupPnlView(host:HTMLElement,o:Options){
   if(basis.value==='steps'&&!steps.value)throw Error('Choose the number of price steps.');
   return{ticks:tickCount,priceSteps:basis.value==='steps'?Number(steps.value):null,absoluteTolerance:absolute.value.trim(),deltaRelativeTolerance:deltaAgreement.value.trim(),gammaRelativeTolerance:gammaAgreement.value.trim()};
  }
+ function scopeMode():'query'|'explicit_trades'|null{
+  if(o.scopeMode)return o.scopeMode();
+  try{return o.scope().query.mode;}catch{return null;}
+ }
+ function syncEndpointPolicy(){
+  const mode=scopeMode();
+  const isExplicit=mode==='explicit_trades';
+  endpointPolicyField.hidden=isExplicit;
+  if(isExplicit){
+   endpointPolicyHelp.textContent='Explicit trade lists value the exact selected trades at both endpoints.';
+   return;
+  }
+  const chosenPolicy=policies?.endpointQueryPolicies?.find(p=>p.id===endpointPolicy.value);
+  endpointPolicyHelp.textContent=chosenPolicy
+   ?chosenPolicy.description
+   :'Choose an explicit endpoint membership policy for dynamic P&L queries. No default is selected automatically.';
+ }
  async function loadPolicies(){
   const version=epoch,loaded=await o.api<Policies>('portfolio/pnl/policies');if(!guarded(version))return;
-  policies=loaded;offerBump();const mode=timeMode.value,selectedClock=clock.value,selectedDynamics=volDynamics.value;
+  policies=loaded;offerBump();const mode=timeMode.value,selectedClock=clock.value,selectedDynamics=volDynamics.value,selectedEndpointPolicy=endpointPolicy.value;
   timeMode.replaceChildren(...loaded.timeModes.map(m=>new Option(m.label,m.id)));timeMode.value=loaded.timeModes.some(m=>m.id===mode)?mode:oneDay;
   clock.replaceChildren(new Option('Choose a clock…',''),...loaded.clocks.map(c=>new Option(c.code,c.code)));clock.value=selectedClock;askClock();
+  const endpointChoices=loaded.endpointQueryPolicies??[];
+  endpointPolicy.replaceChildren(new Option('Choose endpoint membership…',''),...endpointChoices.map(p=>new Option(p.label,p.id)));
+  endpointPolicy.value=endpointChoices.some(p=>p.id===selectedEndpointPolicy)?selectedEndpointPolicy:'';
+  syncEndpointPolicy();
   const volChoices=loaded.volatilityAttribution&&loaded.surfaceBoundPricingPolicy&&loaded.volatilityDynamicsChoices?.length?loaded.volatilityDynamicsChoices:[];
   volDynamicsField.hidden=!volChoices.length;
   volDynamics.replaceChildren(new Option('Price Greeks only (held IV)',''),...volChoices.map(d=>new Option(d.label,d.id)));
@@ -274,6 +301,9 @@ export function setupPnlView(host:HTMLElement,o:Options){
    // What the backend offers is shown before it is sent: a run pressed before it arrived shows it and stops.
    const unseen=!policies;if(unseen)await loadPolicies();if(!guarded(version))return;
    if(unseen)throw Error('The settings the backend offers are now shown, Advanced settings included. Check them, then run again.');
+   const scoped=o.scope();
+   const selectedEndpointPolicy=scoped.query.mode==='query'?endpointPolicy.value:null;
+   if(scoped.query.mode==='query'&&!selectedEndpointPolicy)throw Error('Choose an endpoint membership policy before running dynamic P&L.');
    const calendar=clockNeeded()?policies!.clocks.find(c=>c.code===clock.value)??null:null;
    if(clockNeeded()&&!calendar)throw Error('Choose the calendar clock. A working snapshot has no close convention to take it from.');
    const configured=basis.value==='configured',factorBump=configured?null:selectedBump();
@@ -287,7 +317,9 @@ export function setupPnlView(host:HTMLElement,o:Options){
    const chosenDynamics=!volDynamicsField.hidden&&volDynamics.value?volDynamics.value:null;
    const rates=rateMode.value?{policy:policies!.ratePolicy,basisPoints:rateBump.value.trim(),absoluteTolerance:rateAbsolute.value.trim(),relativeTolerance:rateRelative.value.trim()}:null;
    if(rates&&(!rates.policy||!rates.basisPoints||!rates.absoluteTolerance||!rates.relativeTolerance))throw Error('Enter the parallel rate bump and both rho tolerances.');
-   const response=await o.api<{report:Report;artifact:string|null;saveRefusal:{code:string;message:string}|null}>('portfolio/pnl/run',{...o.scope(),opening:endpoint(opening.value),closing:endpoint(closing.value),
+   const response=await o.api<{report:Report;artifact:string|null;saveRefusal:{code:string;message:string}|null}>('portfolio/pnl/run',{query:scoped.query,
+    ...(selectedEndpointPolicy?{endpointQueryPolicy:selectedEndpointPolicy}:{}),
+    opening:endpoint(opening.value),closing:endpoint(closing.value),
     knownAt:null,knowledge:{mode:knowledgeMode.value,openingKnownAt:openingCutoff,closingKnownAt:cutoff},accountingPolicy:policies!.accounting,
     attributionPolicy:rates?(chosenDynamics?policies!.volatilityAndRateAttribution:policies!.rateAttribution):chosenDynamics?policies!.volatilityAttribution!:policies!.attribution,
     factorPolicy:configured?policies!.configuredFactors:policies!.factors,factorBump,
@@ -308,6 +340,7 @@ export function setupPnlView(host:HTMLElement,o:Options){
  function inputsChanged(){epoch++;current=undefined;draw();setNote('Inputs changed. Run P&L for this selection.');}
  for(const field of [opening,closing])field.onchange=()=>{chosen=true;askClock();inputsChanged();};
  clock.onchange=inputsChanged;timeMode.onchange=()=>{askClock();inputsChanged();};
+ endpointPolicy.onchange=()=>{syncEndpointPolicy();inputsChanged();};
  // A repeated local time adds an offset selector beside its input. Either control changes the retained cutoff.
  for(const field of [knownField,priorKnownField])field.addEventListener('change',inputsChanged,true);
  knowledgeMode.onchange=()=>{priorKnownField.hidden=knowledgeMode.value!==originalKnowledge;inputsChanged();};
@@ -318,10 +351,10 @@ export function setupPnlView(host:HTMLElement,o:Options){
  // A selection is one person's: it is dropped for what the backend offers when they ask, and when another person takes over.
  function forgetBump(){bumpChosen=false;if(policies)offerBump();}
  // So is the clock a person chose for a working snapshot: another person is asked again.
- function forgetSelections(){forgetBump();clock.value='';volDynamics.value='';fxCurrency.value='';fxTable.value='';fxTableField.hidden=true;knowledgeMode.value=restatedKnowledge;priorKnownField.hidden=true;priorKnownAt.clear();describeBump();}
+ function forgetSelections(){forgetBump();clock.value='';endpointPolicy.value='';volDynamics.value='';fxCurrency.value='';fxTable.value='';fxTableField.hidden=true;knowledgeMode.value=restatedKnowledge;priorKnownField.hidden=true;priorKnownAt.clear();syncEndpointPolicy();describeBump();}
  function clearFxCatalog(){fxCatalog=undefined;fxCurrency.value='';fxTable.value='';fxCurrencyField.hidden=true;fxTableField.hidden=true;}
  offer.onclick=()=>{forgetBump();volDynamics.value='';fxCurrency.value='';fxTable.value='';fxTableField.hidden=true;describeBump();inputsChanged();};
- describeBump();askClock();
+ describeBump();askClock();syncEndpointPolicy();
  function refreshFrames(){
   const named=o.convention(),stated=named??'None chosen',before=[opening.value,closing.value];listed=o.frames().slice().sort((a,b)=>a.at.localeCompare(b.at));
   // The convention is written when it changes, not on every read: an output is announced when it is written. A name too
@@ -354,10 +387,11 @@ export function setupPnlView(host:HTMLElement,o:Options){
    if(owner!==o.identity()){owner=o.identity();epoch++;current=undefined;pending.clear();restore();knownAt.clear();chosen=false;clearFxCatalog();forgetSelections();draw();}
    knownField.firstChild!.textContent=knownName();knownAt.refresh();if(available)followKnowledge();
    priorKnownField.firstChild!.textContent=priorKnownName();priorKnownAt.refresh();
-   run.disabled=o.busy()||!o.canRun()||!available;for(const field of [opening,closing,known,priorKnown,knowledgeMode,timeMode,clock,basis,steps,ticks,...agreements,volDynamics,fxCurrency,fxTable,rateMode,rateBump,rateAbsolute,rateRelative,offer])field.disabled=o.busy();
+   syncEndpointPolicy();
+   run.disabled=o.busy()||!o.canRun()||!available;for(const field of [opening,closing,known,priorKnown,knowledgeMode,endpointPolicy,timeMode,clock,basis,steps,ticks,...agreements,volDynamics,fxCurrency,fxTable,rateMode,rateBump,rateAbsolute,rateRelative,offer])field.disabled=o.busy();
   },
   // A change of scope or market context. The dates a person chose stay chosen; ones they did not follow the header again.
-  reset(){epoch++;current=undefined;clearFxCatalog();knownAt.clear();priorKnownAt.clear();setNote('');if(owner!==o.identity()){owner=o.identity();pending.clear();restore();chosen=false;forgetSelections();}draw();},
+  reset(){epoch++;current=undefined;clearFxCatalog();knownAt.clear();priorKnownAt.clear();setNote('');if(owner!==o.identity()){owner=o.identity();pending.clear();restore();chosen=false;forgetSelections();}syncEndpointPolicy();draw();},
   // The display precision changed: the report on screen is formatted again.
   async refresh(){const version=epoch,shown=current;if(!shown)return;await prepared(shown.report);if(guarded(version)&&current===shown)draw();},
   unconfirmed:()=>!!pending.command,

@@ -58,7 +58,7 @@ internal static class GasParkLoanNativeChecks
                 down!=ExactMoney.Parse(fixture.Text("expectedDown"),currency)||run.Work.ScenarioCount!=3)
                 throw new Exception($"Native whole-book service conservation failed: base {basis.ToExactString()}, up {up.ToExactString()}, down {down.ToExactString()}.");
             var calculator=new PortfolioRiskPreview(database);
-            var catalogScope=new PortfolioRiskCatalogRequest(new(frame.Id,TradingBlotter.Convention,"retained",context),[book],[],PricingPolicy:RiskPricingPolicies.NativeGas);
+            var catalogScope=new PortfolioRiskCatalogRequest(new(frame.Id,TradingBlotter.Convention,"retained",context),TradeQuery.WholeScope([book],[]),PricingPolicy:RiskPricingPolicies.NativeGas);
             var setup=JsonSerializer.SerializeToElement(await calculator.Setup(connection,frame,catalogScope,ct),RiskJobs.Json);
             if(setup.GetProperty("pricingPolicies").GetArrayLength()!=6||setup.Text("selectedPricingPolicyId")!="native-gas-v1")
                 throw new Exception("Authorized whole-book Risk setup must expose its explicitly selected independent-gas policy without first pricing the base policy.");
@@ -67,7 +67,7 @@ internal static class GasParkLoanNativeChecks
                 throw new Exception("The ordinary catalog did not prepare and retain the explicitly chosen whole-book gas policy.");
             try
             {
-                await calculator.Catalog(connection,data,frame,catalogScope with{TradeIds=[trade]},ct);
+                await calculator.Catalog(connection,data,frame,catalogScope with{Query=TradeQuery.ExplicitTrades([book],[],[trade])},ct);
                 throw new Exception("A selected service trade inferred independent native ownership.");
             }
             catch(MarketDataException error)when(error.Code=="gas_owned_scope"){}

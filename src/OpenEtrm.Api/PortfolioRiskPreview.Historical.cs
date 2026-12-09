@@ -38,8 +38,8 @@ public sealed partial class PortfolioRiskPreview
     internal static PortfolioRiskRequest HistoricalRequest(PortfolioHistoricalRequest body)
     {
         if(body?.History?.Scope?.Context is not {} context)throw new MarketDataException("risk_historical_scope","Choose the captured history and exact retained holdings.");
-        return new(context,body.History.Scope.BookIds,body.History.Scope.PortfolioIds,[],Convention,RiskEngine.ExactNumericalPolicy,
-            body.History.PricingPolicy,"holdings",[],body.History.Scope.TradeIds,Historical:body);
+        return new(context,body.History.Scope.Query,[],Convention,RiskEngine.ExactNumericalPolicy,
+            body.History.PricingPolicy,"holdings",[],Historical:body);
     }
     internal static void ValidateHistorical(PortfolioRiskRequest outer,PortfolioHistoricalRequest body)
     {
@@ -50,7 +50,7 @@ public sealed partial class PortfolioRiskPreview
             outer.Stress.IsDefault||!outer.Stress.IsEmpty||
             outer.VolatilityBumps is {IsDefaultOrEmpty:false}||outer.VolatilityStress is {IsDefaultOrEmpty:false}||
             !body.Factors.IsDefault&&(body.Factors.Length is <1 or >HistoricalRisk.MaximumFactors||body.Factors.Any(f=>f is null))||
-            (outer.TradeIds is {} a?string.Join(',',a.Order()):null)!=(body.History.Scope.TradeIds is {} b?string.Join(',',b.Order()):null))
+            !CompatibleRiskQueryScope(outer.Query,body.History.Scope.Query))
             throw new MarketDataException("risk_historical_scope","Historical simulation requires one complete captured holdings scope, no parent stress or FD bumps, and its own method envelope.");
         if(body.Comparison is {} comparison)
         {

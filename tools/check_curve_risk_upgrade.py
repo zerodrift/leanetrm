@@ -5,7 +5,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from uuid import uuid4
 
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, initial_frame, whole_scope_query
 
 
 def run_checks(
@@ -27,7 +27,7 @@ def run_checks(
     }
     catalog = risk.call(
         "portfolio/risk/catalog",
-        {"context": context, "bookIds": [], "portfolioIds": []},
+        {"context": context, "query": whole_scope_query()},
     )
     context = {
         **context,
@@ -35,23 +35,13 @@ def run_checks(
         "contextId": catalog["context"]["contextId"],
     }
     factor = catalog["factors"][0]
-    request = {
-        "context": context,
-        "bookIds": [],
-        "portfolioIds": [],
-        "detail": "books",
-        "convention": catalog["convention"],
-        "numericalPolicy": catalog["numericalPolicy"],
-        "pricingPolicy": catalog["pricingPolicy"],
-        "bumps": [
+    request = {"context": context, "query": whole_scope_query(), "detail": "books", "convention": catalog["convention"], "numericalPolicy": catalog["numericalPolicy"], "pricingPolicy": catalog["pricingPolicy"], "bumps": [
             {
                 "factor": factor["factor"],
                 "size": "0.1",
                 "convention": catalog["bumpConvention"],
             }
-        ],
-        "stress": [],
-    }
+        ], "stress": []}
     expected = risk.call("portfolio/risk", request)
     first = {"requestId": str(uuid4()), "request": request}
     completed = risk.call("portfolio/risk/jobs", first)

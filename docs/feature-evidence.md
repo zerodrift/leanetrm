@@ -71,6 +71,19 @@ chips, saves a named Trade Query (`D238`) and a `BlotterView` v7 layout, clears
 and reloads the saved query, refreshes the browser to verify server-side
 restoration, and cleans up its saved items.
 
+The Risk and Trading P&L server-side trade query flow (`trade-query-risk`, D580
+Phase 3) reuses `tests/browser/trade-query-risk-flow.mjs` from both the browser
+acceptance suite (`tests/browser/run.mjs --trade-query-risk` and
+`riskAndDashboard`) and `tests/browser/record-trade-query-risk.mjs`. Against the
+standard seeded synthetic portfolio, it opens the Risk workspace Trade query
+builder, filters by book and instrument type, previews server-resolved matches,
+applies the filtered scope with active removable chips, saves a named Trade
+Query (`D238`), runs a filtered scenario risk calculation verifying scoped
+holdings, switches to Trading P&L verifying the explicit un-defaulted
+`Endpoint membership` refusal and subsequent filtered run (`Union with
+reclassified trades`), clears the active query to restore full authorized scope,
+and cleans up the saved query.
+
 ## Record a flow
 
 Use the same stock PostgreSQL 19, pinned .NET and Node versions, and installed

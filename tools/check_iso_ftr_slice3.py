@@ -80,7 +80,7 @@ def run_checks(
 ) -> None:
     """Run live PostgreSQL 19 + HTTP + Blotter + RiskEngine + Margin + Worker E2E checks for Slice 3."""
     from check_iso_ftr import _seed_published_tou
-    from preview_client import PreviewClient, initial_frame
+    from preview_client import PreviewClient, initial_frame, whole_scope_query
 
     fixture_info = manifest.get("isoFtrFixture")
     assert fixture_info is not None, (
@@ -698,30 +698,20 @@ def run_checks(
     }
     risk_cat = risk_client.call(
         "portfolio/risk/catalog",
-        {"context": retained_ctx, "bookIds": [book1_id, book2_id], "portfolioIds": []},
+        {"context": retained_ctx, "query": whole_scope_query(book_ids=[book1_id, book2_id])},
     )
     node_c_factor = next(
         f["factor"]
         for f in risk_cat["factors"]
         if f["curves"] == ["pjm_node_c_cong"] and f["deliveryFrom"] == "2026-07-01"
     )
-    risk_req = {
-        "context": retained_ctx,
-        "bookIds": [book1_id, book2_id],
-        "portfolioIds": [],
-        "detail": "holdings",
-        "stress": [],
-        "convention": risk_cat["convention"],
-        "numericalPolicy": risk_cat["numericalPolicy"],
-        "pricingPolicy": risk_cat["pricingPolicy"],
-        "bumps": [
+    risk_req = {"context": retained_ctx, "query": whole_scope_query(book_ids=[book1_id, book2_id]), "detail": "holdings", "stress": [], "convention": risk_cat["convention"], "numericalPolicy": risk_cat["numericalPolicy"], "pricingPolicy": risk_cat["pricingPolicy"], "bumps": [
             {
                 "factor": node_c_factor,
                 "size": "0.5",
                 "convention": risk_cat["bumpConvention"],
             }
-        ],
-    }
+        ]}
     risk_rep = risk_client.call("portfolio/risk", risk_req)
     opt_risk = {
         r["tradeId"]: r["values"]
@@ -1230,7 +1220,7 @@ def run_checks(
         {
             "context": margin_ctx,
             "methodology": "IsoPjmFtrCredit",
-            "bookIds": [book1_id],
+            "query": whole_scope_query(book_ids=[book1_id]),
         },
         expected=422,
     )
@@ -1239,7 +1229,7 @@ def run_checks(
     pjm_credit_req = {
         "context": margin_ctx,
         "methodology": "IsoPjmFtrCredit",
-        "bookIds": [book1_id],
+        "query": whole_scope_query(book_ids=[book1_id]),
         "isoMarketCode": "pjm",
         "parameterSetVersion": "pjm_tariff_2026_r1",
         "minimumPerMwhFloor": "0.10",
@@ -1272,7 +1262,7 @@ def run_checks(
             "context": margin_ctx,
             "methodology": "IsoPjmFtrCredit",
             "isoMarketCode": "pjm",
-            "bookIds": [book1_id],
+            "query": whole_scope_query(book_ids=[book1_id]),
             "parameterSetVersion": "pjm_tariff_2026_r1",
             "minimumPerMwhFloor": "0.10",
             "undiversifiedAdderPerMwh": "0.25",
@@ -1290,7 +1280,7 @@ def run_checks(
         {
             "context": margin_ctx,
             "methodology": "IsoErcotCrrCredit",
-            "bookIds": [book1_id],
+            "query": whole_scope_query(book_ids=[book1_id]),
             "isoMarketCode": "ercot",
             "parameterSetVersion": "ercot_proto_2026_r1",
             "minimumPerMwhFloor": "0.15",

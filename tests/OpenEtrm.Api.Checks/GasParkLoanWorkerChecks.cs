@@ -45,9 +45,9 @@ internal static class GasParkLoanWorkerChecks
                     new(GasOwnedValuationPolicy.Version,GasOwnedValuationPolicy.WholeBooks,GasOwnedValuationPolicy.CurrencyDefault,RateDiscountTiming.Version):null);
             var factor=new CurveRiskAxisRequest("market_quote",new("contract",new(data.DefinitionRevision,"future"),
                 Contract:new(data.DefinitionRevision,fixture.Id("contractId"))));
-            var request=new PortfolioRiskRequest(new(frame.Id,TradingBlotter.Convention,"retained",context),[book],[],
-                [new(factor,"1",ConnectedRiskBump.Convention)],PortfolioRiskPreview.Convention,RiskEngine.ExactNumericalPolicy,pricing,"holdings",[],
-                TradeIds:fixture.GetProperty("selectedTrade").GetBoolean()?[fixture.Id("tradeId")]:null);
+            var request=new PortfolioRiskRequest(new(frame.Id,TradingBlotter.Convention,"retained",context),
+                TradeQuery.FromPreCutoverScope([book],[],fixture.GetProperty("selectedTrade").GetBoolean()?[fixture.Id("tradeId")]:null),
+                [new(factor,"1",ConnectedRiskBump.Convention)],PortfolioRiskPreview.Convention,RiskEngine.ExactNumericalPolicy,pricing,"holdings",[]);
             var calculator=new PortfolioRiskPreview(database);
             var prepared=await calculator.Prepare(connection,data,frame,request,ct);
             var service=prepared.Portfolio.Positions.Where(p=>p.InstrumentType==GasParkLoanTicket.Product).ToArray();
