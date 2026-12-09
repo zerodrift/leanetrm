@@ -14329,3 +14329,139 @@ Not run: full `tools/check_all.py`, GitHub Actions Feature video workflow under
 Node `v24.22.0`, Docker release qualification, hosted Linux CI and production
 deployment. F6 cost-phase qualification and F7–F11 back-office accounting and
 financial close remain subsequent work.
+
+### F6 operational landed-cost phase qualification and integration boundary (D575) — 2026-12-09
+
+Implemented on branch `crude-parcel-cost-f6` (cut from `upstream/master`
+`39943aa4`, which includes merged F5 PR #565 / D573 and D574; no new database
+migrations; pending review, integration and deployment). All checks ran on
+Ubuntu 24.04 (2-vCPU VM) using isolated disposable stock PostgreSQL 19, .NET 10,
+Node `v22.23.5`, headless Google Chrome, `ffmpeg` / `ffprobe` and original
+synthetic fixtures only.
+
+- **Managed build & domain/API checks (`OpenEtrm.MarketData.Checks`, `OpenEtrm.Api.Checks`):**
+  - `dotnet build tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj`
+    passed with `0 Warning(s), 0 Error(s)` (plus `OpenEtrm.Api` and
+    `OpenEtrm.Worker` built cleanly during capture with `0 Warning(s), 0 Error(s)`).
+  - Full `OpenEtrm.MarketData.Checks` passed exit 0, including the new CP20
+    `CrudeReceiptCash.AllocateInvoice` signed-cash (`-7,000,000 USD`) to
+    acquisition-cost (`+7,000,000 USD`) parity check in `CrudeParcelCostChecks.cs`.
+  - Full `OpenEtrm.Api.Checks` and targeted `--crude-parcel-costs`,
+    `--crude-parcels` and `--assistant-prompts` runs all passed exit 0.
+- **Frontend build & headless Chrome DOM/unit checks (`web/`):**
+  - `npm run build --prefix web` passed cleanly.
+  - `CHROME_BIN=/usr/bin/google-chrome node --test --test-concurrency=1 web/tests/crude-parcel-costs-browser.test.mjs web/tests/practitioner-uis-browser.test.mjs web/tests/crude-parcels.test.mjs web/tests/facilities-back.test.mjs web/tests/assistant-pages.test.mjs`
+    passed **67/67** tests (`0 failed, 0 skipped`), including regression checks
+    for working operating-date reload recovery (preserving `savedBody.context`),
+    historical cutoff disabling both **Check status** and **Retry same request**
+    (matching `OperationalBusinessContext.Select()`), and **Record pending
+    determination** visibility.
+- **Live PostgreSQL 19 + HTTP + Chrome cost qualification suites:**
+  - `tools/check_crude_parcel_cost_f6.py --no-build` passed exit 0 (`5m 48s`):
+    - Live HTTP `CP09–CP26` qualification (`tools/crude_parcel_cost_f6_qualification.py`):
+      CP09 partial-receipt/handling-fee/wrong-currency (`eur`) refusals; CP10
+      zero-downstream fulfilled receipt non-correctability (`crude_correction_requires_reversal`)
+      before and after `adopt_acquisition`, duplicate enrollment, second
+      `adopt_freight`, and native `editor` invoice-void/replay/status + full
+      normalized `costStructure` non-disclosure equivalence; CP11 post-S1 plan
+      isolation and pre-retention statement replay refusal (`403 crude_cost_source`);
+      CP12 concurrent enrolled dispatches with loser error codes, capacity
+      bounds and contiguous ordinals `1..4`; CP17/CP19/CP21/CP22/CP23/CP24/CP25
+      invariants (onward delivery, split, multi-supply, post-enrollment split/
+      governing refusals with direct-SQL trigger probe, overage evidence,
+      cross-book refusal, duplicate reservation refusal before and after
+      compatible plan replacement, `constraintRevision` invariance, and negative
+      acquisition-repair refusals); CP26 committed 100-claim boundary with
+      exact retry, semantic no-op (new `operationId`), failed-revision rollback
+      and bounded native dispatch/void pending participation at the 20,000-
+      determination cap.
+    - Live dated `crude_parcels` assistant E2E (`tools/check_crude_parcel_cost_assistant.py`):
+      dated turns (`frameId == null`), undated and frame/close-mixed refusals
+      with explicit error codes, cost-scope discovery/workspace/assessment/
+      statement/preview reads, approval-gated `retain_statement` + replay,
+      historical cutoff read-only enforcement, native `editor` zero cost-scope
+      discovery + `access_changed` read refusal + `access_denied` write-proposal
+      refusal without financial leaks, `risk` `ReadParcelCosts` workspace &
+      assessment reads + `access_denied` `RecordParcelCosts` preview/proposal
+      refusal, reviewed `crude_parcels` page prompt save and zero proxy leakage.
+  - `tools/check_crude_parcel_costs.py --no-build` passed exit 0 (`8m 52s`):
+    - F3–F4 live HTTP races (`source_races`: 6 races), `freight_live` (CP03–CP08,
+      CP10, CP12, CP13, CP23), `source_regressions`, `source_admission`,
+      `cost_history` (20,000 determinations in `29.923s`, 10,000 acquisition
+      revisions in `19.443s`, 10,000 statements in `0.724s`), `cost_budgets`
+      (100,000 cells in `0.826s`, 10,000 dispatches in `0.649s`, 101 components
+      in `0.033s`), `freight_corrections` (10,000 multi-claim revisions in
+      `19.064s`, oversized `>16 MiB` statement atomic refusal in `12.193s`),
+      F5 `workspace` (`0536`/`0537`), F6 direct-SQL `f6_sql` (CP14 partial-source
+      visibility/revocation hiding with zero leakage of totals/`headId`/
+      `sourceVersion` + `>200` statement pagination cap, CP18 omitted-sale/
+      revision/dispatch forgery with atomic zero partial writes, CP20 persisted
+      `(7000000, -1)` invoice + direct SQL `crude_acquisition_amount` &
+      `prepare_crude_cost` forgery guards including `negative_amount` and
+      `wrong_trade_linkage`, CP22 trade-book & coverage immutability), and live
+      Chrome `crude-parcel-costs-ui.mjs` (CP01 pre-dispatch `7,100,000 USD`
+      stock retention + CP15 `record_determination` + reload recovery +
+      historical cutoff + editor visibility).
+  - `tools/check_crude_parcel_costs.py --upgrade --no-build` passed exit 0 (`5m 14s`):
+    - Populated F2→F3→F4→F5 (`0492`→`0522`→`0532`→`0536`) zero-mutation upgrade
+      and statement/bridge readback; `0535`→`0537` SHA-256/ACL guard upgrade;
+      and full populated `0491`→`HEAD` (47 migrations, explicitly asserting
+      `0492`/`0522`/`0532`/`0536`/`0537`) upgrade over D533 (attested API MPMS
+      11.1 measurement, governing selection, splits, fulfillments), fixed crude
+      and indexed crude histories with dynamic `pg_tables` table discovery,
+      empty `accounting.*` tables, D533 `crude/parcels/status` replay, exact
+      current-knowledge fixed balances and preserved pre-upgrade knowledge
+      cutoff reads.
+  - Shared `crude-parcel-costs` feature video capture (`record_feature_video.capture`
+    against `tests/browser/record-crude-parcel-costs.mjs` + `ffmpeg`/`ffprobe`)
+    passed exit 0, producing `feature.mp4`, `captions.vtt`, `saved-result.jpg`
+    and `transcript.txt` at `76.13s` (within the 30–90s window; final PR
+    Feature video workflow under Node `v24.22.0` runs on GitHub Actions once
+    pushed).
+- **Existing baseline regression checks (PostgreSQL 19 + Chrome):**
+  - `tools/check_crude_parcels.py --no-build` passed (`4m 11s`, `PM01–PM16` + F2 cost scope).
+  - `DOTNET=$HOME/.dotnet/dotnet python3 tools/check_delivery_workbench.py --pg-bin /usr/lib/postgresql/19/bin` passed (`2m 37s`).
+  - `tools/check_delivery_workbench_http.py --no-build` passed (`3m 05s`).
+  - `tools/run_preview.py --no-build --check --physical-crude-check --crude-lifecycle-check` passed (`7m 44s`).
+  - `tools/run_preview.py --no-build --check --physical-crude-check --indexed-crude-check` passed (`5m 47s`).
+- **Repository, roadmap, unit & static lint/type checks:**
+  - Full Python unit test discovery (`python3 -m unittest discover -s tests -p 'test_*.py'`)
+    passed **465/465** tests (`290.6s`, including `test_check_all.py`,
+    `test_ci_impact.py`, `test_decision_numbers.py`, `test_roadmap.py`,
+    `test_module_boundaries.py`, `test_frozen_migrations.py`,
+    `test_feature_video.py`, `test_feature_evidence.py`, `test_public_routes.py`,
+    `test_migration_identity.py`, `test_migration_spliced_conditions.py`).
+  - `tools/check_standalone.py`, `tools/check_module_boundaries.py`,
+    `tools/check_frozen_migrations.py --allow-shallow`,
+    `tools/render_roadmap.py --check` and `git diff --check` all passed.
+  - Pinned `uv run --locked ruff check`, `ruff format --check` and
+    `ty check --output-format concise` passed with zero diagnostics on all new
+    F6 Python files (`tools/check_crude_parcel_cost_f6.py`,
+    `tools/crude_parcel_cost_f6_qualification.py`,
+    `tools/crude_parcel_cost_f6_upgrade.py`,
+    `tools/check_crude_parcel_cost_assistant.py`) and zero diagnostics on
+    modified definitions in existing Python files.
+
+Independent adversarial review identified 17 findings (2 High, 6 Medium, 9 Low)
+covering historical-cutoff `Check status` disable vs. working-date context
+preservation (`web/src/crude-parcel-costs-view.ts`), zero-downstream fulfilled
+receipt non-correctability (`0485:323`), managed `CrudeReceiptCash.AllocateInvoice`
+and persisted `(7000000, -1)` / `negative_amount` / `wrong_trade_linkage` CP20
+parity, CP09 partial-receipt and wrong-currency freight refusals, full normalized
+`costStructure` deep equality in CP10/CP22 non-disclosure, dynamic `pg_tables`
+upgrade discovery + D533 `status` replay + current fixed balances in
+`crude_parcel_cost_f6_upgrade.py`, honest documentation of the `0485`/`0492` CP24
+`stateVersion`/`constraintRevision` boundary and `crude_freight_revisions_actual_doc_key_uidx`
+CP10 supplier-revision enforcement, assistant `editor` write-proposal refusal and
+`risk` assessment read, CP12 loser error codes, CP14 `headId`/`sourceVersion`
+non-leakage, CP18 atomic count invariance, CP26 semantic no-op at 100 claims,
+dynamic PG port/database discovery in `owned_preview_api`, explicit DB-clock
+advance assertion in `crude-parcel-costs-flow.mjs`, and full reconciliation of
+all 12 Markdown documents and `docs/roadmap-data.json`; all findings were
+resolved and re-verified before commit.
+
+Not run: full `tools/check_all.py`, GitHub Actions Feature video workflow under
+Node `v24.22.0`, Docker release qualification, hosted Linux CI and production
+deployment. F6 qualifies the operational cost phase only; F7–F11 back-office
+accounting, accruals, AP/AR matching, double-entry journals, NRV/interim
+measurement and financial close remain subsequent work.

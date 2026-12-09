@@ -1,11 +1,13 @@
 # Crude parcel, LNG cargo and NGL accounting
 
-Status: practitioner requirements and staged delivery scope, updated 2026-12-08.
-Existing parcel/receipt/certificate/cash consumers and merged F1–F4 operational
-landed-cost scopes/statements/freight bridges (D544, D554, D566) are identified
-below. Consolidated finance UI (F5) and shared accounting close, cost-pool,
-transformation and journal extensions (F7–F11) remain proposed, not implemented
-APIs or selected accounting policies.
+Status: practitioner requirements and staged delivery scope, updated 2026-12-09.
+Existing parcel/receipt/certificate/cash consumers and merged F1–F5 operational
+landed-cost scopes, statements, freight bridges, shared workspace components and
+operating-date assistant parity (D544, D554, D566, D573; merged through PR #565)
+are identified below; F6 operational cost-phase qualification (D575) is implemented
+on branch `crude-parcel-cost-f6` (pending integration). Shared accounting close,
+cost-pool, transformation and journal extensions (F7–F11) remain proposed, not
+implemented APIs or selected accounting policies.
 
 ## Current implementation
 
@@ -21,11 +23,13 @@ measurements (direct certified NSV and clean-room API MPMS Ch. 11.1-2004 Ad2 /
 ASTM D1250 observed-to-60°F conversion), ship/shore and load/discharge
 discrepancy tracking, independent supply/disposition governing quantity bases,
 and many-to-many trade and owned-inventory allocations conserving combined
-trade capacity with legacy receipts. F1–F4 operational landed-cost scopes,
-acquisition/freight adoption, retained statements and late freight adjustment
-bridges (D544, D554, D566; migrations `0492`, `0522`, `0532`) layer on top of
-this parcel lineage; financial journals, COGS, voyage, and blending ledgers
-remain open.
+trade capacity with legacy receipts. F1–F5 operational landed-cost scopes,
+acquisition/freight adoption, retained statements, late freight adjustment
+bridges, embedded **Parcels & movements** operational cost UI and `crude_parcels`
+assistant parity (D544, D554, D566, D573; migrations `0492`, `0522`, `0532`,
+`0536`–`0537`, merged through PR #565) layer on top of this parcel lineage, with
+F6 cost-phase qualification (D575) on branch `crude-parcel-cost-f6` pending
+integration; financial journals, COGS, voyage, and blending ledgers remain open.
 
 LNG has separate load/discharge custody certificates and fixed certified-energy
 cash, independent freight/handling, documents, payment allocations and credits.
@@ -47,10 +51,13 @@ The [cost contract](crude-parcel-cost.md) and [implementation plan](crude-parcel
 attach landed costs to an existing D533 parcel and whole fulfilled owned receipt
 with explicit non-overlapping acquisition/inbound freight coverage, component
 allocations to native dispatches and remaining stock, retained cost statements
-and late freight replacement adjustments. F1–F4 (D544, D554, D566; migrations
-`0492`, `0522`, `0532`) are merged on `master` (deployment qualification remains
-separate) with no second parcel identity or quantity ledger; reservations remain
-owned stock and retain cost.
+and late freight replacement adjustments. F1–F5 (D544, D554, D566, D573; migrations
+`0492`, `0522`, `0532`, `0536`–`0537`, merged through PR #565; deployment
+qualification remains separate) are merged on `master` with no second parcel
+identity or quantity ledger; reservations remain owned stock and retain cost. F6
+operational cost-phase qualification (CP01–CP26, populated `0491`→`HEAD` upgrade
+preservation, live `crude_parcels` assistant E2E and CI routing; D575) is
+implemented on branch `crude-parcel-cost-f6`, pending integration.
 
 The user accepted extending this plan through [shared back office and accounting
 close](accounting-close.md). Evidenced acquisition and incurred freight may accrue
@@ -58,9 +65,10 @@ before invoices; matching clears the accrual and adjusts costs once. Shared book
 policy, recognition, journals, annual/interim measurement, reconciliation and
 controlled close are required phases. F0 selects the synthetic book/profile and
 source visibility/void-repair contracts; live-book activation remains separate.
-F5–F11 (consolidated finance UI, accruals, AP/AR matching, journals, COGS,
-inventory measurement and financial close) remain unimplemented. Cost transfer
-through splits/pools and other charges remain separately qualified consumers.
+F7–F11 (accruals, AP/AR matching, journals, COGS, inventory measurement,
+consolidated cross-asset settlement/close UI and financial close) remain
+unimplemented. Cost transfer through splits/pools and other charges remain
+separately qualified consumers.
 
 Human workflows and backend accounting contracts are shared across asset classes
 and markets, with crude as the first posting consumer. Reuse existing settlement
