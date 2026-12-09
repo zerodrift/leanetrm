@@ -98,6 +98,12 @@ export function valuationReason(code:ValuationReason,instrumentType:string):stri
   return words[code]!;
 }
 
+export function knownValuationReason(code:unknown,instrumentType:string):string|null{
+  if(typeof instrumentType!=='string'||!Object.hasOwn(reasons,instrumentType)||typeof code!=='string')return null;
+  const words=reasons[instrumentType];
+  return Object.hasOwn(words,code)?words[code as ValuationReason]!:null;
+}
+
 // The backend's count of positions a total leaves out; anything but a whole number of positions is refused.
 export function excludedPositions(value:unknown):number{
   if(typeof value!=='number'||!Number.isInteger(value)||value<0)throw Error('The Blotter returned an invalid count of positions it cannot value.');
