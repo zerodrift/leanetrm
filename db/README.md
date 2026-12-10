@@ -24,8 +24,13 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (540 contiguous migrations `0001`–`0540` on `master`):
+Recent schema groups and their contracts (541 contiguous migrations `0001`–`0541` on this branch):
 
+- [0541](migrations/0541_iso_component_collection.sql) lets the fenced power
+  collector record PJM total/energy/congestion/loss components and ERCOT
+  settlement point prices for operator-linked ISO component sources, through
+  collector-only `power_data.component_source_config` and
+  `power_data.finish_component_attempt` (D581, `-- module: power`).
 - [0540](migrations/0540_gas_storage_extrinsic_valuation.sql) adds immutable,
   revisable per-contract extrinsic gas storage valuation policies with D238
   idempotency, D375 visibility and risk-worker read admission; existing
