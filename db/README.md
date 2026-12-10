@@ -30,7 +30,7 @@ Recent schema groups and their contracts (541 contiguous migrations `0001`–`05
   collector record PJM total/energy/congestion/loss components and ERCOT
   settlement point prices for operator-linked ISO component sources, through
   collector-only `power_data.component_source_config` and
-  `power_data.record_component_attempt` (D581, `-- module: power`).
+  `power_data.finish_component_attempt` (D581, `-- module: power`).
 - [0540](migrations/0540_gas_storage_extrinsic_valuation.sql) adds immutable,
   revisable per-contract extrinsic gas storage valuation policies with D238
   idempotency, D375 visibility and risk-worker read admission; existing
