@@ -131,6 +131,86 @@ of component sources alone is not supported. Links, like a job's delivery-price
 sources, are immutable: a link whose source loses its reference scope fails the
 job until it is disabled and replaced by a new job.
 
+## 4b. Scheduled auction result collection (D582)
+
+Status: implemented on branch `claude/project-thread-40gc6j` (migration
+`0542_iso_auction_result_collection.sql`); pending review, merge and deployment.
+
+When its private configuration has an `Auctions` block, the same managed
+collector ([hosted-pilot.md](hosted-pilot.md#delivery-prices-and-scheduling))
+looks for newly published public auction results after the day's price jobs and
+records each new document: it registers the auction and records the clearing
+prices of pricing nodes already in an operator-chosen network model.
+
+- **Feeds.** `pjm_annual_ftr`: the PJM annual FTR round results workbooks of the
+  current and next planning year (June 1 to June 1), rounds 1 to 4, at the
+  configured `PjmAnnualRoundResults` location. A 404 answer, or a web page in
+  place of a workbook, means the round is not published yet.
+  `ercot_monthly_crr`: every monthly CRR auction results archive in the
+  configured ERCOT document list (report type 11201), oldest publication first.
+  PJM long-term and monthly results and ERCOT long-term results are not
+  collected.
+- **Files.** The workbook's `Obligation Nodal Prices RD n` and `Option Path
+  Prices RD n` sheets and the archive's `Common_SourceAndSinkShadowPrices_*.csv`
+  and `Common_MarketResults_*.csv` files are read with their exact published
+  headers and layout. Formulas, quoted CSV fields, another round or month, an
+  unknown hedge type or a non-numeric price refuse the whole document. Workbook
+  numbers are binary64 values, recorded as their shortest round-trip decimals.
+- **Prices.** PJM prices are $/MW for the planning period (`per_mw_period`);
+  an obligation path clears at the sink price minus the source price. ERCOT
+  shadow prices are $/MWh (`per_mw_hour`) with a path clearing at source minus
+  sink, so they are recorded negated, keeping the application's sink-minus-source
+  convention. ERCOT option path prices come from the awarded `OPT` rows; a path
+  whose awards disagree on its price is counted in the run's log and not
+  recorded.
+- **Nodes and TOU classes.** Provider node identities (PJM pnode id, ERCOT
+  settlement point name) resolve to `iso_pricing_nodes.external_node_id` in the
+  feed's network model, among nodes active during delivery. Rows for other nodes
+  are counted (`unmatchedNodalRows`, `unmatchedOptionRows`), never stored. Every
+  provider time-of-use label in a document must be mapped explicitly to a
+  registered ISO TOU class (`iso_auction_tou_unmapped` otherwise).
+- **Auctions.** `PJM-ANNUAL-<years>` round n (`annual`) and
+  `ERCOT-MONTHLY-<yyyy>-<mm>` round 1 (`monthly`), status `cleared`, with the
+  same fact identity as `POST /api/iso/auctions/save`. The clearing knowledge
+  instant is ERCOT's listed publication time or the workbook's `Last-Modified`
+  header; a document without one is refused. An existing auction of that code and
+  round is reused only when its reference, kind and delivery agree
+  (`iso_auction_conflict` otherwise).
+- **D238.** Each document is recorded once per feed under its key
+  (`PJM-ANNUAL-<years>-R<n>`, or ERCOT's constructed document name) in
+  `power_data.auction_documents`, which keeps the run's summary; recorded keys
+  are not downloaded again. The same key with another file is refused
+  (`iso_auction_document_conflict`). Within an auction, a price whose latest
+  recorded fact is unchanged publishes nothing; a changed one becomes a new
+  publication. Rows carry provenance `OfficialIsoApi`, the file's SHA-256 digest
+  and the collector's service principal.
+- **Authority.** `power_data.auction_feed_config()` and
+  `power_data.record_auction_document(uuid,jsonb)` are `SECURITY DEFINER` and
+  executable only by `openetrm_collector`, under the worker's session fence. They
+  admit only the worker's own feeds, require `ReadMarketData`,
+  `ImportObservations` and `WriteMarketDefinitions` for the collector principal
+  and reference scope over the feed's sealed ISO reference revision, and check
+  them again before returning.
+
+Provisioning is an operator step, done as the security owner. A feed names the
+collector, the ISO reference revision and the network model; its TOU mapping
+names a registered TOU class for every label the files use (PJM `24H`, `On Peak`,
+`Wknd On Peak`, `Daily Off Peak`; ERCOT `PeakWD`, `PeakWE`, `Off-peak`):
+
+```sql
+INSERT INTO power_data.auction_feeds(id,catalog_id,collector_login,feed,iso_reference_catalog_id,
+ iso_reference_revision_id,iso_market_code,network_model_id)
+VALUES(gen_random_uuid(),'<catalog id>','<collector login>','pjm_annual_ftr','<reference catalog id>',
+ '<reference revision id>','pjm','<network model id>');
+INSERT INTO power_data.auction_feed_tou_classes(feed_id,catalog_id,iso_reference_catalog_id,
+ iso_reference_revision_id,iso_market_code,provider_tou,tou_class_code)
+VALUES('<feed id>','<catalog id>','<reference catalog id>','<reference revision id>','pjm','On Peak','<tou class code>');
+```
+
+Feeds and mappings are immutable. `--collect-power now AUCTIONS` runs only this
+step. At most `MaximumDocumentsPerRun` documents are downloaded per run, so a
+first run over a long ERCOT list catches up over several days.
+
 ## 5. Presentation UI
 
 Two presentation-only screens expose Slice 1 through shared filterable tables (`web/src/data-grid.ts`), plain domain labels (`web/src/display-labels.ts`), user-timezone timestamp rendering (`web/src/user-time-display.ts`, `web/src/user-time.ts`, live-refreshed in place without clearing open forms), D238 pending `requestId` retry recovery, 1 MB pre-read file-size guards, and collapsible `Audit & technical details` disclosures for UUIDs, technical codes, and SHA-256 hashes:
@@ -146,5 +226,5 @@ Both pages are classified as unsupported by the AI assistant (`PageReports.NotSu
 
 - Slice 1 establishes topology, node remaps, multi-component LMPs, signed path spreads, and MTA clearing-price normalization (D548, PR #531). Slice 2 FTR/CRR/TCR/TCC obligation booking, valuation, risk, award intake, and participant-account funding (D561, migration `0527_iso_ftr_obligations.sql`, see [iso-ftr-obligations.md](iso-ftr-obligations.md)) and Slice 3 FTR/CRR options (Bachelier model, option MTA, ERCOT Hub/LZ vs. §7.9.1.2 RN derating), LSE ARRs with atomic self-schedule conversion, bid staging and ISO credit (D567, migration `0533_iso_ftr_options_arrs_bids_credit.sql`, see [iso-ftr-options-arrs-credit.md](iso-ftr-options-arrs-credit.md)) are merged on `master` (PR #554; deployment qualification remains separate). Daily operating-day virtual and convergence bids (INC/DEC, PJM UTC, ERCOT DAM PTP) are implemented locally in Slice 4 on branch `iso-slice-4-virtuals-and-utc` (D574, migration `0538_iso_virtuals_and_utc.sql`; see [iso-virtuals-and-utc.md](iso-virtuals-and-utc.md)). ISO settlement statements/charge codes/disputes (Slice 5), capacity or ancillary-service trading (Slice 6), and DA/RT physical energy scheduling and IBTs (Slice 7) remain unimplemented.
 - Authoring forms for TOU class binding, batch pricing node registration, node remap recording, location linking, and component LMP source registration are currently exposed via the authenticated HTTP API endpoints and remain follow-up UI work.
-- Component LMPs are collected on schedule only for PJM and ERCOT feeds linked to a collection job (section 4a); other ISOs and auction clearing prices are imported from retained files (`OperatorRetainedFile`).
+- Component LMPs are collected on schedule only for PJM and ERCOT feeds linked to a collection job (section 4a), and auction clearing prices only from PJM annual FTR round results and ERCOT monthly CRR auction results (section 4b). Other ISOs, PJM monthly and long-term results and ERCOT long-term results are imported from retained files (`OperatorRetainedFile`).
 - AI assistant read/write tools for `iso_markets` and `iso_auctions` remain future work.

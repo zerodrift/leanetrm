@@ -1543,6 +1543,9 @@ def run_checks(url: str, query: Callable[[str], str], manifest: dict[str, Any]) 
         src_ercot_n["id"],
         src_pjm_west["id"],
     )
+    _check_auction_collection(
+        query, manifest, editor, ref_cat, ref_rev, nm_pjm["id"], nm_ercot["id"]
+    )
 
 
 def _check_component_collection(
@@ -1756,6 +1759,234 @@ def _check_component_collection(
     print(
         "PASS ISO component collection: collector-only entry points, complete PJM components and ERCOT SPP per attempt, "
         "D238 no-op repeats, provider and local revisions, sum, coverage, membership and fence refusals",
+        flush=True,
+    )
+
+
+
+def _check_auction_collection(
+    query: Callable[[str], str],
+    manifest: dict[str, Any],
+    editor: PreviewClient,
+    ref_cat: str,
+    ref_rev: str,
+    pjm_model: str,
+    ercot_model: str,
+) -> None:
+    """Scheduled collection registers auctions and records MCPs only through the fenced collector."""
+    for function, collector in (
+        ("power_data.auction_feed_config()", "true"),
+        ("power_data.record_auction_document(uuid,jsonb)", "true"),
+        ("power_data.admit_auction_feed(uuid)", "false"),
+    ):
+        privileges = query(
+            f"SELECT has_function_privilege('openetrm_runtime','{function}','EXECUTE')::text"
+            f"||','||has_function_privilege('openetrm_collector','{function}','EXECUTE')::text;"
+        )
+        assert privileges == "false," + collector, (function, privileges)
+    c, t, w = (manifest[k] for k in ("catalogId", "tenantId", "workspaceId"))
+    login = "synthetic_auction_collector_" + uuid4().hex[:8]
+    actor, pjm_feed, ercot_feed = (str(uuid4()) for _ in range(3))
+    query(f"""CREATE ROLE {login} LOGIN IN ROLE openetrm_collector;
+    INSERT INTO security.principals VALUES('{actor}','service',true);
+    INSERT INTO security.workspace_memberships VALUES('{t}','{w}','{actor}','{login}','Synthetic auction collector',true,1);
+    INSERT INTO security.role_grants SELECT gen_random_uuid(),'{actor}',id,'{t}','{w}',clock_timestamp(),'9999-12-31',false FROM security.roles WHERE code='market_data_editor';
+    INSERT INTO power_data.collectors VALUES('{login}','{actor}','{t}','{w}','{c}');
+    INSERT INTO power_data.auction_feeds VALUES('{pjm_feed}','{c}','{login}','pjm_annual_ftr','{ref_cat}','{ref_rev}','pjm','{pjm_model}'),
+     ('{ercot_feed}','{c}','{login}','ercot_monthly_crr','{ref_cat}','{ref_rev}','ercot','{ercot_model}');
+    INSERT INTO power_data.auction_feed_tou_classes VALUES('{pjm_feed}','{c}','{ref_cat}','{ref_rev}','pjm','On Peak','on_peak'),
+     ('{ercot_feed}','{c}','{ref_cat}','{ref_rev}','ercot','PeakWD','peak_wd');""")
+
+    def as_collector(sql: str) -> str:
+        return query(
+            f"SET SESSION AUTHORIZATION {login};SELECT power_data.worker_lock();{sql}"
+        ).splitlines()[-1]
+
+    def record(feed: str, body: dict[str, Any]) -> dict[str, Any]:
+        text = json.dumps(body).replace("'", "''")
+        return json.loads(
+            as_collector(
+                f"SELECT power_data.record_auction_document('{feed}','{text}'::jsonb)::text;"
+            )
+        )
+
+    def refused(feed: str, body: dict[str, Any], fragment: str) -> None:
+        text = json.dumps(body).replace("'", "''")
+        _expect_sql_error(
+            query,
+            f"SET SESSION AUTHORIZATION {login};SELECT power_data.worker_lock();"
+            f"SELECT power_data.record_auction_document('{feed}','{text}'::jsonb);",
+            fragment,
+        )
+
+    config = json.loads(as_collector("SELECT power_data.auction_feed_config()::text;"))
+    assert [(f["feed"], f["recordedDocuments"]) for f in config] == [
+        ("ercot_monthly_crr", []),
+        ("pjm_annual_ftr", []),
+    ], config
+    assert config[1]["touClasses"] == {"On Peak": "on_peak"}, config
+    # Without the session fence nothing is admitted.
+    _expect_sql_error(
+        query,
+        f"SET SESSION AUTHORIZATION {login};SELECT power_data.auction_feed_config();",
+        "collection",
+    )
+
+    pjm = {
+        "documentKey": "PJM-ANNUAL-2026-2027-R1",
+        "documentSha256": "a" * 64,
+        "auctionCode": "PJM-ANNUAL-2026-2027",
+        "roundNumber": 1,
+        "deliveryFrom": "2026-06-01",
+        "deliveryTo": "2027-06-01",
+        "clearingKnownAtUtc": "2026-04-20T14:00:00Z",
+        "nodal": [
+            {"tou": "On Peak", "node": "51288", "price": "1200.5"},
+            {"tou": "On Peak", "node": "51291", "price": "-300.25"},
+            {"tou": "On Peak", "node": "70001", "price": "5"},
+        ],
+        "options": [
+            {"tou": "On Peak", "source": "51288", "sink": "51291", "price": "410.75"}
+        ],
+    }
+    first = record(pjm_feed, pjm)
+    assert (
+        first["nodalRows"],
+        first["unmatchedNodalRows"],
+        first["recordedNodalPrices"],
+        first["recordedOptionPrices"],
+        first["unchangedPrices"],
+    ) == (3, 1, 2, 1, 0), first
+    auction = first["auctionId"]
+
+    def stored(auction_id: str) -> str:
+        return query(
+            "SELECT a.auction_kind||','||a.delivery_from||','||a.delivery_to||','||a.status||','||"
+            "string_agg(p.right_type||':'||p.clearing_price||':'||p.price_unit_basis||':'||p.provenance_kind,'|' "
+            "ORDER BY p.right_type,p.clearing_price) FROM market_data.iso_auctions a "
+            "JOIN market_data.iso_auction_clearing_prices p ON(p.catalog_id,p.auction_id)=(a.catalog_id,a.id) "
+            f"WHERE a.id='{auction_id}' AND a.actor_id='{actor}' GROUP BY a.catalog_id,a.id;"
+        )
+
+    assert stored(auction) == (
+        "annual,2026-06-01,2027-06-01,cleared,"
+        "obligation:-300.25:per_mw_period:OfficialIsoApi|obligation:1200.5:per_mw_period:OfficialIsoApi|"
+        "option:410.75:per_mw_period:OfficialIsoApi"
+    ), stored(auction)
+    # D238: the recorded document returns its first outcome; another file under its key is refused.
+    assert record(pjm_feed, pjm) == first
+    refused(
+        pjm_feed, {**pjm, "documentSha256": "b" * 64}, "iso_auction_document_conflict"
+    )
+    # A later file for the same auction records only the changed price as a new revision.
+    later = record(
+        pjm_feed,
+        {
+            **pjm,
+            "documentKey": "PJM-ANNUAL-2026-2027-R1-REISSUE",
+            "documentSha256": "c" * 64,
+            "nodal": [
+                {"tou": "On Peak", "node": "51288", "price": "1200.50"},
+                {"tou": "On Peak", "node": "51291", "price": "-310"},
+            ],
+        },
+    )
+    assert (
+        later["auctionId"],
+        later["recordedNodalPrices"],
+        later["recordedOptionPrices"],
+        later["unchangedPrices"],
+    ) == (
+        auction,
+        1,
+        0,
+        2,
+    ), later
+    for body, fragment in (
+        (
+            {
+                **pjm,
+                "documentKey": "x1",
+                "nodal": [{"tou": "24H", "node": "51288", "price": "1"}],
+                "options": [],
+            },
+            "iso_auction_tou_unmapped",
+        ),
+        (
+            {**pjm, "documentKey": "x2", "deliveryFrom": "2026-07-01"},
+            "collection_input",
+        ),
+        ({**pjm, "documentKey": "x3", "roundNumber": 5}, "collection_input"),
+        (
+            {
+                **pjm,
+                "documentKey": "x4",
+                "clearingKnownAtUtc": "2026-04-20T14:00:00-04:00",
+            },
+            "collection_input",
+        ),
+        (
+            {**pjm, "documentKey": "x5", "nodal": pjm["nodal"][:1] * 2},
+            "iso_auction_duplicate_row",
+        ),
+        (
+            {
+                **pjm,
+                "documentKey": "x6",
+                "nodal": [{"tou": "On Peak", "node": "51288", "price": "1e3"}],
+            },
+            "collection_input",
+        ),
+        ({**pjm, "documentKey": "x7", "unexpected": True}, "collection_input"),
+    ):
+        refused(pjm_feed, body, fragment)
+    refused(str(uuid4()), pjm, "collection_reference_scope")
+
+    ercot = record(
+        ercot_feed,
+        {
+            "documentKey": "rpt.00011201.0000000000000000.20261112.080100884.DEC2026MonthlyCRRAuctionResults.zip",
+            "documentSha256": "d" * 64,
+            "auctionCode": "ERCOT-MONTHLY-2026-12",
+            "roundNumber": 1,
+            "deliveryFrom": "2026-12-01",
+            "deliveryTo": "2027-01-01",
+            "clearingKnownAtUtc": "2026-11-12T14:01:00Z",
+            "nodal": [
+                {"tou": "PeakWD", "node": "HB_NORTH", "price": "-1.25"},
+                {"tou": "PeakWD", "node": "LZ_HOUSTON", "price": "2.5"},
+            ],
+            "options": [
+                {
+                    "tou": "PeakWD",
+                    "source": "HB_NORTH",
+                    "sink": "LZ_HOUSTON",
+                    "price": "0.5",
+                }
+            ],
+        },
+    )
+    assert (ercot["recordedNodalPrices"], ercot["recordedOptionPrices"]) == (2, 1), (
+        ercot
+    )
+    assert stored(ercot["auctionId"]).startswith(
+        "monthly,2026-12-01,2027-01-01,cleared,"
+    ), stored(ercot["auctionId"])
+    assert stored(ercot["auctionId"]).endswith(
+        "option:0.5:per_mw_hour:OfficialIsoApi"
+    ), stored(ercot["auctionId"])
+    config = json.loads(as_collector("SELECT power_data.auction_feed_config()::text;"))
+    assert config[1]["recordedDocuments"] == [
+        "PJM-ANNUAL-2026-2027-R1",
+        "PJM-ANNUAL-2026-2027-R1-REISSUE",
+    ], config
+    # Collected marks read back like imported marks, latest revision only.
+    read = editor.call(f"iso/auctions/clearing-prices?auctionId={auction}")
+    prices = sorted(row["clearingPrice"] for row in read["rows"])
+    assert prices == ["-310", "1200.5", "410.75"], read
+    print(
+        "PASS ISO auction collection: collector-only entry points, feed-fixed auction shape, nodes resolved in the feed's model, "
+        "unmatched rows counted, D238 document replay, changed-price revision and input refusals",
         flush=True,
     )
 

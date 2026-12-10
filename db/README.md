@@ -24,8 +24,13 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (541 contiguous migrations `0001`–`0541` on this branch):
+Recent schema groups and their contracts (542 contiguous migrations `0001`–`0542` on this branch):
 
+- [0542](migrations/0542_iso_auction_result_collection.sql) lets the fenced power
+  collector register PJM annual FTR and ERCOT monthly CRR auctions from their
+  public result files and record clearing prices for nodes in an operator-chosen
+  network model, through collector-only `power_data.auction_feed_config` and
+  `power_data.record_auction_document` (D582).
 - [0541](migrations/0541_iso_component_collection.sql) lets the fenced power
   collector record PJM total/energy/congestion/loss components and ERCOT
   settlement point prices for operator-linked ISO component sources, through

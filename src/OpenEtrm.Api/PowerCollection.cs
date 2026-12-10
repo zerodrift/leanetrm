@@ -7,18 +7,21 @@ using OpenEtrm.MarketData.Power;
 namespace OpenEtrm.Api;
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record PowerCollectionConfiguration(string ConnectionFile,PowerProviderSettings[] Providers,int PjmPageSize,int ErcotPageSize,int MaximumRows,int TimeoutSeconds);
+public sealed record PowerCollectionConfiguration(string ConnectionFile,PowerProviderSettings[] Providers,int PjmPageSize,int ErcotPageSize,int MaximumRows,int TimeoutSeconds,
+    AuctionCollectionSettings? Auctions=null);
 
 // One invocation, one fenced worker connection. The timer only wakes this managed operation.
 public static class PowerCollection
 {
     public static async Task<int> Run(string[] args,HttpClient? transport=null)
     {
-        if(args is not ["scheduled"] && args is not ["now","PJM"] && args is not ["now","ERCOT"])
-            throw new ArgumentException("Choose scheduled or now PJM/ERCOT explicitly.");
+        if(args is not ["scheduled"] && args is not ["now","PJM"] && args is not ["now","ERCOT"] && args is not ["now","AUCTIONS"])
+            throw new ArgumentException("Choose scheduled or now PJM/ERCOT/AUCTIONS explicitly.");
         var file=Environment.GetEnvironmentVariable("OPENETRM_COLLECTION_CONFIG")??throw new InvalidOperationException("Explicit private collection configuration is required.");
         var settings=JsonSerializer.Deserialize<PowerCollectionConfiguration>(File.ReadAllText(file),new JsonSerializerOptions(JsonSerializerDefaults.Web))??throw new InvalidOperationException("Missing collection configuration.");
         if(settings.TimeoutSeconds is <1 or >2700 || settings.Providers.Select(p=>p.Provider).Distinct().Count()!=settings.Providers.Length)throw new InvalidOperationException("Explicit bounded collection settings are required.");
+        if(settings.Auctions is {} auctions)PowerAuctionCollection.Validate(auctions);
+        else if(args is ["now","AUCTIONS"])throw new InvalidOperationException("Auction result collection needs its explicit Auctions settings.");
         await using var connection=new NpgsqlConnection(HostedConfiguration.Connection(settings.ConnectionFile).ConnectionString);
         await connection.OpenAsync();
         await using(var boundary=ScheduleStore.Command(connection,"SELECT NOT EXISTS(SELECT 1 FROM pg_roles r WHERE r.rolname='openetrm_reference_importer' AND pg_has_role(current_user,r.oid,'MEMBER'))"))
@@ -86,6 +89,9 @@ public static class PowerCollection
                 Console.WriteLine($"COLLECTION_FAILED {job.Provider} {attempt} {code}");
             }
         }
+        // Auction results follow the price jobs: daily from 08:00 UTC, or on an explicit run.
+        if(settings.Auctions is {} configured&&(args is ["now","AUCTIONS"]||args is ["scheduled"]&&now.Hour>=8)
+            &&!await PowerAuctionCollection.Run(connection,http,configured,now,settings.TimeoutSeconds))failed=true;
         return failed?1:0;
     }
 }

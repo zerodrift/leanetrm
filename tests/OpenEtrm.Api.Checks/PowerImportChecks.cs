@@ -86,6 +86,7 @@ static class PowerImportChecks
         Console.WriteLine("PASS power imports: exact typed PJM LMP/ERCOT SPP, source identity, native resolution and independent DST expectations");
         DeliveryDesk(unit);
         ComponentFeeds();
+        AuctionResultFiles();
     }
     // Collected ISO components: the same paged feeds, every published component, the sealed contract's sum rule.
     static void ComponentFeeds()
@@ -141,6 +142,121 @@ static class PowerImportChecks
                 &&rows[0].SettlementPointPrice!.Value.ToString()=="-2.125","ERCOT components are exact settlement point prices without a provider revision");
         }
         Console.WriteLine("PASS ISO component collection: PJM total/energy/congestion/loss with versions, sum-rule refusal, complete coverage, ERCOT settlement point prices");
+    }
+    // Published auction results: strict PJM workbook and ERCOT archive layouts, exact prices in the
+    // application's sink-minus-source convention, and discovery of documents to record.
+    static void AuctionResultFiles()
+    {
+        string Cell(string reference,string? value,bool text=false,bool formula=false)=>value is null?$"<c r=\"{reference}\"/>"
+            :$"<c r=\"{reference}\"{(text?" t=\"inlineStr\"><is><t>"+value+"</t></is>":">"+(formula?"<f>1+1</f>":"")+"<v>"+value+"</v>")}</c>";
+        string Sheet(params string[][] rows)=>"<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>"
+            +string.Concat(rows.Select((cells,r)=>$"<row r=\"{r+1}\">"+string.Concat(cells)+"</row>"))+"</sheetData></worksheet>";
+        byte[] Workbook(int round,string nodalSheet,string optionSheet)
+        {
+            using var buffer=new MemoryStream();
+            using(var zip=new ZipArchive(buffer,ZipArchiveMode.Create,true))
+            {
+                void Add(string name,string content){using var w=new StreamWriter(zip.CreateEntry(name).Open());w.Write(content);}
+                Add("xl/workbook.xml","<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets>"
+                    +$"<sheet name=\"Obligation Nodal Prices RD {round}\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"Option Path Prices RD {round}\" sheetId=\"2\" r:id=\"rId2\"/></sheets></workbook>");
+                Add("xl/_rels/workbook.xml.rels","<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                    +"<Relationship Id=\"rId1\" Type=\"worksheet\" Target=\"worksheets/sheet1.xml\"/><Relationship Id=\"rId2\" Type=\"worksheet\" Target=\"/xl/worksheets/sheet2.xml\"/></Relationships>");
+                Add("xl/sharedStrings.xml","<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><si><t>All</t></si><si><r><t>Synthetic </t></r><r><t>bus</t></r></si></sst>");
+                Add("xl/worksheets/sheet1.xml",nodalSheet);
+                Add("xl/worksheets/sheet2.xml",optionSheet);
+            }
+            return buffer.ToArray();
+        }
+        string Nodal(string price="-1250.5",bool formula=false)=>Sheet(
+            [Cell("A1","Node",true),Cell("B1","PNODEID",true),Cell("C1","Period Type",true),Cell("D1","LMP",true),Cell("E1","LMP",true)],
+            [Cell("A2",null),Cell("B2",null),Cell("C2",null),Cell("D2","24H",true),Cell("E2","On Peak",true)],
+            ["<c r=\"A3\" t=\"s\"><v>1</v></c>",
+             Cell("B3","5100001"),"<c r=\"C3\" t=\"s\"><v>0</v></c>",Cell("D3","10329.030000000001",formula:formula),Cell("E3",price)],
+            [Cell("A4","Synthetic hub",true),Cell("B4","5100002"),Cell("C4","All",true),Cell("D4","0"),Cell("E4","1E-3")]);
+        string Options=Sheet(
+            [Cell("A1",null),Cell("B1",null),Cell("C1",null),Cell("D1",null),Cell("E1","All",true),Cell("F1","All",true)],
+            [Cell("A2","Source Node",true),Cell("B2","Source",true),Cell("C2","Sink Node",true),Cell("D2","Sink",true),Cell("E2","Option MCP",true),Cell("F2","Option MCP",true)],
+            [Cell("A3",null),Cell("B3","PNODEID",true),Cell("C3",null),Cell("D3","PNODEID",true),Cell("E3","24H",true),Cell("F3","On Peak",true)],
+            [Cell("A4","Synthetic bus",true),Cell("B4","5100001"),Cell("C4","Synthetic hub",true),Cell("D4","5100002"),Cell("E4","812.4"),Cell("F4","0.75")]);
+        var pjm=IsoAuctionResultFiles.PjmAnnual(Workbook(2,Nodal(),Options),2030,2);
+        Require(pjm is {AuctionCode:"PJM-ANNUAL-2030-2031",RoundNumber:2,ConflictingOptionPaths:0}&&pjm.DeliveryFrom==new DateOnly(2030,6,1)&&pjm.DeliveryTo==new DateOnly(2031,6,1),
+            "a PJM annual round is the planning year from June 1");
+        Require(pjm.Nodal.SequenceEqual([new AuctionNodalPrice("24H","5100001","10329.03"),new AuctionNodalPrice("On Peak","5100001","-1250.5"),new AuctionNodalPrice("24H","5100002","0"),new AuctionNodalPrice("On Peak","5100002","0.001")]),
+            "PJM nodal prices are the published binary64 values as their shortest exact decimals");
+        Require(pjm.Options.SequenceEqual([new AuctionOptionPrice("24H","5100001","5100002","812.4"),new AuctionOptionPrice("On Peak","5100001","5100002","0.75")]),"PJM option path prices keep source and sink");
+        void Refused(Action action,string because)
+        {
+            try{action();}catch(MarketDataException e)when(e.Code=="auction_result_file"){return;}
+            throw new Exception("Accepted an unsupported auction result file: "+because);
+        }
+        Refused(()=>IsoAuctionResultFiles.PjmAnnual(Workbook(2,Nodal(),Options),2030,3),"another round's workbook");
+        Refused(()=>IsoAuctionResultFiles.PjmAnnual(Workbook(2,Nodal(formula:true),Options),2030,2),"a formula cell");
+        Refused(()=>IsoAuctionResultFiles.PjmAnnual(Workbook(2,Nodal(price:""),Options),2030,2),"a missing price");
+        Refused(()=>IsoAuctionResultFiles.PjmAnnual(Workbook(2,Nodal().Replace("PNODEID","Node ID",StringComparison.Ordinal),Options),2030,2),"a renamed column");
+        Refused(()=>IsoAuctionResultFiles.PjmAnnual([1,2,3],2030,2),"a document that is not a workbook");
+
+        byte[] Archive(string shadow,string results)
+        {
+            using var buffer=new MemoryStream();
+            using(var zip=new ZipArchive(buffer,ZipArchiveMode.Create,true))
+            {
+                void Add(string name,string content){using var w=new StreamWriter(zip.CreateEntry(name).Open());w.Write(content);}
+                Add("Common_SourceAndSinkShadowPrices_2030.DEC.Monthly.Auction_AUCTION.csv",shadow);
+                Add("Common_SourceAndSinkShadowPrices_2030.DEC.Monthly.Auction_AUCTION.xml","<synthetic/>");
+                Add("Common_MarketResults_2030.DEC.Monthly.Auction_AUCTION.csv",results);
+            }
+            return buffer.ToArray();
+        }
+        const string ShadowHeader="SourceSink,CalendarPeriod,TimeOfUse,ShadowPricePerMWH\n";
+        const string ResultHeader="CRR_ID,OriginalCRR_ID,AccountHolder,HedgeType,BidType,CRRType,Source,Sink,StartDate,EndDate,TimeOfUse,Bid24Hour,MW,ShadowPricePerMWH\n";
+        var shadow=ShadowHeader+"HB_SYNTH,DEC_2030,PeakWD,-10.678282\nLZ_SYNTH,DEC_2030,PeakWD,2.5\nRN_SYNTH,DEC_2030,Off-peak,0\n";
+        var results=ResultHeader
+            +"1,,SYNTH_A,OBL,BUY,PREAWARD,HB_SYNTH,LZ_SYNTH,12/01/2030,12/31/2030,PeakWD,No,1,-13.178282\n"
+            +"2,,SYNTH_A,OPT,BUY,PREAWARD,HB_SYNTH,LZ_SYNTH,12/01/2030,12/31/2030,PeakWD,No,1,0.250000\n"
+            +"3,,SYNTH_B,OPT,SELL,STANDARD,HB_SYNTH,LZ_SYNTH,12/01/2030,12/31/2030,PeakWD,No,2,0.25\n"
+            +"4,,SYNTH_A,OPT,BUY,PREAWARD,LZ_SYNTH,RN_SYNTH,12/01/2030,12/31/2030,Off-peak,No,1,0.5\n"
+            +"5,,SYNTH_B,OPT,SELL,STANDARD,LZ_SYNTH,RN_SYNTH,12/01/2030,12/31/2030,Off-peak,No,1,0.75\n";
+        var ercot=IsoAuctionResultFiles.ErcotMonthly(Archive(shadow,results),2030,12);
+        Require(ercot is {AuctionCode:"ERCOT-MONTHLY-2030-12",RoundNumber:1,ConflictingOptionPaths:1}&&ercot.DeliveryFrom==new DateOnly(2030,12,1)&&ercot.DeliveryTo==new DateOnly(2031,1,1),
+            "an ERCOT monthly auction is its calendar month");
+        Require(ercot.Nodal.SequenceEqual([new AuctionNodalPrice("PeakWD","HB_SYNTH","10.678282"),new AuctionNodalPrice("PeakWD","LZ_SYNTH","-2.5"),new AuctionNodalPrice("Off-peak","RN_SYNTH","0")]),
+            "ERCOT shadow prices are negated so an obligation path clears at sink minus source");
+        Require(ercot.Nodal[1].Price is var sink&&ercot.Nodal[0].Price is var source&&decimal.Parse(sink,System.Globalization.CultureInfo.InvariantCulture)-decimal.Parse(source,System.Globalization.CultureInfo.InvariantCulture)==-13.178282m,
+            "the negated shadow prices reproduce the published obligation path price");
+        Require(ercot.Options.SequenceEqual([new AuctionOptionPrice("PeakWD","HB_SYNTH","LZ_SYNTH","0.25")]),"an ERCOT option path is recorded only when its awards agree on one price");
+        Refused(()=>IsoAuctionResultFiles.ErcotMonthly(Archive(shadow,results),2030,11),"another month's archive");
+        Refused(()=>IsoAuctionResultFiles.ErcotMonthly(Archive(shadow.Replace("HB_SYNTH,","\"HB_SYNTH\",",StringComparison.Ordinal),results),2030,12),"quoted CSV fields");
+        Refused(()=>IsoAuctionResultFiles.ErcotMonthly(Archive(shadow,results.Replace("OPT,SELL","TCR,SELL",StringComparison.Ordinal)),2030,12),"an unknown hedge type");
+        Refused(()=>IsoAuctionResultFiles.ErcotMonthly(Archive(shadow.Replace("2.5","2.5x",StringComparison.Ordinal),results),2030,12),"a price that is not a number");
+
+        var settings=new AuctionCollectionSettings("https://www.ercot.com/misapp/servlets/IceDocListJsonWS?reportTypeId=11201",
+            "https://www.ercot.com/misdownload/servlets/mirDownload?doclookupId={documentId}",
+            "https://www.pjm.com/-/media/ftr/{planningYears}/{planningYears}-annual-auction-round-{round}-results.xlsx",64,4);
+        PowerAuctionCollection.Validate(settings);
+        foreach(var invalid in new[]{settings with{ErcotMonthlyDocumentList="http://www.ercot.com/list"},settings with{PjmAnnualRoundResults="https://pjm.example.invalid/{planningYears}/{round}"},
+            settings with{ErcotDocumentDownload="https://www.ercot.com/download"},settings with{MaximumDocumentsPerRun=0}})
+        {
+            var refused=false;
+            try{PowerAuctionCollection.Validate(invalid);}catch(InvalidOperationException){refused=true;}
+            Require(refused,"auction result locations are explicit HTTPS provider locations with bounded limits");
+        }
+        var december=PowerAuctionCollection.PjmCandidates(settings,new DateTimeOffset(2030,12,10,8,0,0,TimeSpan.Zero));
+        Require(december.Select(c=>c.Key).SequenceEqual(Enumerable.Range(0,8).Select(i=>$"PJM-ANNUAL-{2030+i/4}-{2031+i/4}-R{i%4+1}"))
+            &&december[5].Url.AbsoluteUri=="https://www.pjm.com/-/media/ftr/2031-2032/2031-2032-annual-auction-round-2-results.xlsx","PJM rounds of the current and next planning years are probed");
+        Require(PowerAuctionCollection.PjmCandidates(settings,new DateTimeOffset(2031,3,1,8,0,0,TimeSpan.Zero))[0].Key=="PJM-ANNUAL-2030-2031-R1","before June the current planning year began the year before");
+        string Listing(string published)=>JsonSerializer.Serialize(new{ListDocsByRptTypeRes=new{DocumentList=new object[]{
+            new{Document=new{DocID="900002",ConstructedName="rpt.00011201.0000000000000000.20301112.080100884.DEC2030MonthlyCRRAuctionResults.zip",PublishDate=published}},
+            new{Document=new{DocID="900001",ConstructedName="rpt.00011201.0000000000000000.20301010.080100884.NOV2030MonthlyCRRAuctionResults.zip",PublishDate="2030-10-10T08:01:00-05:00"}},
+            new{Document=new{DocID="900003",ConstructedName="rpt.00011201.0000000000000000.20301112.080100884.DEC2030MonthlyCRRAuctionResults_xml.zip",PublishDate=published}}}}});
+        var listed=PowerAuctionCollection.ErcotListing(Encoding.UTF8.GetBytes(Listing("2030-11-12T08:01:00-06:00")),settings);
+        Require(listed.Select(c=>c.Key).SequenceEqual(["rpt.00011201.0000000000000000.20301010.080100884.NOV2030MonthlyCRRAuctionResults.zip","rpt.00011201.0000000000000000.20301112.080100884.DEC2030MonthlyCRRAuctionResults.zip"])
+            &&listed[1].Url.AbsoluteUri=="https://www.ercot.com/misdownload/servlets/mirDownload?doclookupId=900002"&&listed[1].PublishedAt==new DateTimeOffset(2030,11,12,14,1,0,TimeSpan.Zero),
+            "ERCOT monthly results archives are listed oldest first with their publication instants");
+        Require(listed[1].Parse(Archive(shadow,results)).AuctionCode=="ERCOT-MONTHLY-2030-12","a listed archive is read as its named month");
+        var unzoned=false;
+        try{PowerAuctionCollection.ErcotListing(Encoding.UTF8.GetBytes(Listing("2030-11-12T08:01:00")),settings);}catch(MarketDataException e)when(e.Code=="auction_collection"){unzoned=true;}
+        Require(unzoned,"an ERCOT publication time without an offset is refused");
+        Console.WriteLine("PASS ISO auction result files: PJM annual workbook and ERCOT monthly archive layouts, exact sink-minus-source prices, conflicting option paths left out, refusals and document discovery");
     }
     static void DeliveryDesk(PriceUnit unit)
     {

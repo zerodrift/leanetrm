@@ -687,6 +687,28 @@ components and ERCOT settlement point prices, recorded in the same transaction a
 the job's delivery prices. The job keeps at least one delivery-price source. See
 [ISO component collection](iso-topology-and-lmp.md#4a-scheduled-component-collection-d581).
 
+With an `Auctions` block in the same configuration, the run then looks for newly
+published PJM annual FTR round results and ERCOT monthly CRR auction results for
+the operator's provisioned feeds and records each new document's auction and
+clearing prices. `--collect-power now AUCTIONS` runs only that step. Example
+block (all fields required; locations must be HTTPS on `www.pjm.com` /
+`www.ercot.com`):
+
+```json
+"Auctions": {
+  "ErcotMonthlyDocumentList": "https://www.ercot.com/misapp/servlets/IceDocListJsonWS?reportTypeId=11201",
+  "ErcotDocumentDownload": "https://www.ercot.com/misdownload/servlets/mirDownload?doclookupId={documentId}",
+  "PjmAnnualRoundResults": "https://www.pjm.com/-/media/DotCom/markets-ops/ftr/annual-ftr-auction/{planningYears}/{planningYears}-annual-auction-round-{round}-results.xlsx",
+  "MaximumDocumentMegabytes": 64,
+  "MaximumDocumentsPerRun": 4
+}
+```
+
+The collector principal also needs `WriteMarketDefinitions` to register auctions.
+The run logs `AUCTION_RECORDED`, `AUCTION_NOT_PUBLISHED`, `AUCTION_DEFERRED` and
+`AUCTION_FAILED` lines; a failed document fails the run. See
+[ISO auction result collection](iso-topology-and-lmp.md#4b-scheduled-auction-result-collection-d582).
+
 The Delivery prices screen exposes current source configuration, paused/scheduled
 state, recent outcomes and explicit operating-date history queries. Interval times
 use the human's display zone. History formatting preserves each exact observed

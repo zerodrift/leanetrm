@@ -15841,3 +15841,46 @@ Consequences:
   delivery-price source of its provider.
 - Auction clearing prices are not part of this decision and are still imported
   from retained files.
+
+## D582 — Scheduled ISO auction result collection through the fenced power collector
+
+Date: 2026-12-10
+Status: implemented on branch `claude/project-thread-40gc6j` (migration
+`0542_iso_auction_result_collection.sql`); pending review, merge and deployment.
+Context: the ISO FTR, ARR and MTA screens read auction clearing prices
+(`market_data.iso_auction_clearing_prices`) that today arrive only through
+retained-file imports. PJM publishes annual FTR round results as public
+workbooks; ERCOT publishes monthly CRR auction results as public archives
+(report type 11201). Neither is in the PJM Data Miner or ERCOT price feeds the
+collector already reads. PJM monthly results need a member login.
+Decision:
+- Extend the `--collect-power` worker with an optional `Auctions` configuration
+  block naming the public result locations, rather than add a worker or a write
+  token. An operator provisions each feed (`power_data.auction_feeds`: collector,
+  ISO reference revision, network model) and maps every provider time-of-use
+  label to a registered ISO TOU class (`power_data.auction_feed_tou_classes`).
+- The collector reads its feeds through collector-only
+  `power_data.auction_feed_config()` and records each new document through
+  collector-only `power_data.record_auction_document(uuid,jsonb)`, which
+  registers the auction (same fact identity as `iso_save_auction`) and records
+  clearing prices (same fact identity as `iso_record_auction_clearing_prices`) in
+  one publication. Registering auctions needs `WriteMarketDefinitions` for the
+  collector principal, in addition to the collector's `ImportObservations` and
+  `ReadMarketData`.
+- The feed fixes the auction's kind, rounds, delivery period and price unit
+  basis: PJM annual rounds 1 to 4 from June 1, `per_mw_period`; ERCOT monthly
+  round 1 for the calendar month, `per_mw_hour`. ERCOT shadow prices are
+  negated into the application's sink-minus-source path convention. ERCOT
+  option paths whose awards disagree on price are left out and counted.
+- Rows resolve by provider identity within the feed's network model among nodes
+  active during delivery; other rows are counted, not stored. An unmapped TOU
+  label, an unexpected file layout or a document without a publication instant
+  refuses the document.
+- D238: one recorded document per feed and key, keeping its summary; the same
+  key with another file is refused; unchanged prices publish nothing and a
+  changed price is a new publication.
+Consequences:
+- Additive migration (upgrade path D541: apply 0542; nothing to convert). No
+  feed or mapping is seeded.
+- PJM long-term and monthly and ERCOT long-term auction results remain
+  retained-file imports.
