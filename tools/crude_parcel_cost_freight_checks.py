@@ -14,7 +14,7 @@ from uuid import uuid4
 from crude_parcel_cost_history_checks import run_rollback_probe
 from native_read_transport import register_captured_input
 
-Query = Callable[[str], str]
+Query = Callable[..., str]
 
 
 def _json(value: object) -> str:
@@ -912,8 +912,10 @@ def _check_freight_history_budget(
         )
         doc_rev_expr = "repeat('V',120)" if oversized_reason else "'1'"
         line_expr = "repeat('L',120)" if oversized_reason else "'1'"
+        # 120 s guards a hang. The probe takes 5-27 s on CI and timed out at 25 s
+        # whenever the runner's second lane was busy.
         sql = f"""
-            BEGIN;SET LOCAL statement_timeout='25s';SELECT pg_advisory_xact_lock(730849102);
+            BEGIN;SET LOCAL statement_timeout='120s';SELECT pg_advisory_xact_lock(730849102);
             CREATE TEMP TABLE f4_hist_base ON COMMIT DROP AS
               SELECT d.*,
                 (SELECT max(publication_order) FROM trading.publications WHERE catalog_id='{catalog}') AS pub_start,
@@ -1067,7 +1069,8 @@ def _check_freight_history_budget(
             ROLLBACK;
             """
         started = monotonic()
-        run_rollback_probe(query, pg_bin, sql)
+        # The process limit must outlast the probe's own 120 s statement timeout.
+        run_rollback_probe(query, pg_bin, sql, timeout=150)
         assert _counts(query) == before, "Freight history probe escaped rollback"
         label = (
             "oversized >16 MiB statement refused atomically before commit"
