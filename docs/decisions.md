@@ -15801,8 +15801,8 @@ owner's request, extending D556 and D557.
 ## D581 — Scheduled ISO component LMP collection through the fenced power collector
 
 Date: 2026-12-10
-Status: implemented on branch `claude/project-thread-40gc6j` (migration
-`0541_iso_component_collection.sql`); pending review, merge and deployment.
+Status: merged to `master` (PR #3, migration
+`0541_iso_component_collection.sql`); pending deployment.
 Context: D548 stores multi-component LMPs (`power_data.component_prices`) for
 the ISO FTR, ARR and virtuals screens, but only through retained-file imports by
 a person with `ImportObservations`. The `--collect-power` worker already
