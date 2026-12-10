@@ -19,7 +19,8 @@ public sealed record AuctionCollectionSettings(string ErcotMonthlyDocumentList,s
 // records each one, its auction and its clearing prices, through power_data.record_auction_document.
 public static partial class PowerAuctionCollection
 {
-    public sealed record Candidate(string Key,Uri Url,DateTimeOffset? PublishedAt,Func<byte[],AuctionResultDocument> Parse);
+    // Auction names the auction a document belongs to; Probe marks a location that may not be published yet.
+    public sealed record Candidate(string Key,string Auction,Uri Url,DateTimeOffset? PublishedAt,bool Probe,Func<byte[],AuctionResultDocument> Parse);
 
     // True when every attempted document was recorded or is not yet published.
     public static async Task<bool> Run(NpgsqlConnection connection,HttpClient http,AuctionCollectionSettings settings,DateTimeOffset now,int timeoutSeconds)
@@ -28,7 +29,10 @@ public static partial class PowerAuctionCollection
         JsonElement feeds;
         await using(var command=ScheduleStore.Command(connection,"SELECT power_data.auction_feed_config()::text"))
             feeds=JsonDocument.Parse((string)(await command.ExecuteScalarAsync())!).RootElement.Clone();
-        var succeeded=true;var budget=settings.MaximumDocumentsPerRun;
+        // Only recorded documents use the run's budget, so refused documents cannot hold back newer
+        // ones; downloads are capped separately. After a failure, later documents of the same auction
+        // wait, so its documents are always recorded in publication order.
+        var succeeded=true;var budget=settings.MaximumDocumentsPerRun;var downloads=4*settings.MaximumDocumentsPerRun;
         foreach(var feed in feeds.EnumerateArray())
         {
             var name=feed.GetProperty("feed").GetString()!;var id=feed.GetProperty("id").GetGuid();
@@ -48,24 +52,27 @@ public static partial class PowerAuctionCollection
             {
                 succeeded=false;Console.WriteLine($"AUCTION_FAILED {name} discovery {Code(e)}");continue;
             }
+            var blocked=new HashSet<string>(StringComparer.Ordinal);
             foreach(var candidate in candidates.Where(c=>!recorded.Contains(c.Key)))
             {
-                if(budget==0){Console.WriteLine($"AUCTION_DEFERRED {name} {candidate.Key}");continue;}
+                if(blocked.Contains(candidate.Auction)){Console.WriteLine($"AUCTION_DEFERRED {name} {candidate.Key}");continue;}
+                if(budget==0||downloads==0){Console.WriteLine($"AUCTION_DEFERRED {name} {candidate.Key}");continue;}
                 try
                 {
                     using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
-                    var download=await Download(http,candidate.Url,settings.MaximumDocumentMegabytes*1024L*1024,timeout.Token);
-                    if(download is null){Console.WriteLine($"AUCTION_NOT_PUBLISHED {name} {candidate.Key}");continue;}
-                    budget--;
+                    downloads--;
+                    var download=await Download(http,candidate.Url,settings.MaximumDocumentMegabytes*1024L*1024,timeout.Token,candidate.Probe);
+                    if(download is null){Console.WriteLine($"AUCTION_NOT_PUBLISHED {name} {candidate.Key}");blocked.Add(candidate.Auction);continue;}
                     var knownAt=candidate.PublishedAt??download.Value.LastModified
                         ??throw new MarketDataException("auction_collection","The published document carries no publication time.");
                     var document=candidate.Parse(download.Value.Bytes);
                     var summary=await Record(connection,id,candidate.Key,download.Value.Bytes,knownAt,document,timeout.Token);
+                    budget--;
                     Console.WriteLine($"AUCTION_RECORDED {name} {candidate.Key} {summary} conflictingOptionPaths={document.ConflictingOptionPaths}");
                 }
                 catch(Exception e) when(Expected(e))
                 {
-                    succeeded=false;Console.WriteLine($"AUCTION_FAILED {name} {candidate.Key} {Code(e)}");
+                    succeeded=false;blocked.Add(candidate.Auction);Console.WriteLine($"AUCTION_FAILED {name} {candidate.Key} {Code(e)}");
                 }
             }
         }
@@ -73,7 +80,8 @@ public static partial class PowerAuctionCollection
     }
 
     static bool Expected(Exception e)=>e is MarketDataException or HttpRequestException or JsonException or OperationCanceledException
-        or NpgsqlException or InvalidOperationException or FormatException or KeyNotFoundException;
+        or NpgsqlException or InvalidOperationException or FormatException or KeyNotFoundException
+        or System.Xml.XmlException or InvalidDataException or IOException or ArgumentException;
     static string Code(Exception e)=>e switch
     {
         MarketDataException market=>market.Code,
@@ -96,18 +104,20 @@ public static partial class PowerAuctionCollection
         Uri.TryCreate(text,UriKind.Absolute,out var uri)&&uri.Scheme=="https"&&uri.UserInfo==""&&uri.Fragment==""&&uri.IdnHost==host&&uri.IsDefaultPort
             ?uri:throw new InvalidOperationException($"An explicit HTTPS location on {host} is required for auction results.");
 
-    // Annual rounds of the current planning year (June to May) and the next one, rounds 1 to 4.
+    // Rounds 1 to 4 of the current planning year (June to May), and from March, when its annual
+    // auction rounds run, those of the next one.
     public static IReadOnlyList<Candidate> PjmCandidates(AuctionCollectionSettings settings,DateTimeOffset now)
     {
-        var current=now.UtcDateTime.Month>=6?now.UtcDateTime.Year:now.UtcDateTime.Year-1;
+        var month=now.UtcDateTime.Month;
+        var current=month>=6?now.UtcDateTime.Year:now.UtcDateTime.Year-1;
         var result=new List<Candidate>();
-        foreach(var start in new[]{current,current+1})
+        foreach(var start in (month is >=3 and <=5)?new[]{current,current+1}:[current])
             for(var round=1;round<=4;round++)
             {
                 var years=$"{start}-{start+1}";var selected=round;var year=start;
                 var url=Https(settings.PjmAnnualRoundResults.Replace("{planningYears}",years,StringComparison.Ordinal)
                     .Replace("{round}",round.ToString(CultureInfo.InvariantCulture),StringComparison.Ordinal),"www.pjm.com");
-                result.Add(new($"PJM-ANNUAL-{years}-R{round}",url,null,bytes=>IsoAuctionResultFiles.PjmAnnual(bytes,year,selected)));
+                result.Add(new($"PJM-ANNUAL-{years}-R{round}",$"PJM-ANNUAL-{years}-R{round}",url,null,true,bytes=>IsoAuctionResultFiles.PjmAnnual(bytes,year,selected)));
             }
         return result;
     }
@@ -115,7 +125,7 @@ public static partial class PowerAuctionCollection
     // Every listed monthly CRR auction results archive, oldest publication first.
     public static async Task<IReadOnlyList<Candidate>> ErcotCandidates(HttpClient http,AuctionCollectionSettings settings,CancellationToken ct)
     {
-        var listing=await Download(http,Https(settings.ErcotMonthlyDocumentList,"www.ercot.com"),16L*1024*1024,ct,document:false)
+        var listing=await Download(http,Https(settings.ErcotMonthlyDocumentList,"www.ercot.com"),16L*1024*1024,ct,false)
             ??throw new MarketDataException("auction_collection","The ERCOT document list is not available.");
         return ErcotListing(listing.Bytes,settings);
     }
@@ -134,19 +144,19 @@ public static partial class PowerAuctionCollection
             if(!DigitsOnly().IsMatch(id)||!OffsetTime().IsMatch(published)||!Months.Contains(match.Groups[1].Value))
                 throw new MarketDataException("auction_collection","An ERCOT document listing entry has an unsupported identity or publication time.");
             var month=Array.IndexOf(Months,match.Groups[1].Value)+1;var year=int.Parse(match.Groups[2].Value,CultureInfo.InvariantCulture);
-            result.Add(new(name,Https(settings.ErcotDocumentDownload.Replace("{documentId}",id,StringComparison.Ordinal),"www.ercot.com"),
-                DateTimeOffset.Parse(published,CultureInfo.InvariantCulture,DateTimeStyles.None),bytes=>IsoAuctionResultFiles.ErcotMonthly(bytes,year,month)));
+            result.Add(new(name,$"ERCOT-MONTHLY-{year:D4}-{month:D2}",Https(settings.ErcotDocumentDownload.Replace("{documentId}",id,StringComparison.Ordinal),"www.ercot.com"),
+                DateTimeOffset.Parse(published,CultureInfo.InvariantCulture,DateTimeStyles.None),false,bytes=>IsoAuctionResultFiles.ErcotMonthly(bytes,year,month)));
         }
         return result.OrderBy(c=>c.PublishedAt).ThenBy(c=>c.Key,StringComparer.Ordinal).ToList();
     }
 
-    // Null when the provider answers that the document does not exist (yet): a 404, or its
-    // "page not found" web page in place of a document.
-    static async Task<(byte[] Bytes,DateTimeOffset? LastModified)?> Download(HttpClient http,Uri url,long limit,CancellationToken ct,bool document=true)
+    // For a probe, null when the provider answers that the document does not exist yet: a 404, or
+    // its "page not found" web page in place of a document. Anything else must download.
+    static async Task<(byte[] Bytes,DateTimeOffset? LastModified)?> Download(HttpClient http,Uri url,long limit,CancellationToken ct,bool probe)
     {
         using var request=new HttpRequestMessage(HttpMethod.Get,url);
         using var response=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,ct);
-        if(response.StatusCode==HttpStatusCode.NotFound||document&&response.IsSuccessStatusCode&&response.Content.Headers.ContentType?.MediaType=="text/html")return null;
+        if(probe&&(response.StatusCode==HttpStatusCode.NotFound||response.IsSuccessStatusCode&&response.Content.Headers.ContentType?.MediaType=="text/html"))return null;
         if(!response.IsSuccessStatusCode)throw new HttpRequestException($"The provider answered {(int)response.StatusCode}.",null,response.StatusCode);
         if(response.Content.Headers.ContentLength>limit)throw new MarketDataException("auction_collection","The published document exceeds the configured size.");
         await using var stream=await response.Content.ReadAsStreamAsync(ct);

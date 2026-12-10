@@ -1941,6 +1941,36 @@ def _check_auction_collection(
     ):
         refused(pjm_feed, body, fragment)
     refused(str(uuid4()), pjm, "collection_reference_scope")
+    # A document matching no node of the feed's model is refused, so a wrong model records nothing.
+    refused(
+        pjm_feed,
+        {
+            **pjm,
+            "documentKey": "x8",
+            "nodal": [{"tou": "On Peak", "node": "70001", "price": "1"}],
+            "options": [],
+        },
+        "iso_auction_no_matching_nodes",
+    )
+    refused(
+        pjm_feed,
+        {**pjm, "documentKey": "x9", "nodal": [{"tou": "On Peak", "price": "1"}]},
+        "collection_input",
+    )
+    # A retained-file import of a collected price is the same fact (D238).
+    imported = editor.call(
+        "iso/auctions/clearing-prices/import",
+        {
+            "requestId": str(uuid4()),
+            "auctionId": auction,
+            "provenanceKind": "OperatorRetainedFile",
+            "fileFormat": "csv",
+            "fileContent": "tou_class_code,right_type,node_code,source_node_code,sink_node_code,clearing_price,price_unit_basis,currency_code\n"
+            "on_peak,obligation,WEST_HUB,,,1200.50,per_mw_period,usd\n",
+            "networkModelId": pjm_model,
+        },
+    )
+    assert (imported["insertedCount"], imported["duplicateCount"]) == (0, 1), imported
 
     ercot = record(
         ercot_feed,
@@ -1984,9 +2014,16 @@ def _check_auction_collection(
     read = editor.call(f"iso/auctions/clearing-prices?auctionId={auction}")
     prices = sorted(row["clearingPrice"] for row in read["rows"])
     assert prices == ["-310", "1200.5", "410.75"], read
+    # A retired feed is neither offered nor admitted.
+    query(
+        f"INSERT INTO power_data.auction_feed_retirements VALUES('{ercot_feed}',clock_timestamp());"
+    )
+    config = json.loads(as_collector("SELECT power_data.auction_feed_config()::text;"))
+    assert [f["feed"] for f in config] == ["pjm_annual_ftr"], config
+    refused(ercot_feed, {**pjm, "documentKey": "x10"}, "collection_reference_scope")
     print(
         "PASS ISO auction collection: collector-only entry points, feed-fixed auction shape, nodes resolved in the feed's model, "
-        "unmatched rows counted, D238 document replay, changed-price revision and input refusals",
+        "unmatched rows counted, D238 document replay and import dedupe, changed-price revision, retirement and input refusals",
         flush=True,
     )
 

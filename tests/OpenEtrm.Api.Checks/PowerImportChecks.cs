@@ -215,7 +215,9 @@ static class PowerImportChecks
             +"2,,SYNTH_A,OPT,BUY,PREAWARD,HB_SYNTH,LZ_SYNTH,12/01/2030,12/31/2030,PeakWD,No,1,0.250000\n"
             +"3,,SYNTH_B,OPT,SELL,STANDARD,HB_SYNTH,LZ_SYNTH,12/01/2030,12/31/2030,PeakWD,No,2,0.25\n"
             +"4,,SYNTH_A,OPT,BUY,PREAWARD,LZ_SYNTH,RN_SYNTH,12/01/2030,12/31/2030,Off-peak,No,1,0.5\n"
-            +"5,,SYNTH_B,OPT,SELL,STANDARD,LZ_SYNTH,RN_SYNTH,12/01/2030,12/31/2030,Off-peak,No,1,0.75\n";
+            +"5,,SYNTH_B,OPT,SELL,STANDARD,LZ_SYNTH,RN_SYNTH,12/01/2030,12/31/2030,Off-peak,No,1,0.75\n"
+            +"6,,SYNTH_C,OBL,BUY,PREAWARD,HB_SYNTH,LZ_SYNTH,12/01/2030,12/31/2030,PeakWD,Yes,1,-9.5\n"
+            +"7,,SYNTH_C,OPT,BUY,PREAWARD,HB_SYNTH,LZ_SYNTH,12/01/2030,12/31/2030,PeakWD,Yes,1,0.9\n";
         var ercot=IsoAuctionResultFiles.ErcotMonthly(Archive(shadow,results),2030,12);
         Require(ercot is {AuctionCode:"ERCOT-MONTHLY-2030-12",RoundNumber:1,ConflictingOptionPaths:1}&&ercot.DeliveryFrom==new DateOnly(2030,12,1)&&ercot.DeliveryTo==new DateOnly(2031,1,1),
             "an ERCOT monthly auction is its calendar month");
@@ -225,6 +227,10 @@ static class PowerImportChecks
             "the negated shadow prices reproduce the published obligation path price");
         Require(ercot.Options.SequenceEqual([new AuctionOptionPrice("PeakWD","HB_SYNTH","LZ_SYNTH","0.25")]),"an ERCOT option path is recorded only when its awards agree on one price");
         Refused(()=>IsoAuctionResultFiles.ErcotMonthly(Archive(shadow,results),2030,11),"another month's archive");
+        Refused(()=>IsoAuctionResultFiles.ErcotMonthly(Archive(shadow,results.Replace(",No,1,-13.178282",",No,1,13.178282",StringComparison.Ordinal)),2030,12),
+            "an obligation award that does not clear at sink minus source after negation");
+        Require(IsoAuctionResultFiles.ErcotMonthly(Archive(shadow,results.Replace(",No,1,-13.178282",",No,1,-13.178283",StringComparison.Ordinal)),2030,12).Nodal.Count==3,
+            "an obligation award may differ from its points by the published six-decimal rounding");
         Refused(()=>IsoAuctionResultFiles.ErcotMonthly(Archive(shadow.Replace("HB_SYNTH,","\"HB_SYNTH\",",StringComparison.Ordinal),results),2030,12),"quoted CSV fields");
         Refused(()=>IsoAuctionResultFiles.ErcotMonthly(Archive(shadow,results.Replace("OPT,SELL","TCR,SELL",StringComparison.Ordinal)),2030,12),"an unknown hedge type");
         Refused(()=>IsoAuctionResultFiles.ErcotMonthly(Archive(shadow.Replace("2.5","2.5x",StringComparison.Ordinal),results),2030,12),"a price that is not a number");
@@ -241,16 +247,20 @@ static class PowerImportChecks
             Require(refused,"auction result locations are explicit HTTPS provider locations with bounded limits");
         }
         var december=PowerAuctionCollection.PjmCandidates(settings,new DateTimeOffset(2030,12,10,8,0,0,TimeSpan.Zero));
-        Require(december.Select(c=>c.Key).SequenceEqual(Enumerable.Range(0,8).Select(i=>$"PJM-ANNUAL-{2030+i/4}-{2031+i/4}-R{i%4+1}"))
-            &&december[5].Url.AbsoluteUri=="https://www.pjm.com/-/media/ftr/2031-2032/2031-2032-annual-auction-round-2-results.xlsx","PJM rounds of the current and next planning years are probed");
-        Require(PowerAuctionCollection.PjmCandidates(settings,new DateTimeOffset(2031,3,1,8,0,0,TimeSpan.Zero))[0].Key=="PJM-ANNUAL-2030-2031-R1","before June the current planning year began the year before");
+        Require(december.Select(c=>c.Key).SequenceEqual(Enumerable.Range(1,4).Select(r=>$"PJM-ANNUAL-2030-2031-R{r}"))&&december.All(c=>c.Probe),
+            "outside the annual auction season only the current planning year's rounds are probed");
+        var march=PowerAuctionCollection.PjmCandidates(settings,new DateTimeOffset(2031,3,1,8,0,0,TimeSpan.Zero));
+        Require(march.Select(c=>c.Key).SequenceEqual(Enumerable.Range(0,8).Select(i=>$"PJM-ANNUAL-{2030+i/4}-{2031+i/4}-R{i%4+1}"))
+            &&march[5].Url.AbsoluteUri=="https://www.pjm.com/-/media/ftr/2031-2032/2031-2032-annual-auction-round-2-results.xlsx",
+            "from March to May the next planning year's rounds are probed too; before June the current planning year began the year before");
         string Listing(string published)=>JsonSerializer.Serialize(new{ListDocsByRptTypeRes=new{DocumentList=new object[]{
             new{Document=new{DocID="900002",ConstructedName="rpt.00011201.0000000000000000.20301112.080100884.DEC2030MonthlyCRRAuctionResults.zip",PublishDate=published}},
             new{Document=new{DocID="900001",ConstructedName="rpt.00011201.0000000000000000.20301010.080100884.NOV2030MonthlyCRRAuctionResults.zip",PublishDate="2030-10-10T08:01:00-05:00"}},
             new{Document=new{DocID="900003",ConstructedName="rpt.00011201.0000000000000000.20301112.080100884.DEC2030MonthlyCRRAuctionResults_xml.zip",PublishDate=published}}}}});
         var listed=PowerAuctionCollection.ErcotListing(Encoding.UTF8.GetBytes(Listing("2030-11-12T08:01:00-06:00")),settings);
         Require(listed.Select(c=>c.Key).SequenceEqual(["rpt.00011201.0000000000000000.20301010.080100884.NOV2030MonthlyCRRAuctionResults.zip","rpt.00011201.0000000000000000.20301112.080100884.DEC2030MonthlyCRRAuctionResults.zip"])
-            &&listed[1].Url.AbsoluteUri=="https://www.ercot.com/misdownload/servlets/mirDownload?doclookupId=900002"&&listed[1].PublishedAt==new DateTimeOffset(2030,11,12,14,1,0,TimeSpan.Zero),
+            &&listed[1].Url.AbsoluteUri=="https://www.ercot.com/misdownload/servlets/mirDownload?doclookupId=900002"&&listed[1].PublishedAt==new DateTimeOffset(2030,11,12,14,1,0,TimeSpan.Zero)
+            &&listed[1].Auction=="ERCOT-MONTHLY-2030-12"&&!listed[1].Probe,
             "ERCOT monthly results archives are listed oldest first with their publication instants");
         Require(listed[1].Parse(Archive(shadow,results)).AuctionCode=="ERCOT-MONTHLY-2030-12","a listed archive is read as its named month");
         var unzoned=false;

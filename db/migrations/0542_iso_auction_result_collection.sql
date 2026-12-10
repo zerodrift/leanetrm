@@ -24,7 +24,6 @@ CREATE TABLE power_data.auction_feeds(
  iso_market_code ref_data.code NOT NULL,
  network_model_id uuid NOT NULL,
  CHECK((feed='pjm_annual_ftr' AND iso_market_code='pjm') OR (feed='ercot_monthly_crr' AND iso_market_code='ercot')),
- UNIQUE(catalog_id,feed),
  UNIQUE(id,catalog_id,iso_reference_catalog_id,iso_reference_revision_id,iso_market_code),
  FOREIGN KEY(collector_login,catalog_id) REFERENCES power_data.collectors(login,catalog_id),
  FOREIGN KEY(iso_reference_catalog_id,iso_reference_revision_id,iso_market_code)
@@ -50,6 +49,13 @@ CREATE TABLE power_data.auction_feed_tou_classes(
   REFERENCES market_data.iso_market_tou_classes(catalog_id,iso_reference_catalog_id,iso_reference_revision_id,iso_market_code,tou_class_code)
 );
 
+-- Operator retirement of a feed: a retired feed is never collected again. A feed and its TOU
+-- mapping are immutable; a correction is a new feed, provisioned after the old one is retired.
+CREATE TABLE power_data.auction_feed_retirements(
+ feed_id uuid PRIMARY KEY REFERENCES power_data.auction_feeds(id),
+ retired_at timestamptz NOT NULL
+);
+
 -- One recorded provider document per feed and document key; the collector skips recorded keys.
 CREATE TABLE power_data.auction_documents(
  feed_id uuid NOT NULL REFERENCES power_data.auction_feeds(id),
@@ -65,7 +71,7 @@ CREATE TABLE power_data.auction_documents(
 );
 
 DO $$DECLARE t text; BEGIN
- FOREACH t IN ARRAY ARRAY['auction_feeds','auction_feed_tou_classes','auction_documents'] LOOP
+ FOREACH t IN ARRAY ARRAY['auction_feeds','auction_feed_tou_classes','auction_feed_retirements','auction_documents'] LOOP
   EXECUTE format('ALTER TABLE power_data.%I OWNER TO openetrm_security_owner',t);
   EXECUTE format('ALTER TABLE power_data.%I ENABLE ROW LEVEL SECURITY',t);
   EXECUTE format('ALTER TABLE power_data.%I FORCE ROW LEVEL SECURITY',t);
@@ -78,7 +84,7 @@ END$$;
 
 -- Owner-only: admit one of this worker's feeds under current grants and scopes.
 CREATE FUNCTION power_data.admit_auction_feed(target uuid) RETURNS power_data.auction_feeds
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE catalog uuid;actor power_data.collectors;selected power_data.auction_feeds;
 BEGIN
  catalog=power_data.worker_catalog();
@@ -86,7 +92,8 @@ BEGIN
  SELECT f.* INTO selected FROM power_data.auction_feeds f
   JOIN ref_data.revisions r ON(r.catalog_id,r.id,r.state)=(f.iso_reference_catalog_id,f.iso_reference_revision_id,'sealed')
   JOIN security.reference_catalog_scopes scope ON(scope.catalog_id,scope.tenant_id,scope.workspace_id)=(f.iso_reference_catalog_id,actor.tenant_id,actor.workspace_id)
-  WHERE f.id=target AND f.catalog_id=catalog AND f.collector_login=session_user;
+  WHERE f.id=target AND f.catalog_id=catalog AND f.collector_login=session_user
+   AND NOT EXISTS(SELECT 1 FROM power_data.auction_feed_retirements r WHERE r.feed_id=f.id);
  IF selected.id IS NULL THEN RAISE EXCEPTION 'collection_reference_scope' USING ERRCODE='42501';END IF;
  -- Registering auctions is a market definition, not only an observation import.
  IF NOT security.principal_has_permission(actor.principal_id,actor.tenant_id,actor.workspace_id,'WriteMarketDefinitions',clock_timestamp())
@@ -96,11 +103,12 @@ END$$;
 
 -- Collector-only: this worker's admitted feeds, their TOU mapping and the recorded document keys.
 CREATE FUNCTION power_data.auction_feed_config() RETURNS jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE catalog uuid;f power_data.auction_feeds;result jsonb='[]'::jsonb;
 BEGIN
  catalog=power_data.worker_catalog();PERFORM power_data.require_lock();
- FOR f IN SELECT * FROM power_data.auction_feeds WHERE catalog_id=catalog AND collector_login=session_user ORDER BY feed,id LOOP
+ FOR f IN SELECT * FROM power_data.auction_feeds a WHERE catalog_id=catalog AND collector_login=session_user
+  AND NOT EXISTS(SELECT 1 FROM power_data.auction_feed_retirements r WHERE r.feed_id=a.id) ORDER BY feed,id LOOP
   PERFORM power_data.admit_auction_feed(f.id);
   result=result||jsonb_build_array(jsonb_build_object('id',f.id,'feed',f.feed,'isoMarketCode',f.iso_market_code,
    'touClasses',coalesce((SELECT jsonb_object_agg(t.provider_tou,t.tou_class_code) FROM power_data.auction_feed_tou_classes t WHERE t.feed_id=f.id),'{}'::jsonb),
@@ -119,7 +127,7 @@ END$$;
 -- recorded summary for the same file and is refused for a different file (D238).
 -- Row estimates for jsonb rows are fixed and small; nested loops over whole documents are refused.
 CREATE FUNCTION power_data.record_auction_document(target uuid,body jsonb) RETURNS jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET TimeZone='UTC' SET enable_nestloop=off AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET TimeZone='UTC' SET enable_nestloop=off AS $$
 DECLARE
  catalog uuid;worker power_data.collectors;f power_data.auction_feeds;mkt ref_data.iso_markets;
  prior power_data.auction_documents;existing market_data.iso_auctions;
@@ -143,12 +151,6 @@ BEGIN
   OR body->>'deliveryFrom' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' OR body->>'deliveryTo' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
   THEN RAISE EXCEPTION 'collection_input';END IF;
  r_num=(body->>'roundNumber')::integer;d_from=(body->>'deliveryFrom')::date;d_to=(body->>'deliveryTo')::date;known_at=known_raw::timestamptz;
- PERFORM pg_advisory_xact_lock(730849102);
- SELECT * INTO prior FROM power_data.auction_documents WHERE(feed_id,document_key)=(f.id,d_key);
- IF FOUND THEN
-  IF prior.document_sha256<>d_sha THEN RAISE EXCEPTION 'iso_auction_document_conflict' USING ERRCODE='40001';END IF;
-  RETURN prior.summary;
- END IF;
  -- The feed fixes the auction's shape.
  IF f.feed='pjm_annual_ftr' THEN
   a_kind='annual';unit_basis='per_mw_period';
@@ -170,12 +172,12 @@ BEGIN
  IF nodal_count+option_count NOT BETWEEN 1 AND 400000 OR (option_count>0 AND NOT mkt.ftr_supports_options)
   THEN RAISE EXCEPTION 'collection_input';END IF;
  SELECT count(*) INTO bad FROM jsonb_array_elements(body->'nodal') e
-  WHERE jsonb_typeof(e.value)<>'object' OR e.value-ARRAY['tou','node','price']<>'{}'::jsonb
+  WHERE jsonb_typeof(e.value)<>'object' OR e.value-ARRAY['tou','node','price']<>'{}'::jsonb OR NOT(e.value ?& ARRAY['tou','node','price'])
    OR jsonb_typeof(e.value->'tou')<>'string' OR jsonb_typeof(e.value->'node')<>'string' OR jsonb_typeof(e.value->'price')<>'string'
    OR e.value->>'price' !~ '^-?[0-9]{1,9}(\.[0-9]{1,12})?$' OR length(e.value->>'node') NOT BETWEEN 1 AND 80;
  IF bad>0 THEN RAISE EXCEPTION 'collection_input';END IF;
  SELECT count(*) INTO bad FROM jsonb_array_elements(body->'options') e
-  WHERE jsonb_typeof(e.value)<>'object' OR e.value-ARRAY['tou','source','sink','price']<>'{}'::jsonb
+  WHERE jsonb_typeof(e.value)<>'object' OR e.value-ARRAY['tou','source','sink','price']<>'{}'::jsonb OR NOT(e.value ?& ARRAY['tou','source','sink','price'])
    OR jsonb_typeof(e.value->'tou')<>'string' OR jsonb_typeof(e.value->'source')<>'string' OR jsonb_typeof(e.value->'sink')<>'string'
    OR jsonb_typeof(e.value->'price')<>'string' OR e.value->>'price' !~ '^-?[0-9]{1,9}(\.[0-9]{1,12})?$'
    OR length(e.value->>'source') NOT BETWEEN 1 AND 80 OR length(e.value->>'sink') NOT BETWEEN 1 AND 80 OR e.value->>'source'=e.value->>'sink';
@@ -186,6 +188,14 @@ BEGIN
  IF EXISTS(SELECT 1 FROM(SELECT i.tou FROM jsonb_to_recordset(body->'nodal') i(tou text) UNION SELECT i.tou FROM jsonb_to_recordset(body->'options') i(tou text))u
   WHERE NOT EXISTS(SELECT 1 FROM power_data.auction_feed_tou_classes t WHERE(t.feed_id,t.provider_tou)=(f.id,u.tou)))
   THEN RAISE EXCEPTION 'iso_auction_tou_unmapped' USING ERRCODE='22023';END IF;
+
+ -- Publication fence, then the document's first outcome (D238).
+ PERFORM pg_advisory_xact_lock(730849102);
+ SELECT * INTO prior FROM power_data.auction_documents WHERE(feed_id,document_key)=(f.id,d_key);
+ IF FOUND THEN
+  IF prior.document_sha256<>d_sha THEN RAISE EXCEPTION 'iso_auction_document_conflict' USING ERRCODE='40001';END IF;
+  RETURN prior.summary;
+ END IF;
 
  -- Register the auction, or reuse the same registered auction.
  SELECT * INTO existing FROM market_data.iso_auctions a
@@ -244,6 +254,8 @@ BEGIN
    coalesce(h.sink_node_id,'00000000-0000-0000-0000-000000000000'));
  -- Two provider labels mapped to one class must not collide on a node or path.
  IF bad>0 THEN RAISE EXCEPTION 'iso_auction_duplicate_row' USING ERRCODE='22023';END IF;
+ -- A document that matches no node of the feed's model points at a wrong model: nothing is recorded.
+ IF nodal_matched+option_matched=0 THEN RAISE EXCEPTION 'iso_auction_no_matching_nodes' USING ERRCODE='22023';END IF;
  SELECT count(*) FILTER(WHERE c.right_type='obligation'),count(*) FILTER(WHERE c.right_type='option') INTO inserted_nodal,inserted_options
   FROM jsonb_to_recordset(changed) c(right_type text);
  IF jsonb_array_length(changed)>0 AND ordinal IS NULL THEN

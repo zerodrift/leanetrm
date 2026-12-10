@@ -15870,12 +15870,16 @@ Decision:
 - The feed fixes the auction's kind, rounds, delivery period and price unit
   basis: PJM annual rounds 1 to 4 from June 1, `per_mw_period`; ERCOT monthly
   round 1 for the calendar month, `per_mw_hour`. ERCOT shadow prices are
-  negated into the application's sink-minus-source path convention. ERCOT
-  option paths whose awards disagree on price are left out and counted.
+  negated into the application's sink-minus-source path convention, and every
+  awarded time-of-use obligation in the archive must clear at that difference
+  within ERCOT's six-decimal rounding. ERCOT option paths whose awards disagree
+  on price are left out and counted; 24-hour bundle awards are not used.
 - Rows resolve by provider identity within the feed's network model among nodes
   active during delivery; other rows are counted, not stored. An unmapped TOU
-  label, an unexpected file layout or a document without a publication instant
-  refuses the document.
+  label, an unexpected file layout, a document matching no node or a document
+  without a publication instant refuses the document. Feeds and mappings are
+  immutable; an operator retires a feed (`power_data.auction_feed_retirements`)
+  and provisions a new one to correct it.
 - D238: one recorded document per feed and key, keeping its summary; the same
   key with another file is refused; unchanged prices publish nothing and a
   changed price is a new publication.

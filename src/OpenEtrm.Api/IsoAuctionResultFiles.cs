@@ -17,6 +17,8 @@ public sealed record AuctionResultDocument(string AuctionCode,int RoundNumber,Da
 public static class IsoAuctionResultFiles
 {
     const long MaximumEntryBytes=512L*1024*1024;
+    // ERCOT rounds each published price to six decimals, so a path and its two points may differ by one unit.
+    const decimal PublishedRounding=0.000001m;
 
     // PJM annual FTR auction round results (.xlsx). Obligation nodal prices and option path prices
     // are $/MW for the planning period; an obligation path clears at sink minus source.
@@ -54,20 +56,24 @@ public static class IsoAuctionResultFiles
 
     // ERCOT monthly CRR auction results (.zip). Source and sink shadow prices are $/MWh with an
     // obligation path clearing at source minus sink, so nodal prices are negated into the
-    // application's sink-minus-source convention. Option path prices come from the market results;
-    // a path whose awarded rows disagree on price is counted and left out.
+    // application's sink-minus-source convention; every awarded time-of-use obligation must clear at
+    // that difference within the published rounding, or the archive is refused. Option path prices come from the awarded
+    // time-of-use options; a path whose awards disagree on price is counted and left out. Awards of
+    // 24-hour bids clear as one bundle and are not per time-of-use prices.
     public static AuctionResultDocument ErcotMonthly(byte[] archive,int year,int month)
     {
         if(year is <2000 or >2099||month is <1 or >12)throw Error("The ERCOT auction month is outside the supported range.");
         var from=new DateOnly(year,month,1);
         var period=from.ToString("MMM_yyyy",CultureInfo.InvariantCulture).ToUpperInvariant();
         using var zip=Open(archive);
-        var nodal=new List<AuctionNodalPrice>();
+        var nodal=new List<AuctionNodalPrice>();var points=new Dictionary<(string Tou,string Point),decimal>();
         using(var reader=Csv(zip,"Common_SourceAndSinkShadowPrices_",["SourceSink","CalendarPeriod","TimeOfUse","ShadowPricePerMWH"]))
             for(var row=reader.Next();row is not null;row=reader.Next())
             {
                 if(row[1]!=period)throw Error("The ERCOT shadow prices are for another calendar period.");
-                nodal.Add(new(row[2],Text(row[0]),Exact(-CsvPrice(row[3]))));
+                var price=-CsvPrice(row[3]);
+                if(!points.TryAdd((row[2],Text(row[0])),price))throw Error("The ERCOT shadow prices repeat a settlement point.");
+                nodal.Add(new(row[2],row[0],Exact(price)));
             }
         var paths=new Dictionary<(string Tou,string Source,string Sink),HashSet<string>>();
         var first=from.ToString("MM/dd/yyyy",CultureInfo.InvariantCulture);var last=from.AddMonths(1).AddDays(-1).ToString("MM/dd/yyyy",CultureInfo.InvariantCulture);
@@ -75,9 +81,15 @@ public static class IsoAuctionResultFiles
             for(var row=reader.Next();row is not null;row=reader.Next())
             {
                 if(row[8]!=first||row[9]!=last)throw Error("An ERCOT market result is for another delivery period.");
-                if(row[3]=="OBL")continue;
-                if(row[3]!="OPT")throw Error("An ERCOT market result has an unsupported hedge type.");
+                if(row[11] is not("Yes" or "No")||row[3] is not("OBL" or "OPT"))throw Error("An ERCOT market result has an unsupported hedge or bid type.");
+                if(row[11]=="Yes")continue;
                 var key=(row[10],Text(row[6]),Text(row[7]));
+                if(row[3]=="OBL")
+                {
+                    if(!points.TryGetValue((key.Item1,key.Item2),out var source)||!points.TryGetValue((key.Item1,key.Item3),out var sink)||Math.Abs(sink-source-CsvPrice(row[13]))>PublishedRounding)
+                        throw Error("An ERCOT obligation award does not clear at the sink minus source shadow price.");
+                    continue;
+                }
                 if(!paths.TryGetValue(key,out var prices))paths[key]=prices=[];
                 prices.Add(Exact(CsvPrice(row[13])));
             }

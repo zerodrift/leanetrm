@@ -143,11 +143,14 @@ records each new document: it registers the auction and records the clearing
 prices of pricing nodes already in an operator-chosen network model.
 
 - **Feeds.** `pjm_annual_ftr`: the PJM annual FTR round results workbooks of the
-  current and next planning year (June 1 to June 1), rounds 1 to 4, at the
-  configured `PjmAnnualRoundResults` location. A 404 answer, or a web page in
-  place of a workbook, means the round is not published yet.
+  current planning year (June 1 to June 1) and, from March to May while its
+  annual auction runs, of the next one, rounds 1 to 4, at the configured
+  `PjmAnnualRoundResults` location. For these probes a 404 answer, or a web page
+  in place of a workbook, means the round is not published yet; any other answer
+  must be the workbook.
   `ercot_monthly_crr`: every monthly CRR auction results archive in the
-  configured ERCOT document list (report type 11201), oldest publication first.
+  configured ERCOT document list (report type 11201), oldest publication first;
+  a listed archive that does not download is a failure.
   PJM long-term and monthly results and ERCOT long-term results are not
   collected.
 - **Files.** The workbook's `Obligation Nodal Prices RD n` and `Option Path
@@ -160,13 +163,19 @@ prices of pricing nodes already in an operator-chosen network model.
   an obligation path clears at the sink price minus the source price. ERCOT
   shadow prices are $/MWh (`per_mw_hour`) with a path clearing at source minus
   sink, so they are recorded negated, keeping the application's sink-minus-source
-  convention. ERCOT option path prices come from the awarded `OPT` rows; a path
+  convention. The archive proves it: every awarded time-of-use obligation (`OBL`,
+  `Bid24Hour` `No`) must clear at the negated sink price minus the negated source
+  price within ERCOT's six-decimal rounding (0.000001), or the archive is refused.
+  ERCOT option path prices come from the awarded time-of-use `OPT` rows; a path
   whose awards disagree on its price is counted in the run's log and not
-  recorded.
+  recorded. Awards of 24-hour bids clear as one bundle and are not used.
 - **Nodes and TOU classes.** Provider node identities (PJM pnode id, ERCOT
   settlement point name) resolve to `iso_pricing_nodes.external_node_id` in the
   feed's network model, among nodes active during delivery. Rows for other nodes
-  are counted (`unmatchedNodalRows`, `unmatchedOptionRows`), never stored. Every
+  are counted (`unmatchedNodalRows`, `unmatchedOptionRows`), never stored. A
+  document that matches no node at all is refused
+  (`iso_auction_no_matching_nodes`), so a feed pointed at the wrong model records
+  nothing. Every
   provider time-of-use label in a document must be mapped explicitly to a
   registered ISO TOU class (`iso_auction_tou_unmapped` otherwise).
 - **Auctions.** `PJM-ANNUAL-<years>` round n (`annual`) and
@@ -207,9 +216,21 @@ INSERT INTO power_data.auction_feed_tou_classes(feed_id,catalog_id,iso_reference
 VALUES('<feed id>','<catalog id>','<reference catalog id>','<reference revision id>','pjm','On Peak','<tou class code>');
 ```
 
-Feeds and mappings are immutable. `--collect-power now AUCTIONS` runs only this
-step. At most `MaximumDocumentsPerRun` documents are downloaded per run, so a
-first run over a long ERCOT list catches up over several days.
+Feeds and mappings are immutable. To correct one, retire it
+(`INSERT INTO power_data.auction_feed_retirements VALUES('<feed id>',clock_timestamp())`)
+and provision a new feed; a retired feed is never collected again. Every
+unretired feed of the collector must remain admitted (reference scope, sealed
+revision), or the step fails for all of them. `--collect-power now AUCTIONS`
+runs only this step. At most `MaximumDocumentsPerRun` documents are recorded per
+run (and at most four times as many downloaded), so a first run over a long
+ERCOT list catches up over several days. A refused document does not use the
+budget and is tried again next run; later documents of the same auction wait
+for it, so an auction's documents are recorded in publication order.
+
+Limitations: auction downloads are not paced through the providers' request
+gates (a run makes a few requests); a corrected PJM workbook republished under a
+recorded round is not downloaded again; a workbook price that is not exactly a
+decimal of at most twelve places refuses the workbook.
 
 ## 5. Presentation UI
 
