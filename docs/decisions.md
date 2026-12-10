@@ -31,8 +31,10 @@ The synthetic F0 scope and 56 acceptance cases are retained with explicit edge
 cases. This design correction is merged and grants no live financial authority.
 D544 records merged F1–F2 (PR #518); D554 records merged F3 (PR #531,
 deployment qualification remains separate); D566 records merged F4 (PR #554,
-migration `0532`; deployment qualification remains separate); D573 records F5 implemented on branch
-`crude-parcel-cost-f5`, pending integration. F6–F11 remain planned.
+migration `0532`; deployment qualification remains separate); D573 records merged
+F5 (PR #565, migrations `0536`–`0537`; deployment qualification remains separate);
+D575 records F6 operational cost-phase qualification implemented on branch
+`crude-parcel-cost-f6`, pending integration. F7–F11 remain planned.
 The older F0 record below remains history where this correction supersedes it.
 
 ## Parcel and shared accounting F0 — selections approved, 2026-12-05
@@ -15293,7 +15295,7 @@ and attested bundle through `.github/workflows/ci.yml`, and installed
 
 ## D573 — Operational landed-cost workspace components and assistant parity (F5)
 
-Status: implemented on branch `crude-parcel-cost-f5`, pending integration (2026-12-08).
+Status: merged on `master` in PR #565 (2026-12-08; deployment qualification remains separate).
 Additive migrations `0536_crude_parcel_cost_workspace.sql` (`-- module: crude`) and
 `0537_crude_parcels_assistant_page.sql` (`-- module: core`).
 
@@ -15540,3 +15542,68 @@ owner's request, extending D556 and D557.
   and [README.md](../README.md#license).
 - This decision documents planned scope and naming boundaries only; it implements
   no connector, historian feed, registry integration or compliance engine.
+
+## D575 — Operational landed-cost phase qualification and integration boundary (F6)
+
+Status: implemented on branch `crude-parcel-cost-f6`, pending integration
+(2026-12-09). No new database migrations; qualifies merged migrations `0492`,
+`0522`, `0532`, `0536` and `0537` over the `0491`→`HEAD` (`0538`) schema chain.
+
+Decision:
+
+- **Complete CP01–CP26 operational cost qualification without inventing back-office
+  policies:** Qualifies the F1–F5 operational landed-cost contract end-to-end
+  against disposable stock PostgreSQL 19, .NET 10, headless Chrome and synthetic
+  fixtures in `tools/check_crude_parcel_costs.py`,
+  `tools/check_crude_parcel_cost_f6.py`,
+  `tools/crude_parcel_cost_f6_qualification.py`,
+  `tools/check_crude_parcel_cost_assistant.py` and
+  `tests/browser/crude-parcel-costs-flow.mjs`, plus managed
+  `CrudeReceiptCash.AllocateInvoice` signed-cash-to-cost parity in
+  `tests/OpenEtrm.MarketData.Checks/CrudeParcelCostChecks.cs`.
+- **Dedicated standalone F6 live + assistant runner and CI routing:** Keeps F6
+  live HTTP CP09–CP26 and live dated `crude_parcels` assistant E2E in a
+  dedicated clean-database runner (`tools/check_crude_parcel_cost_f6.py`) wired
+  into the `physical` CI group (`tools/check_all.py`, `tests/test_check_all.py`,
+  `tests/test_ci_impact.py`, `docs/module-ownership.json`) alongside
+  `tools/check_crude_parcel_costs.py`, avoiding quadratic cross-fixture noise
+  while guaranteeing every crude parcel cost migration, backend, UI and test
+  edit routes through the required CI gates.
+- **Populated `0491`→`HEAD` upgrade preservation (`tools/crude_parcel_cost_f6_upgrade.py`):**
+  Verifies full additive upgrade from pre-cost migration `0491` through `HEAD`
+  over populated D533 parcels (including attested API MPMS 11.1 measurement,
+  governing selection, splits and fulfillments), fixed-price crude receipts/
+  allocations/dispatches/invoices and indexed crude histories, proving zero
+  row mutation across dynamically discovered business tables, zero automatic
+  enrollment, empty `accounting.*` tables, intact D533 command replay and
+  intact pre-upgrade knowledge views (D541).
+- **UI reload-recovery and historical-cutoff fidelity (`web/src/crude-parcel-costs-view.ts`):**
+  Retains `savedBody.context` when checking status or retrying a pending command
+  after switching working operating dates, disables both **Check status** and
+  **Retry same request** under historical cutoff mode (consistent with
+  `OperationalBusinessContext.Select()` refusing working-mode status on a
+  retained historical session), and exposes **Record pending determination**
+  whenever a pending determination awaits confirmation (CP15).
+- **Explicit CP24 and CP10 enforcement boundaries:**
+  - `trading.crude_parcel_state_version` (`0485`) intentionally excludes
+    `trading.crude_parcel_cost_enrollments` so pre-existing determinations keep
+    their exact `sourceVersion` digest across upgrades (D541). Enrollment
+    advances `costStructure.constraintRevision` (`null` → `enrollmentId`),
+    `0492` triggers refuse incompatible pre-enrollment proposals (`422
+    crude_cost_structure`), and outdated `expectedStateVersion` refuses
+    (`409 crude_parcel_stale`).
+  - Actual freight-line reuse across supplier or document revisions is enforced
+    directly by unique partial index
+    `crude_freight_revisions_actual_doc_key_uidx` on `(catalog_id, supplier_id,
+    document_key, line_key) WHERE state = 'actual'`.
+
+Rejected:
+
+- Altering `trading.crude_parcel_state_version` (`0485`) to include
+  `trading.crude_parcel_cost_enrollments`, which would break `sourceVersion`
+  matching on pre-existing determinations across upgrades in violation of D541.
+- Leaving `Check status` enabled in historical cutoff mode where the backend
+  refuses working-mode status with HTTP 400 `temporal_context`.
+- Claiming F7–F11 back-office accruals, AP/AR matching, double-entry journals,
+  NRV/interim measurement, financial close or live production-book activation
+  from F6 operational cost-phase qualification.
