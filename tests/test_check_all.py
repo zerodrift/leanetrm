@@ -939,6 +939,8 @@ class CheckAllTests(unittest.TestCase):
                 ["--", "--vol-surface-otc-coordinates"],
                 ["--", "--curve-vol-term-structures"],
                 ["--", "--gas-storage-extrinsic"],
+                ["--", "--thermal-toll-extrinsic"],
+                ["--", "--battery-extrinsic"],
                 ["--", "--calendar-policy"],
                 ["--", "--payment-date-policy"],
                 ["--", "--schedule-pivot"],
@@ -1173,6 +1175,8 @@ class CheckAllTests(unittest.TestCase):
                     "--vol-surface-otc-coordinates",
                     "--curve-vol-term-structures",
                     "--gas-storage-extrinsic",
+                    "--thermal-toll-extrinsic",
+                    "--battery-extrinsic",
                     "--programmatic-api",
                     "--p48b-slab-store",
                     "--p48ab-api",
@@ -2328,6 +2332,172 @@ class CheckAllTests(unittest.TestCase):
                 group,
             )
 
+    def test_thermal_toll_extrinsic_checks_run_in_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands: list[list[str]] = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            managed = [
+                command for command in commands if "--thermal-toll-extrinsic" in command
+            ]
+            self.assertEqual(
+                managed,
+                [
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+                        "--",
+                        "--thermal-toll-extrinsic",
+                    ],
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+                        "--",
+                        "--thermal-toll-extrinsic",
+                    ],
+                ]
+                if group in ("all", "managed")
+                else [],
+                group,
+            )
+            native = [
+                command
+                for command in commands
+                if "tools/check_thermal_toll_extrinsic.py" in command
+            ]
+            self.assertEqual(
+                native,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_thermal_toll_extrinsic.py",
+                        "--pg-bin",
+                        "/pg",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+            http = [
+                command
+                for command in commands
+                if "--thermal-toll-extrinsic-check" in command
+            ]
+            self.assertEqual(
+                http,
+                [
+                    [
+                        sys.executable,
+                        "tools/run_preview.py",
+                        "--pg-bin",
+                        "/pg",
+                        "--dotnet",
+                        "/sdk",
+                        "--no-build",
+                        "--check",
+                        "--thermal-toll-extrinsic-check",
+                    ]
+                ]
+                if group in ("all", "physical")
+                else [],
+                group,
+            )
+
+    def test_battery_extrinsic_checks_run_in_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands: list[list[str]] = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            managed = [
+                command for command in commands if "--battery-extrinsic" in command
+            ]
+            self.assertEqual(
+                managed,
+                [
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+                        "--",
+                        "--battery-extrinsic",
+                    ],
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+                        "--",
+                        "--battery-extrinsic",
+                    ],
+                ]
+                if group in ("all", "managed")
+                else [],
+                group,
+            )
+            native = [
+                command
+                for command in commands
+                if "tools/check_battery_extrinsic.py" in command
+            ]
+            self.assertEqual(
+                native,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_battery_extrinsic.py",
+                        "--pg-bin",
+                        "/pg",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+            http = [
+                command
+                for command in commands
+                if "--battery-extrinsic-check" in command
+            ]
+            self.assertEqual(
+                http,
+                [
+                    [
+                        sys.executable,
+                        "tools/run_preview.py",
+                        "--pg-bin",
+                        "/pg",
+                        "--dotnet",
+                        "/sdk",
+                        "--no-build",
+                        "--check",
+                        "--battery-extrinsic-check",
+                    ]
+                ]
+                if group in ("all", "physical")
+                else [],
+                group,
+            )
+
     def test_single_pass_permission_dispatch_check_runs_in_gate(self):
         for group in ('all', *ALL_GROUPS):
             commands = []
@@ -2897,6 +3067,63 @@ class CheckAllTests(unittest.TestCase):
                 else [],
                 group,
             )
+
+    def test_option_volatility_dynamics_previews_run_once_in_risk(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands: list[list[str]] = []
+            with redirect_stdout(io.StringIO()):
+                run_checks(
+                    Path("/pg"),
+                    Path("/sdk"),
+                    Path("/browser"),
+                    group=group,
+                    run=lambda command, **options: commands.append(command),
+                )
+            for flag in ("--vol-surface-valuation-check", "--vol-dynamics-http-check"):
+                with self.subTest(group=group, flag=flag):
+                    self.assertEqual(
+                        [command[-1] for command in commands if flag in command],
+                        [flag] if group in ("all", "risk") else [],
+                    )
+
+    def test_volatility_dynamics_preview_runs_alone_on_the_standard_fixture(
+        self,
+    ) -> None:
+        for extra, message in (
+            (
+                ["--gas-exercise-check"],
+                "runs alone; run --gas-exercise-check separately",
+            ),
+            (
+                ["--vol-surface-valuation-check"],
+                "runs alone; run --vol-surface-valuation-check separately",
+            ),
+            (
+                ["--physical-gas-check"],
+                "runs alone; run --physical-gas-check separately",
+            ),
+            (["--example", "mixed-gas"], "requires the standard fixture"),
+        ):
+            with self.subTest(extra=extra):
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "tools/run_preview.py",
+                        "--pg-bin",
+                        "/unused-pg",
+                        "--dotnet",
+                        "/unused-dotnet",
+                        "--check",
+                        "--vol-dynamics-http-check",
+                        *extra,
+                    ],
+                    cwd=ROOT,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(f"--vol-dynamics-http-check {message}", result.stderr)
 
 
 if __name__ == "__main__":

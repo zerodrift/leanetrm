@@ -1574,24 +1574,7 @@ body.assistant-open.assistant-overlay main{margin-right:0}
 }
 .swap-sides>#swap-first-editor{display:contents}.swap-sides>[hidden]{display:none!important}
 
-/* PPA forms and exact inspection stay within the page; wide native tables scroll locally. */
-#ppa-page{min-width:0}:where(#ppa-page) fieldset{min-width:0;border:0;padding:0;margin:16px 0}#ppa-page legend{font-weight:650;margin-bottom:14px}#ppa-page .schedule-fields label{min-width:0}#ppa-page input:not([type=checkbox]),#ppa-page select,#ppa-page textarea{max-width:100%;width:100%;min-width:0}#ppa-page select[multiple]{min-height:100px}.ppa-evidence{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;font-size:12px;background:var(--surface-2);padding:12px;border-radius:8px}.ppa-components{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}.ppa-component{margin:0!important;min-width:0}#ppa-page .table-wrap{max-width:100%;overflow:auto}#ppa-page td,#ppa-page th{padding:9px 12px;vertical-align:top;text-align:left}#ppa-page td button{margin:2px;white-space:nowrap}#ppa-page .schedule-actions{flex-wrap:wrap}#ppa-page label:has(input[type=checkbox]){display:flex;align-items:flex-start;gap:8px}#ppa-pins,#ppa-trade-title{overflow-wrap:anywhere}@media(max-width:600px){#ppa-page .schedule-fields{grid-template-columns:minmax(0,1fr)}#ppa-page .card{padding:16px}#ppa-page .schedule-actions button{max-width:100%}}
-#ppa-measures table{width:100%;min-width:0;table-layout:fixed}#ppa-measures th,#ppa-measures td{white-space:normal;overflow-wrap:anywhere;width:50%}#ppa-measures td:nth-child(2){font-variant-numeric:tabular-nums}
-
-.ppa-plots { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,32rem),1fr)); gap:1rem; }
-.ppa-plot { min-width:0; border:1px solid var(--border); border-radius:.5rem; padding:.75rem; }
-.ppa-plot svg { display:block; width:100%; height:auto; }
-.ppa-plot text { fill:var(--text-3); }
-.ppa-plot-axis { fill:none; stroke:var(--border-hover); }
-.ppa-plot-zero { stroke:var(--border-strong); stroke-dasharray:4 4; }
-.ppa-plot h4 { margin:.25rem 0; }
-.ppa-root-marker { font-weight:600; overflow-wrap:anywhere; }
-#ppa-pricing { min-width:0; overflow-wrap:anywhere; }
-#ppa-pricing .table-wrap { max-height:30rem; }
-
-#ppa-pricing .ppa-pricing-summary { max-height:none; }
-.ppa-pricing-summary table { width:100%; min-width:0; table-layout:fixed; }
-#ppa-page .ppa-pricing-summary th,#ppa-page .ppa-pricing-summary td { white-space:normal; overflow-wrap:anywhere; width:50%; }
+.ppa-evidence{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;font-size:12px;background:var(--surface-2);padding:12px;border-radius:8px}
 
 /* Trade → instrument → side hierarchy. */
 .instrument-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:18px 0 22px}.instrument-choices button{display:flex;flex-direction:column;align-items:flex-start;gap:9px;padding:20px;text-align:left;border:1px solid var(--border-strong);border-radius:12px;background:var(--surface);color:var(--text);box-shadow:0 2px 5px var(--shade)}.instrument-choices button>span:last-child{font-size:12px;line-height:1.6;font-weight:400;color:var(--text-3)}.instrument-choices button:hover{background:var(--surface-3);border-color:var(--border-hover)}.instrument-choices button[aria-pressed=true]{border:2px solid var(--accent);padding:19px;background:var(--accent-soft);box-shadow:0 0 0 3px var(--accent-soft)}.instrument-choices button:focus-visible{outline:3px solid var(--focus);outline-offset:3px}.choice-symbol{font-size:28px;color:var(--accent-text)}.choice-diagram{display:flex;align-items:center;gap:10px;margin-bottom:7px;width:100%}.choice-diagram b{background:var(--surface-3);padding:7px 12px;border:1px solid var(--border);border-radius:5px;font-size:11px;font-weight:500}.entry-section-heading{display:flex;align-items:center;gap:12px;margin:24px 0 10px}.entry-section-heading h3{margin:3px 0;font-size:18px}.swap-sides .swap-commodity{margin:0}.swap-sides .swap-commodity select{min-width:0}.swap-sides .swap-commodity p{font-size:11px;min-height:0;margin-top:8px}#swap-template-note{padding:12px 15px;background:var(--surface-2);border-radius:7px}.fixed-side-description .eyebrow{color:var(--text-3)}
@@ -1939,7 +1922,7 @@ main:has(>section:not([hidden]) .floating-context){--dock-band:140px}
 .details-pane #position-details-body{padding:12px;background:var(--surface-2);border:1px solid var(--border);border-top:0;border-radius:0 0 var(--radius-lg) var(--radius-lg)}
 .details-pane #position-details-tabs:empty+#position-details-body{border-top:1px solid var(--border);border-radius:var(--radius-lg)}
 .position-window #position-window-body{background:var(--surface-2)}
-:is(#position-details-view,#position-window-view){display:grid;gap:12px;align-content:start}
+:is(#position-details-view,#position-window-view){display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-content:start}
 :is(#position-details-view,#position-window-view) .side-panel-status{margin:0}
 :is(#position-details-view,#position-window-view) .side-panel-actions{margin:0}
 /* Sections are cards: a tinted title bar over their content. */
@@ -2284,7 +2267,7 @@ main:has(>section:not([hidden]) .floating-context){--dock-band:140px}
 /* The same product form lives in the shared trade panel. */
 .embedded-trade{min-width:0}
 .embedded-trade > .card{margin:0 0 1rem}
-.embedded-trade #lng-book-directory,.embedded-trade #crude-book-directory,.embedded-trade #ppa-book-directory{display:none}
+.embedded-trade #lng-book-directory,.embedded-trade #crude-book-directory{display:none}
 #side-panel .embedded-trade .schedule-fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
 
 #crude-operations table{width:100%;table-layout:fixed}
@@ -2468,10 +2451,6 @@ body.assistant-open.assistant-overlay main .floating-context{display:none}
 .entry-side-row>label:has(input,select,textarea){display:flex;flex-direction:column;gap:6px}
 .entry-side-row :is(input,select,textarea){min-width:0;max-width:100%}
 .side-comparison>.entry-side-deck>.ticket-add{grid-row:13;grid-column:1 / -1;margin-top:16px}
-.ppa-component.entry-side-card>h4{font-size:13px}
-#ppa-ticket>.schedule-actions{position:static}
-#ppa-ticket .entry-section{margin:0 0 22px;padding:0;border:0;min-width:0}
-#ppa-ticket .entry-section>legend{font-size:15px;font-weight:600;margin:12px 0}
 /* Every ticket offers its side kinds the same way: a titled row of compact buttons. */
 :is(.entry-side-deck>.ticket-add,.swap-side-adder,.scheduled-side-adder){display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-start;grid-row:auto;min-width:0}
 :is(.swap-side-adder,.scheduled-side-adder){margin:14px 0}
@@ -2494,9 +2473,7 @@ body.assistant-open.assistant-overlay main .floating-context{display:none}
 @media(max-width:639px){.swap-side-adder,.scheduled-side-adder{flex-direction:column;align-items:stretch}}
 
 /* The trade panel supplies the outer frame; native tickets keep only side cards. */
-#ppa-page.embedded-trade>.card:first-child,#ppa-page.embedded-trade>#ppa-ticket,
 #crude-page.embedded-trade>.card:first-child{border:0;box-shadow:none;background:transparent;padding:0}
-#ppa-page.embedded-trade>.card:first-child>h2,#ppa-page.embedded-trade>#ppa-ticket>h2{display:none}
 
 /* Risk graphics keep native measures separate and exact evidence beside each plot. */
 .risk-workspace-heading .card-heading{align-items:flex-start;gap:20px}
@@ -3330,29 +3307,135 @@ header>div:first-child{flex:1 1 160px}
 .storage-chart-tip div:first-child{color:var(--text);font-weight:600}
 .storage-panel{display:flex;flex-direction:column;gap:12px;margin-top:14px;min-width:0;max-width:100%}.storage-panel p{margin:0}
 .storage-adoption{display:flex;flex-direction:column;gap:12px;min-width:0}
-.storage-extrinsic-panel{display:flex;flex-direction:column;gap:12px;padding:12px;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-sm);min-width:0;max-width:100%;box-sizing:border-box}
+.thermal-extrinsic-host{min-width:0;max-width:100%}
+.storage-extrinsic-panel{display:flex;flex-direction:column;gap:12px;padding:12px;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-sm);min-width:0;max-width:100%;box-sizing:border-box;scroll-margin-top:64px}
 .storage-extrinsic-active{display:flex;flex-direction:column;gap:6px;padding:8px 10px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm)}
 .storage-extrinsic-refusal{color:var(--danger)}
-.storage-extrinsic-form{display:flex;flex-direction:column;gap:10px;min-width:0}
+.storage-extrinsic-form{display:flex;flex-direction:column;gap:10px;min-width:0;scroll-margin-top:64px}
 .storage-extrinsic-params{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
 .storage-extrinsic-matrix{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;padding:8px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm)}
 .storage-extrinsic-matrix>p{grid-column:1/-1}
 .storage-extrinsic-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .storage-extrinsic-results{display:flex;flex-direction:column;gap:12px;min-width:0;max-width:100%}
-.storage-extrinsic-banner{font-weight:600;color:var(--text)}
-.storage-extrinsic-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;min-width:0}
+.storage-extrinsic-banner{font-weight:600;color:var(--text);scroll-margin-top:64px}
+.storage-extrinsic-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:10px;min-width:0;scroll-margin-top:64px}
 .storage-extrinsic-kpi{display:flex;flex-direction:column;gap:4px;padding:10px 12px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);min-width:0}
 .storage-extrinsic-kpi-accent{border-color:var(--accent-text)}
 .storage-extrinsic-kpi-label{font-size:11px;color:var(--text-3);text-transform:uppercase;letter-spacing:.03em}
 .storage-extrinsic-kpi-value{font-size:15px;font-variant-numeric:tabular-nums;color:var(--text)}
-.storage-extrinsic-block{display:flex;flex-direction:column;gap:8px;min-width:0;max-width:100%}
+.storage-extrinsic-block{display:flex;flex-direction:column;gap:8px;min-width:0;max-width:100%;scroll-margin-top:64px}
 .storage-extrinsic-block>div{min-width:0;max-width:100%;overflow-x:auto}
-.storage-extrinsic-subhead{margin:0;font-size:13px;font-weight:600;color:var(--text-2)}
-.storage-extrinsic-audit{padding:8px 10px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);font-size:12px}
+.storage-extrinsic-subhead{margin:0;font-size:13px;font-weight:600;color:var(--text-2);scroll-margin-top:64px}
+.storage-extrinsic-audit{padding:8px 10px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);font-size:12px;scroll-margin-top:64px}
 .storage-extrinsic-audit summary{cursor:pointer;color:var(--text-2);font-weight:600}
 .storage-extrinsic-dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:8px 0 0}
 .storage-extrinsic-dl dt{color:var(--text-3)}
 .storage-extrinsic-dl dd{margin:0;color:var(--text-2);font-variant-numeric:tabular-nums;word-break:break-all}
+.thermal-dispatch-chart{display:flex;flex-direction:column;gap:6px;padding:10px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);min-width:0;max-width:100%;overflow:hidden;box-sizing:border-box}
+.thermal-dispatch-svg{width:100%;height:auto;max-height:220px;display:block}
+#thermal-toll-extrinsic-history{scroll-margin-top:64px}
+.thermal-dispatch-grid{stroke:var(--border);stroke-width:1}
+.thermal-dispatch-axis{fill:var(--text-3);font-size:10px;font-family:var(--mono)}
+.thermal-dispatch-axis-title{fill:var(--text-2);font-size:10.5px;font-weight:600}
+.thermal-dispatch-bar{fill:var(--accent);opacity:.82}
+.thermal-dispatch-avail{fill:none;stroke:var(--text-3);stroke-width:1.4;stroke-dasharray:4 3}
+.thermal-dispatch-prob{fill:none;stroke:var(--brand-cool);stroke-width:2}
+.thermal-dispatch-legend{display:flex;flex-wrap:wrap;gap:14px;font-size:11.5px;color:var(--text-2)}
+.thermal-dispatch-legend-item{display:inline-flex;align-items:center;gap:6px}
+.thermal-dispatch-legend-item>i{display:inline-block;width:14px;height:10px;border-radius:2px}
+.thermal-legend-bar{background:var(--accent);opacity:.82}
+.thermal-legend-avail{border-top:2px dashed var(--text-3);height:0!important}
+.thermal-legend-prob{border-top:2.5px solid var(--brand-cool);height:0!important}
+
+/* Shared dynamic extrinsic visual kit (Battery Storage, Thermal Tolling, Gas Storage). */
+.extrinsic-spec-host,.extrinsic-waterfall-host,.extrinsic-compare-host,.extrinsic-hud-host{min-width:0;max-width:100%}
+.extrinsic-spec-ribbon{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);min-width:0}
+.extrinsic-spec-chip{display:inline-flex;flex-direction:column;gap:2px;padding:4px 9px;background:var(--surface-2);border:1px solid var(--border);border-radius:5px;min-width:0}
+.extrinsic-spec-label{font-size:10px;color:var(--text-3);text-transform:uppercase;letter-spacing:.035em}
+.extrinsic-spec-value{font-size:12px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+
+.extrinsic-waterfall{display:flex;flex-direction:column;gap:8px;padding:10px 12px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);min-width:0;scroll-margin-top:64px}
+.extrinsic-waterfall-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px}
+.extrinsic-waterfall-title{font-size:12px;font-weight:600;color:var(--text-2);text-transform:uppercase;letter-spacing:.03em}
+.extrinsic-waterfall-total{font-size:14px;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums}
+.extrinsic-waterfall-bar{display:flex;gap:3px;height:14px;width:100%;border-radius:4px;overflow:hidden;background:var(--surface-2)}
+.extrinsic-waterfall-seg{height:100%;border-radius:3px;transition:filter .12s,transform .12s;cursor:pointer}
+.extrinsic-waterfall-seg.tone-intrinsic{background:var(--power)}
+.extrinsic-waterfall-seg.tone-extrinsic{background:var(--gain)}
+.extrinsic-waterfall-seg.tone-fee{background:var(--text-3)}
+.extrinsic-waterfall-seg.tone-degradation{background:var(--gas)}
+.extrinsic-waterfall-seg.tone-neutral{background:var(--border-strong)}
+.extrinsic-waterfall-seg.is-negative{opacity:.78;background-image:repeating-linear-gradient(45deg,transparent,transparent 4px,var(--shade) 4px,var(--shade) 8px)}
+.extrinsic-waterfall-seg.is-highlighted{filter:brightness(1.18);transform:scaleY(1.08)}
+.extrinsic-waterfall-chips{display:flex;flex-wrap:wrap;gap:8px}
+.extrinsic-waterfall-chip{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;transition:border-color .12s,background .12s;cursor:pointer;min-width:0}
+.extrinsic-waterfall-chip.is-highlighted{border-color:var(--accent-text);background:var(--accent-soft)}
+.extrinsic-waterfall-dot{display:inline-block;width:9px;height:9px;border-radius:2px;flex:0 0 9px}
+.extrinsic-waterfall-dot.tone-intrinsic{background:var(--power)}
+.extrinsic-waterfall-dot.tone-extrinsic{background:var(--gain)}
+.extrinsic-waterfall-dot.tone-fee{background:var(--text-3)}
+.extrinsic-waterfall-dot.tone-degradation{background:var(--gas)}
+.extrinsic-waterfall-dot.tone-neutral{background:var(--border-strong)}
+.extrinsic-waterfall-chip-meta{display:flex;flex-direction:column;gap:1px;min-width:0}
+.extrinsic-waterfall-chip-label{font-size:11px;color:var(--text-3)}
+.extrinsic-waterfall-chip-value{font-size:12.5px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+.extrinsic-waterfall-chip-note{font-size:10.5px;color:var(--text-3)}
+.extrinsic-waterfall-footnote{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;align-self:flex-start;padding:4px 9px;background:var(--surface-2);border:1px dashed var(--border-strong);border-radius:6px;font-size:11.5px;color:var(--text-2)}
+
+.extrinsic-hud{display:flex;flex-direction:column;gap:6px;padding:8px 10px;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;min-width:0}
+.extrinsic-hud-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.extrinsic-hud-title{font-size:12px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+.extrinsic-hud-pin{font-size:11px;padding:2px 7px;border-radius:999px;background:var(--accent-soft);color:var(--accent-text);border:1px solid var(--accent-text)}
+.extrinsic-hud-metrics{display:flex;flex-wrap:wrap;gap:8px 14px}
+.extrinsic-hud-metric{display:inline-flex;flex-direction:column;gap:1px;min-width:0}
+.extrinsic-hud-metric-label{font-size:10px;color:var(--text-3);text-transform:uppercase;letter-spacing:.03em}
+.extrinsic-hud-metric-value{font-size:12px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+.extrinsic-hud-metric.tone-soc .extrinsic-hud-metric-value{color:var(--brand-cool)}
+.extrinsic-hud-metric.tone-charge .extrinsic-hud-metric-value{color:var(--accent-text)}
+.extrinsic-hud-metric.tone-discharge .extrinsic-hud-metric-value{color:var(--brand-warm)}
+.extrinsic-crosshair-line{stroke:var(--text-2);stroke-width:1.1;stroke-dasharray:3 3;pointer-events:none}
+.extrinsic-crosshair-hit{cursor:crosshair}
+.extrinsic-crosshair-hit:focus-visible{outline:none;stroke:var(--accent-text);stroke-width:1.4;stroke-dasharray:3 2}
+.extrinsic-marker-soc{fill:var(--brand-cool);stroke:var(--surface);stroke-width:1.6;pointer-events:none}
+.extrinsic-marker-price{fill:var(--gas);stroke:var(--surface);stroke-width:1.6;pointer-events:none}
+
+.extrinsic-compare-board{display:flex;flex-direction:column;gap:8px;padding:10px 12px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);min-width:0;scroll-margin-top:64px}
+.extrinsic-compare-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.extrinsic-compare-clear{margin-left:auto;font-size:11.5px;padding:4px 9px}
+.extrinsic-compare-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:10px;min-width:0}
+.extrinsic-compare-card{display:flex;flex-direction:column;gap:6px;padding:10px;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;min-width:0;transition:border-color .12s}
+.extrinsic-compare-card.is-selected{border-color:var(--accent-text);box-shadow:inset 0 0 0 1px var(--accent-text)}
+.extrinsic-compare-card-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
+.extrinsic-compare-model{font-size:12.5px;color:var(--text)}
+.extrinsic-compare-badge{font-size:10px;padding:1px 6px;border-radius:999px;background:var(--accent-soft);color:var(--accent-text);border:1px solid var(--accent-text);font-weight:600}
+.extrinsic-compare-params{margin:0;font-size:11px;color:var(--text-3);line-height:1.35}
+.extrinsic-compare-dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0;font-size:12px}
+.extrinsic-compare-dl dt{color:var(--text-3)}
+.extrinsic-compare-dl dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;color:var(--text)}
+.extrinsic-compare-dl dd.is-accent{font-weight:700;color:var(--accent-text)}
+.extrinsic-compare-load{margin-top:auto;font-size:12px;padding:5px 10px}
+
+/* Battery storage dual-track chart & degradation sub-panel. */
+.battery-degradation-box{display:flex;flex-direction:column;gap:8px;padding:10px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);min-width:0}
+.battery-degradation-title{font-size:11.5px;font-weight:600;color:var(--text-2);text-transform:uppercase;letter-spacing:.03em}
+.battery-dispatch-svg{width:100%;height:auto;max-height:330px;display:block}
+.battery-chart-outage{fill:var(--danger);opacity:.09}
+.battery-chart-bound{stroke:var(--border-strong);stroke-width:1.1;stroke-dasharray:4 4}
+.battery-chart-terminal-band{fill:var(--brand-cool);opacity:.55}
+.battery-chart-soc-line{fill:none;stroke:var(--brand-cool);stroke-width:2.2;stroke-linejoin:round}
+.battery-chart-price-line{fill:none;stroke:var(--gas);stroke-width:1.6;stroke-dasharray:5 3;stroke-linejoin:round}
+.battery-chart-chg-price-line{fill:none;stroke:var(--power);stroke-width:1.5;stroke-dasharray:2 3;stroke-linejoin:round}
+.battery-chart-zero-line{stroke:var(--border-strong);stroke-width:1.2}
+.battery-chart-charge-bar{fill:var(--power);opacity:.88}
+.battery-chart-discharge-bar{fill:var(--gas);opacity:.88}
+.battery-legend-soc{border-top:2.5px solid var(--brand-cool);height:0!important}
+.battery-legend-price{border-top:2px dashed var(--gas);height:0!important}
+.battery-legend-chg-price{border-top:2px dotted var(--power);height:0!important}
+.battery-legend-charge{background:var(--power);opacity:.88}
+.battery-legend-discharge{background:var(--gas);opacity:.88}
+.battery-legend-terminal{background:var(--brand-cool);opacity:.55}
+#battery-extrinsic-history{scroll-margin-top:64px}
+.storage-extrinsic-chart .storage-chart-tip{display:none!important}
 
 /* Two-location trade setup and the pipeline report share the workbench's dark surfaces and focus treatment. */
 #gas-locations-page{container-type:inline-size}
@@ -3952,34 +4035,7 @@ body[data-startup-state=failed] .startup-progress-fill{background:var(--danger)}
 .storage-extrinsic-compare table{font-variant-numeric:tabular-nums}
 .storage-standard-chart .chart-toolbar>span,.storage-compare-chart .chart-toolbar>span{display:flex;flex-direction:column;gap:1px}
 
-/* Operating power facilities, supplied-plan results, saved operating trades and heat-rate call exercises */
-.operating-result-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px 18px;margin:10px 0 16px}
-.operating-result-value{display:flex;flex-direction:column;gap:2px;min-width:0}
-.operating-result-value .operating-plan-value{margin:0}
-.operating-result-value small{color:var(--text-3);font-size:12px}
-.operating-result-facts{min-width:0;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2)}
-.operating-result-facts h4{margin:0 0 8px;font-size:12px;color:var(--text-2)}
-.operating-result-facts dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:8px 14px;margin:0}
-.operating-result-facts dt{margin:0 0 2px;font-size:11.5px;color:var(--text-3)}
-.operating-result-facts dd{margin:0;color:var(--text);font:550 13px/1.4 var(--mono);overflow-wrap:anywhere}
-.operating-result-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px 18px;margin:12px 0}
-.operating-result-charts>.chart{min-width:0}
-.operating-result-charts .chart-toolbar,.heat-rate-call-exercises .chart-toolbar{align-items:flex-start}
-.operating-result-charts .chart-toolbar>span,.heat-rate-call-exercises .chart-toolbar>span{display:flex;flex-direction:column;gap:1px;font-size:11.5px}
-.operating-result-intervals,.operating-trade-directory{min-width:0;margin:6px 0 12px}
-.operating-trade-valuation:not(:empty){margin-top:12px;padding-top:8px;border-top:1px solid var(--border)}
-.operating-flow-detail{fill:var(--text-3);font-size:11px}
-.operating-range{margin:12px 0 0;min-width:0}
-.operating-range svg{width:100%;max-width:660px;height:auto;display:block}
-.operating-range figcaption{color:var(--text-2);font-size:.85rem}
-.operating-range-track{fill:var(--surface-3)}
-.operating-range-band{fill:var(--accent);opacity:.55}
-.operating-range-label{fill:var(--text-2);font-size:12px;font-variant-numeric:tabular-nums}
-.operating-version-changes{margin-top:12px}
-.operating-version-changes h4{margin:0 0 6px}
-.heat-rate-call-exercises{display:grid;gap:8px;min-width:0}
-.heat-rate-call-exercises h3{margin:0}
-
+/* module-styles */
 /* ── Gas transport pictures: pipeline outlook, capacity, route plans and delivery workbench ── */
 .transport-insight{display:grid;gap:12px;min-width:0}
 .transport-insight:empty{display:none}

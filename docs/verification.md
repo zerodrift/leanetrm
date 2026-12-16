@@ -1,5 +1,271 @@
 # Local verification and continuous integration
 
+## Feature recordings through a page reload (`fix/feature-video-capture-across-reload`)
+
+Verified on 15 December 2026 on branch `fix/feature-video-capture-across-reload`
+(over `master` at `9c14fc42`; pending review and merge), on macOS 27.2.1 (arm64,
+14 cores) with stock PostgreSQL `19.0`, .NET SDK `10.0.402`, Node `24.22.3`,
+Python `3.13.18`, ffmpeg `9.1`, Chrome for Testing `158.0.8127.88` and Google
+Chrome `159.0.8154.59`, against isolated disposable PostgreSQL 19 clusters and
+synthetic data. Nothing below ran on Linux or on a GitHub runner.
+
+The `Record dashboard-widgets` and `Record crude-parcel-costs` jobs of the
+Feature video workflow had failed intermittently since each flow was first
+recorded. In the workflow's 86 runs from 7 to 15 December 2026,
+`dashboard-widgets` failed in screenshot capture 23 times against 43 successes
+and `crude-parcel-costs` 15 times against 39: 21 times with `Not attached to an
+active page` and 17 times with `Browser command timed out:
+Page.captureScreenshot`. The job logs place every one of the failed captures
+within seconds of the flow's reload of its page. The other seven flows, which
+do not replace their page's document while recorded, succeeded 257 times and
+never failed in capture.
+
+| Check | Result |
+|---|---|
+| Recorder checks (`node --test tests/browser/feature-video.test.mjs`) | 9 of 9 passed with each browser. Against the recorder at `9c14fc42`, the four new checks of a capture that meets a navigation fail with the two errors above, the real-browser one at the driver's 20-second deadline; the check that a refused capture with no navigation behind it fails the recording passes before and after. Without the recorder's own `Page.enable`, the real-browser check fails. |
+| The same file, 100 runs with each browser | 200 of 200 runs passed. In every run five captures met one of the five reloads and got no picture from the browser, and the recorder left them out. |
+| Recordings before the change (`tools/record_feature_video.py --flow dashboard-widgets` and `--flow crude-parcel-costs` at `9c14fc42`, 20 each, four at a time, Chrome for Testing 158) | `dashboard-widgets`: 18 recorded, 2 failed in capture. `crude-parcel-costs`: 15 recorded, 4 failed in capture, 1 failed on a 60-second page wait while unrelated work overloaded the machine. |
+| Recordings with the change (same commands, counts and browser, from a clean checkout) | All 40 recorded. In 3 of them, 2 of `crude-parcel-costs` and 1 of `dashboard-widgets`, the browser left one capture unanswered at the reload; each of those recordings completed. |
+| Flow selection and recording failure paths (`python3 -m unittest discover -s tests -p test_feature_video.py`) | 18 passed. |
+
+The recordings ran through a local wrapper around
+`tools/record_feature_video.py` that skips the tool's Node version comparison
+(installed `24.22.3`, pinned `24.22.0`) and builds the tree once for each batch.
+The count of captures the browser refused or left unanswered comes from a local
+observer of the debugger connection, loaded for the recordings with the change.
+`tools/check_all.py` was not run.
+
+## Startup within the page target (D428, `claude/startup-readiness` branch)
+
+Verified on 14 December 2026 on branch `claude/startup-readiness` over `master`
+`3e35321a`; not merged or deployed. On macOS 27.2.1 (arm64) with stock
+PostgreSQL `19.0`, .NET SDK `10.0.402`, Node `24.22.3`, Chrome for Testing
+`158.0.8127.88`, Python `3.13.18` and the `uv`-locked `ruff 0.17.6` and
+`ty 1.0.0`, against isolated disposable PostgreSQL 19 clusters with 543
+migrations and synthetic data.
+
+A first visit took about 1.3 seconds. The workspace's own pages, scripts and
+styles were sent uncompressed, 8.45 MB of them, which takes about 800 ms at the
+benchmark's 10 MiB/s; the API now sends them with Brotli, or gzip for a client
+that does not accept it. Once access was known, the preferences, perspectives,
+market directory and close conventions were also requested one after another, each
+waiting on the network for the one before. They are now requested together and
+applied in the same order as before.
+
+`tools/benchmark_pages.py` measured startup once per run. It now opens the
+workspace five times, each time from an emptied browser with no cached file,
+stored state or session, judges the 95th percentile against the budget as it does
+for every other page, and records what each start downloads.
+
+| Startup, five first visits per run | Before (one run) | Reads together, files in the reads' gzip (four runs) | Reads together, files in Brotli (four runs) |
+|---|---|---|---|
+| Ready, p50 | 1,330 ms | 732 to 738 ms | 618 to 657 ms |
+| Ready, p95, which is the first visit after the API starts | 1,504 ms | 845 to 858 ms | 765 to 774 ms |
+| Until the page's script had been read and run | 944 to 1,054 ms | 444 to 550 ms | 336 to 458 ms |
+| From then until ready | 376 to 450 ms | 281 to 311 ms | 274 to 325 ms |
+| Files sent | 8.45 MB | 3.12 MB | 2.03 MB |
+
+The last column is the branch as it stands, and each of its runs met the
+one-second budget, enforced. With the reads' gzip and the reads still one after
+another, one of five runs missed it, at 1,040 ms.
+
+The workload, throttling and fixture are those of the [repaired
+benchmark](#page-benchmark-setup-repaired-claudepage-benchmark-setup-pr-branch):
+five samples, 40 ms browser latency, 10 MiB/s down, 5 MiB/s up and one client,
+over 12,420 observations, 92 unique contracts, 12 curves, 24 trades and 10,264
+reference rows, with no scenario evaluated on opening a page. No other page's
+reads changed. The slowest page, the Dashboard, had a p95 of 474 ms before and
+497 to 836 ms after; the highest is from the fourth run, when other work on the
+machine slowed most pages. Sending a visit's nine files in Brotli took the API
+75 ms of processor time, against 14 ms to send them as they are: medians of four
+sets of 40 visits on loopback.
+
+| Check | Result |
+|---|---|
+| Standard HTTP and browser checks (`tools/run_preview.py --check --browser-check`, Debug API) | 3,005 checks passed, 17 of them new. Two pages, a style sheet, the application script and a chart library each reach a browser in Brotli, and a client that only accepts gzip in gzip, with the same content; a client that asks for no compression receives them as they are. A requested part of a file is exactly that part, uncompressed, and the startup answer that carries the form token stays uncompressed. The compressed page failed first. Of two runs of the final code, one stopped at a step this change does not touch, where a click on a risk ladder row opened nothing ([cause and correction](#browser-actions-on-a-busy-page)); the next passed. |
+| Hosted sign-in and browser checks (`tools/run_preview.py --check --hosted-check --browser-check`) | 156 checks passed. The same 17 hold for a signed-in session over TLS, the sign-in page stays uncompressed, and an administration-only account still opens without any market read. With compression applied to every request, the sign-in page failed. |
+| Web suite (`npm test`, installed Google Chrome) | 3,012 of 3,012 passed. New: the five opening reads are all requested before any is answered, and answers that arrive in reverse order are shown in the original order; an opening that fails reports its first refusal and drops the rest; and the helper that starts them hands each answer to the first request for its path. With `loadIdentity` unchanged, only the preferences had been requested. Also new: an account asks only for what its permissions cover, and an opening shows the perspectives catalog it already requested, which failed when the catalog was requested again. |
+| Managed API checks (`OpenEtrm.Api.Checks -c Release -- --async-reads`) | Passed, including the JSON read compression allowlist. New: a workspace file reaches a browser in Brotli with the same content, a page that a route answers is not compressed, and a file cut short at the request deadline is broken off. That last file looked whole first. |
+| Python lint and types | `ruff check`, `ruff format --check` and `ty check` clean on the new `tools/check_site_files.py`; no finding on the added lines of `tools/check_preview.py` and `tools/check_hosted_http.py`. |
+
+Limits: one machine, one client and one network speed. Hosted responses are all
+sent `no-store`, so a hosted visitor downloads the files again on every visit;
+hosted startup was not measured.
+`tools/check_all.py` itself was not run: it refuses to start on this machine,
+whose Node `24.22.3` differs from the `24.22.0` that `.node-version` pins.
+
+## Volatility dynamics follow-ups (`claude/vol-dynamics-followups`, PR branch)
+
+Verified on 9 December 2026 on branch `claude/vol-dynamics-followups` (based
+on `master` at `ac0313fa`; since merged in PR #580), on macOS 27.2.1
+(arm64) with stock PostgreSQL `19.0`, .NET SDK `10.0.402`, Node `24.22.3`,
+Python `3.13.18` and the `uv`-locked `ruff 0.17.6` and `ty 1.0.0`, against
+isolated disposable PostgreSQL 19 clusters and synthetic data.
+
+| Check | Result |
+|---|---|
+| Managed market-data checks (`OpenEtrm.MarketData.Checks -c Release --vol-surface-sticky-moneyness`) | Passed, including the new check that the four measure names refuse a missing or unsupported dynamics with `vol_dynamics`. |
+| Managed API checks (`OpenEtrm.Api.Checks -c Release --vol-surface-sticky-moneyness`) | Passed. |
+| Bound-surface HTTP and risk-worker suite (`tools/run_preview.py --check --vol-surface-valuation-check`, Debug API) | 142 checks passed. New: parametric, historical and Monte Carlo evaluate a book of listed options priced from a bound surface at the catalog's defaults, over the fixture's four daily settlements, and their results name `sticky_strike_v1` and the sticky-strike measures; the assistant's parametric and historical summaries, its historical scenario read and a queued Monte Carlo result name `sticky_strike_v1`, and the summaries and scenario read name nothing at held implied volatilities; a statistical member stating a dynamics on the shared risk request is refused with `vol_dynamics_policy`. With the summary change set aside, the summary check failed: the summaries and the scenario read named nothing, while the queued Monte Carlo result already named sticky strike. |
+| Web suite (`npm test`) | Under Chrome for Testing 158, 2,923 of 2,933 passed. The ten failures are the deal ticket's typed day quantity tests, which also fail under Chrome for Testing on untouched `master`; under the installed Google Chrome the deal ticket and risk-results files passed (54 of 54). The risk-results unit and browser files failed on the "Pricing method" wording first and then passed (27 of 27). |
+| Python lint and types | `ruff check`, ranged `ruff format` and `ty check` clean on the changed definitions and module docstring of `tools/check_vol_surface_sticky_moneyness_api.py`. |
+
+### The choice on `/api/v1` and saved risk definition runs
+
+Verified on 9 December 2026 on the same branch (since merged in the same PR),
+on macOS 27.2.1 (arm64) with Homebrew PostgreSQL `18.7`, .NET SDK
+`10.0.402`, Node `24.22.3`, Python `3.13.18` and the `uv`-locked `ruff 0.17.6`
+and `ty 1.0.0`, against isolated disposable PostgreSQL 18 clusters and
+synthetic data. PostgreSQL 19 was not available on the machine for these runs.
+
+| Check | Result |
+|---|---|
+| Dynamics HTTP checks (`tools/run_preview.py --check --vol-dynamics-http-check`, Debug API) | 100 checks passed, 7 of them new. Synthetic European gas options on the baseline February gas future fit a surface at the 18 December 2020 close. A gas exercise right at a location whose volatility is bound to that surface's at-the-money volatility is valued with nothing excluded, and its risk catalog offers both choices. Over the right, `/api/v1/risk/calculate` and `/api/v1/risk/jobs` refuse an omitted choice with `422 vol_dynamics`; a calculation stating sticky moneyness and a completed job stating sticky strike each name the choice stated. A saved risk definition stating sticky moneyness, run over the right's book, queues parts whose requests each state it, and every part completes naming it. The checks test behaviour that predates this change, so none failed first. |
+| Bound-surface HTTP and risk-worker suite (`tools/run_preview.py --check --vol-surface-valuation-check`, Debug API) | 142 checks passed, as on PostgreSQL 19 above. |
+| Verification entry point tests (`python3 -m unittest tests/test_check_all.py tests/test_ci_impact.py tests/test_documentation_check.py`) | 156 passed. The two new tests require both previews once in `check_all.py`'s risk group and nowhere else, and require `--vol-dynamics-http-check` to refuse another check suite, an explicit `--physical-gas-check` included, or another example fixture. Their first cases all failed against the previous commit's tools; the fixture refusal and the `--physical-gas-check` case, added later, each failed against this change before its fix. |
+| Python lint and types | `ruff check`, `ruff format --check` and `ty check` clean on the new `tools/gas_option_surface_fixture.py` and `tools/check_vol_dynamics_http.py`; `ruff check`, ranged `ruff format` and `ty check` clean on the added lines of `tools/run_preview.py`, `tools/check_all.py` and `tests/test_check_all.py`. |
+
+`tools/check_all.py` itself was not run: it refuses to start on this machine,
+whose Node `24.22.3` differs from the `24.22.0` that `.node-version` pins.
+## Page benchmark setup repaired (`claude/page-benchmark-setup`, PR branch)
+
+Verified on 9 December 2026 from the working tree of branch
+`claude/page-benchmark-setup` over `master` `ac0313fa`; since merged in PR #581.
+`tools/benchmark_pages.py` had stopped before measuring any page. It applied the
+migrations without `db/bootstrap.sql`, so migration 0185 refused; with the
+bootstrap, its raw market load was refused with `read_inputs_required` when it
+recorded a contract-date version; and the API it started could not find the
+process limits file it reads at startup. It now seeds as the standard preview
+does: the bootstrap, the migrations, the reference data, the phased market
+loader that records each contract-date version with the read inputs admitting
+it, the trading fixture and the catalogue fixture, with
+`deploy/process-limits.example.json` as the API's process limits. Two browser
+steps had drifted from the page. Reference Data now opens from its sidebar
+areas, so the benchmark opens Locations & delivery, whose first table is
+Locations, the table its 4,000 added locations enlarge. Dashboard widgets have
+started their reads only once on screen since 4 November, so the seeded
+Positions widget, placed below the first screen, never loaded; the seeded layout
+now places all three widgets on the 1440 × 1050 screen. A page that never
+becomes ready is now reported with its visible alerts and status lines.
+
+The run used the benchmark's defaults: five samples, 40 ms browser latency,
+10 MiB/s down and 5 MiB/s up, one client, and the one-second budget reported but
+not enforced. Environment: macOS 27.2.1 arm64, .NET 10.0.402, stock PostgreSQL
+19.0 over a local Unix socket with runtime row-level security, Chrome for Testing
+158.0.8127.88, 538 migrations through `0538_iso_virtuals_and_utc.sql`.
+
+- **Workload:** 12,420 observations, 12,000 of them added copies that no frame
+  selects, 111 series, 92 unique contracts, 12 curves, 24 trades (16 swaps), 10,264
+  reference rows including 4,000 added locations, 2,000 added futures series
+  and 4,000 added futures milestones, and 160 unique pinned inputs. No scenario
+  is evaluated on opening a page; the API's curve evaluation evaluates 54
+  constituents. The Dashboard holds one Latest levels widget of 10 curves, one
+  Price chart and one Positions widget of a saved risk definition (2 books, 2
+  price units, 65 held contract targets) that states Sticky strike (v1) as its
+  option volatility dynamics, with 1 completed run of 5 parts.
+- **API:** the workspace read took p50 20.8 ms and p95 28.9 ms (213,053
+  decoded bytes); curve evaluation p50 29.1 ms and p95 42.1 ms; each
+  200-row page of the reference inspector 8.9 to 16.5 ms, over Locations
+  (4,018 rows) and futures series (2,007 rows).
+- **Pages, p95:** Dashboard 487 ms, Admin 450 ms, Power 284 ms, Delivery 236
+  ms, Parties 199 ms, Schedules 190 ms, Custom curves 142 ms, Market 134 ms,
+  Reference 119 ms, Jobs 109 ms, Futures 76 ms, Configuration 47 ms; curve
+  pricing 192 ms. Initial readiness took 1,471 ms over nine requests, over the
+  one-second budget, so the report's budget check fails.
+- **Memory:** the API's resident set was 735,792 KiB at the reporting instant,
+  not a peak.
+
+`uv run --locked ruff check` and `ty check` report nothing on the changed lines
+of `tools/benchmark_pages.py`; the import-order finding and two
+`not-subscriptable` diagnostics they report in it are on `master` too.
+
+## Curves-load performance optimizations (D584, `perf/curves-load-optimization` branch)
+
+Verified on 8 December 2026 on branch `perf/curves-load-optimization` (rebased
+onto `master` `4b56b9f0`, adding migration `0541_curves_load_performance.sql`;
+pending PR review, merge, full multi-group CI and deployment qualification; not
+deployed or qualified for production), in a Linux x86-64 virtual machine
+(`Linux-6.18.65-x86_64-with-glibc2.39`, 2 vCPUs), stock PostgreSQL `19.0
+(Ubuntu 19.0-2.pgdg24.04+1)` (`work_mem=4MB`, `shared_buffers=128MB`,
+`track_commit_timestamp=on`), `.NET 10.0.115` Release build (`Maximum Pool
+Size=4`; `global.json` untouched), Python `3.12`, and `uv`-locked `ruff` and
+`ty`. Every database check and benchmark ran against isolated disposable
+PostgreSQL 19 clusters with synthetic data after resolving all 9 findings from
+independent adversarial review (mid-transaction `0405` commit-deferred trigger
+preservation, unlisted close-session RLS parity in batch close readers,
+`MarketDateInputs.Qualified` lazy snapshot isolation inside `try/catch` and
+`QualifyCurve` failure ordering, `finish_operation_read` fallback
+`has_sources` cleanup, `PowerHours`/`TimeZoneDatabase` lock-protected cache
+invalidation and `volatile` lazy fields, `RateCurveResolver.LoadMany` upfront
+`RateDateList` validation and single `Retained` binding, bounded `<= 64 KiB`
+`ReferenceJson` `[ThreadStatic]` buffer, positive-only `HasFxCurves`/
+`HasIsoMarkets` cache + `ExactPins` guard on `prefetchedExactPins`, and
+migration header comments).
+
+### Apples-to-apples BEFORE vs AFTER API benchmarks (median of 3 runs, live `OpenEtrm.Api` + disposable PG19)
+
+| Workload & endpoint | BEFORE median (ms) | AFTER median (ms) | Speedup | SQL statements |
+| --- | --- | --- | --- | --- |
+| **Standard fixture** (`12` curves, `2` rate curves, `92` unique contracts, `111` series, `420` obs, `4` closes, `420` pins, `240` members; API `VmRSS=VmHWM=244,764 kB`) | | | | |
+| `GET workspace/navigation` | 70.1 | 60.2 | 1.16x | 20 -> 20 |
+| `GET close-sessions/choice` | 38.1 | 33.0 | 1.15x | 10 -> 10 |
+| `POST market/dates (max=1)` | 397.7 | 216.8 | 1.83x | 128 -> 52 |
+| `POST market/curve-shapes (10 curves)` | 255.9 | 168.9 (warm 153.6) | 1.52x | 101 -> 39 |
+| `POST market/last-closes` | 375.0 | 309.2 | 1.21x | 128 -> 66 |
+| `GET workspace/catalog (base_forward)` | 189.8 | 143.0 | 1.33x | 98 -> 32 |
+| `POST evaluate (scoped, base_forward)` | 195.2 | 162.8 | 1.20x | 54 -> 45 |
+| `POST market/dates (full calendar)` | 598.9 | 251.7 | 2.38x | 128 -> 52 |
+| `POST history (base_forward)` | 191.3 | 152.7 | 1.25x | 103 -> 43 |
+| `POST evaluate (2nd curve, bridge_basis)` | 191.2 | 178.7 | 1.07x | 54 -> 45 |
+| **Exchange fixture** (`27` curves, `3` rate curves, `420` unique contracts, `441` series, `1,740` obs, `9` closes, `2,068` pins, `1,880` members; API `VmRSS=VmHWM=279,912 kB`) | | | | |
+| `POST market/dates (max=1)` | 827.3 | 399.1 (warm 271.1) | 2.07x | 128 -> 52 |
+| `POST market/curve-shapes (13 curves)` | 419.3 | 355.8 (warm 243.8) | 1.18x | 101 -> 39 |
+| `POST market/last-closes` | 640.5 | 457.5 | 1.40x | 128 -> 66 |
+| `GET workspace/catalog (ice_cfb)` | 283.8 | 253.5 (warm 233.4) | 1.12x | 98 -> 32 |
+| `POST evaluate (scoped, ice_cfb)` | 421.2 | 249.0 | 1.69x | 54 -> 45 |
+| `POST market/dates (curve strip max=10, ice_cfb)` | 558.4 | 486.4 | 1.15x | 117 -> 55 |
+| `POST market/dates (full calendar)` | 1,430.9 | 386.3 | 3.70x | 128 -> 52 |
+| `POST history (ice_cfb)` | 226.8 | 206.4 | 1.10x | 103 -> 43 |
+| **Scaled catalog** (`4,000` extra locations, `2,000` extra futures series, `25,420` obs, `64` closes, `2,820` close pins, `3,840` close members; API `VmRSS=VmHWM=276,388 kB`) | | | | |
+| `POST market/dates (max=1)` | 2,440.2 | 1,026.0 (warm 907.4) | 2.38x | 131 -> 69 |
+| `POST market/curve-shapes (10 curves)` | 230.5 | 161.2 (warm 145.2) | 1.43x | 101 -> 39 |
+| `POST market/last-closes` | 1,886.2 | 948.2 | 1.99x | 131 -> 69 |
+| `POST evaluate (scoped, base_forward)` | 194.2 | 167.5 | 1.16x | 54 -> 45 |
+| `POST evaluate (2nd curve, bridge_basis)` | 201.0 | 134.0 | 1.50x | 54 -> 45 |
+| `POST market/dates (curve strip max=10)` | 486.4 | 437.0 | 1.11x | 117 -> 55 |
+| `POST market/dates (full calendar)` | 1,959.2 | 856.3 (warm 805.1) | 2.29x | 128 -> 66 |
+| `POST history (base_forward)` | 259.6 | 147.8 | 1.76x | 103 -> 43 |
+
+Notable sub-phase improvements on the same runs: on the Exchange full calendar,
+managed work dropped from `1,115.4 ms` to `193.7 ms` (`5.76x`); on the Scaled
+catalog, `resolve_read_cut` dropped from `1,266.7 ms` to `276.2 ms` (`4.59x`,
+`market/dates max=1`), `1,249.2 ms` to `263.6 ms` (`4.74x`, `last-closes`), and
+`1,219.0 ms` to `292.9 ms` (`4.16x`, full calendar), and the `history`
+observation CTE dropped from `76.8 ms` to `10.2 ms` (`7.53x`). Historical
+context reads on the same Scaled catalog (`effectiveOn=2020-12-18`, `25,420`
+obs, `64` closes) measured: `POST market/dates (bench_60d_close)` `543.2 ms`
+(`51` SQL), `POST market/dates (demo_close_1600)` `477.4 ms` (`55` SQL),
+`POST market/curve-shapes (10 curves)` `263.9 ms` (`41` SQL), `POST evaluate
+(scoped)` `260.2 ms` (`47` SQL), and `POST history` `285.1 ms` (`46` SQL).
+
+### Correctness, scale and repository checks
+
+| Check | Result |
+| --- | --- |
+| Release builds (`OpenEtrm.Api`, `OpenEtrm.Api.Checks`, `OpenEtrm.MarketData.Checks`) | **PASS**: 0 warnings, 0 errors |
+| `OpenEtrm.Api.Checks` (`--curves-load-perf`, `--p48ab-api`, `--async-reads`, `--read-references`, `--published-clock`, `--shared-native-markets`, `--curve-risk-axes`, `--currency-contracts`, `--large-catalog-http` 20k contracts/obs) | **PASS**: `--curves-load-perf` 4/4, `--p48ab-api` 9/9, all remaining suites passed |
+| `OpenEtrm.MarketData.Checks` | **888/888 PASS** |
+| `tools/check_curves_load_performance.py --pg-bin /usr/lib/postgresql/19/bin` | **52/52 PASS**: `certify_market_publications` 10,000 events in `197.7 ms`, `finish_operation_read` pure-read fast path `0.562 ms/call`, 10 pooled transactions `7.47 ms/tx`, mid-tx `0405` commit-deferred trigger preservation, fallback read-source cleanup, unlisted close-session RLS parity, all 29 D560 tamper-attestation guards, module boundaries, frozen migrations |
+| Live HTTP + PG19 market integration checks (`check_market_navigation`, `check_market_dates_reads` with `verify=True`, `check_market_dates`) | **PASS**: `check_market_navigation` 11/11; `check_market_dates_reads` 7/7 exact SHA-256 hashes vs unchanged `cb582382` (`CALENDAR_SCALING={24: 46, 48: 46, 96: 46}`, `CALENDAR_GATE=released`, `96` closes / `6,978` pins / `281` unique / `95` contracts, `VmRSS=VmHWM=298,616 kB`, mixed-source and limited-calendar D426 denial isolation); `check_market_dates` 5/5 |
+| `tools/check_close_visibility_scale.py --pg-bin /usr/lib/postgresql/19/bin` | **60/60 PASS** (121+ closes / 121k pins + 150k unrelated history, zero sequential scans) |
+| Repository hygiene, migration, lint and type checks | **PASS**: `test_frozen_migrations.py`, `test_module_boundaries.py` (34/34), `test_migration_identity.py`, `test_decision_numbers.py`, `test_migration_spliced_conditions.py`, `test_native_read_transport.py`, `test_check_all.py`, `test_calendar_upgrade.py` (97/97), `test_ci_impact.py`, `test_ci_dependencies.py`, `test_public_routes.py`, `test_preview_fixture_frames.py` (72/72), `tools/check_standalone.py`, and `uv run --locked ruff check` / `ruff format --check` / `ty check --output-format concise` on `tools/check_curves_load_performance.py` (0 diagnostics) |
+
+Remaining limits noted explicitly: full 20-group `tools/check_all.py`, hosted
+GitHub Actions CI, and deployment qualification were not run locally; browser/UI
+feature recording is not applicable because `web/src/` is untouched; and local
+single-client synthetic benchmarks do not establish multi-user hosted latency
+SLAs.
+
 ## Versioned releases, frozen migrations and in-place upgrade reconciliation (D572, PR #555)
 
 Verified on 8 December 2026 on PR branch `feat/versioned-releases-upgrade-path`
@@ -10258,6 +10524,76 @@ check, under the injected timings in Chrome 155. Each fault held one parser
 position or answered one request; other positions, delays and browsers remain
 unchecked, and waits in other checks were not fault-tested.
 
+## Browser actions on a busy page
+
+On 14 December 2026 a complete standard run stopped in the risk scenario. A press
+on the first ladder row should have opened its Contract panel; 10 s later the
+details still showed the risk setup and its question about unsaved changes. Two
+faults had met:
+
+- **The scenario had lost an earlier click.** Recording curves' first default
+  shocks changes what the Blotter shows, so the server reports an update a few
+  milliseconds after the recording ends, and the page is busy again while it
+  applies it. The harness saw the page idle between the two and then clicked
+  Markets, whose button the busy page had just disabled. Such a click does
+  nothing and reports no error, and the scenario did not check that it had left
+  the Blotter. Its next step, another user, made the details ask about the risk
+  setup's edits, and nothing answered.
+- **The question outlived the edits it asked about.** Running the report takes the
+  setup's edits, but the question stayed open, and the details refuse every other
+  request while one is open, without saying so. A person who runs the report
+  instead of answering met the same.
+
+Both are corrected. The details withdraw their question about unsaved edits once
+there are none to lose, and the page says that the move it was asked for was not
+made, without claiming that edits were kept. The harness's click, field change and
+submission wait while a busy page keeps their target out of reach, and are made in
+the evaluation that finds it within reach. The risk scenario checks that it reached
+Markets, presses the ladder row through the harness, and has a new step that asks to
+switch user and runs the report instead of answering. One step of the PPA scenario
+edits a field that a held read keeps disabled; it now makes that edit directly.
+
+The original scenario, stopped after its click on Markets, lost that click in 1 of
+21 runs on an otherwise idle machine, where the update followed the recording by a
+median of 6 ms (5–54 ms), and in 4 of 20 runs with 14 CPU-bound processes competing
+on 14 cores (median 16 ms, 7–89 ms). With the update held and released just before
+the click, so that the click always met the busy page:
+
+| Page | Scenario and harness | Result |
+| --- | --- | --- |
+| before | before | stopped at the ladder row, as on 14 December |
+| before | after | the new step failed: the question was still open after the run |
+| after | before | the ladder row opened; a later step stopped, as the user had not been switched |
+| after | after | all 111 checks of the scenario passed |
+
+Beside four lanes of other checks, 30 of 30 runs of the changed scenario opened the
+ladder row; in 5 of them the click on Markets met the busy page and waited. Run
+against the code before the change, 3 of the 16 checks of the details pane and 2 of
+the 35 of the harness failed; all pass after it.
+
+On 15 December 2026 the complete web suite passed (3,008 checks). The complete
+runner requires Node 24.22.0, which this machine does not have, so all 81 of its
+commands that drive a browser were run from its own list, in four concurrent
+checkouts on a machine busy with other work. 72 passed, among them the standard run
+(2,989 checks), the durable PPA bookings (384) and the isolated risk suite (432). Of
+the other nine, three had passed every check and then could not confirm in time that
+Chrome had exited, and six stopped at a time limit. Rerun two at a time, eight of the
+nine passed. The ninth, the context header's suite, stops at times where it recovers
+from a failed Apply, and did so before this change: in alternating runs
+`origin/master` stopped there in 4 of 8 and the change in 4 of 7.
+
+Those runs were over `master` `9c14fc42`. Over `88ee016e`, which changes how the
+workspace opens, the web suite (3,015 checks), the standard run (3,006) and the
+isolated risk suite (432) passed on the same day.
+
+Environment: macOS 27.2.1 arm64 with 14 cores, .NET SDK 10.0.402, Node 24.22.3,
+stock PostgreSQL 19.0 and Chrome for Testing 158.0.8127.88; the web suite used
+Google Chrome 159.0.8154.59.
+
+The forced order holds one answer of the server at one moment. An action that a
+scenario makes through its own evaluation does not wait, and other browsers remain
+unchecked.
+
 ## Audited interval series
 
 Phase A of the PPA design (D173) is checked in five layers, all on synthetic data in
@@ -14230,6 +14566,170 @@ Not run: full `tools/check_all.py`, Docker release qualification, hosted Linux
 CI and production deployment. Increment 7, Increment 8 Slices 8B–8C and
 production activation remain future work.
 
+## Core and product modules Stage 1 Power pilot (D570, 2026-12-08)
+
+Implemented on PR branch `feat/core-product-modules-stage1-power` (rebased onto
+`origin/master` `5afc6b2` after Stage 0 PR #543 / #554 merged). Following owner
+direction on 2026-12-07 to extract **Power** first ahead of remaining ISO
+slices, Stage 1 introduces the Core backend and web product-module registries,
+isolates all 9 Power families (including ISO FTR obligations, ISO FTR options,
+ISO ARRs, dashboard `power_tools`, and ISO FTR credit margin methodologies)
+behind them with unchanged wire JSON, HTTP routes, error codes,
+`[EconomicDefinition]`/`[IdentityField]` tags, DOM IDs and financial
+calculations, and ratchets `power` coupling baselines in
+`docs/module-ownership.json` to zero.
+
+Independent adversarial review over the Stage 1 extraction audited HTTP route
+parity, permissions, body limits, error mapping, `AgentTools` scope
+enforcement, `OpenEtrm.MarketData` `[EconomicDefinition]`/`[IdentityField]`
+contracts, `CustomCurves`, and `web/` lifecycle/CSS/tile ordering, and surfaced
+issues that were fixed and covered by regression checks on this branch:
+
+- Fixed `PpaPositionContribution` to reuse `TradePositionFacts` parsing helpers
+  (`RequiredText`, `RequiredId`, `Integer`, `Utc`), handling PostgreSQL
+  `to_jsonb` numeric `quantity` values cleanly, preserving exact ISO-8601 `"O"`
+  `deliveryFrom`/`deliveryTo` formatting, and rejecting `Guid.Empty` and
+  signed/whitespace integer strings with `position_facts`.
+- Removed dead `TradeReads.PpaTrade`/`PpaBook` wrappers (D541) and replaced
+  `.FirstOrDefault()` multi-module lookups with explicit `SingleCollectionJob()`,
+  `SingleActualPriceSource()` and `SingleSchedulePreview()` ambiguity guards.
+- Restored exact `PortfolioValuation` `evidence` ordering parity via explicit
+  `EvidenceOrder` and `AfterSwaps` splitting on `IProductValuationContribution`,
+  removed duplicate `ValidateHeatRateSource` from `PortfolioValuation`, and
+  routed `RiskJobs` policy validation through `ValuationContributions`.
+- Scoped `BlotterRun.Units` worker-bounded overlap detection strictly to runs
+  preceding `options` and restored the exact `/power-location-bindings` refusal
+  message in `PowerRoutes`.
+- Completed Core/Power symmetry by moving `power_tous`/`delivery_prices`
+  assistant operations (and `NeedsFinancialContext` for `power/*`) into
+  `PowerAssistantOperations`, moving `rec_inventory`, `physical_power`,
+  `iso_markets`, `iso_auctions`, and `blotter_iso_ftr` into
+  `powerWebModule.assistantPages`, moving `iso_markets` reference section
+  metadata, `power_tools` dashboard widget config, Power mark-note descriptions
+  and ISO FTR GET read patterns into the Power module, reconciling
+  `modules.power` families/codes in `docs/module-ownership.json`, adding full
+  backend/web duplicate-key and `-page` suffix validation, and aligning
+  `web/build.mjs` module-page HTML splice indentation.
+
+Verified checks on this branch after rebase onto `5afc6b2`:
+
+- `python3 tools/check_module_boundaries.py --require-zero power --summary`
+  exited 0: `power` reached `0` shared backend mentions (down from 94), `0`
+  shared web mentions (down from 20), `0` cross-module backend references (down
+  from 1), and `0` cross-module web references (`0` `OpenEtrm.Shared`
+  violations; `gas` cross-module backend also dropped `7 -> 0`), covering all
+  9 Power families and all 18 Power product/page codes.
+- `.NET` Release builds (`OpenEtrm.Shared.Checks`, `OpenEtrm.MarketData.Checks`,
+  `OpenEtrm.Api.Checks`, `OpenEtrm.Worker`; built via local `.NET 10.0.115`
+  without modifying tracked `global.json`): 0 warnings, 0 errors.
+- Managed check suites run directly from repository root:
+  - `OpenEtrm.Shared.Checks.dll`: passed (11 user time conversion and retained
+    clock checks).
+  - `OpenEtrm.MarketData.Checks.dll`: passed (888 managed core checks,
+    including P48A/B/C/D, ISO FTR Slice 3, and regional foundations).
+  - `OpenEtrm.Api.Checks.dll` (default suite plus `--product-modules`,
+    `--dashboard-layout`, `--iso-ftr`, `--iso-topology`, `--power-hedge`,
+    `--structured-power`, `--position-facts`, `--ppa-limits`,
+    `--ppa-blotter-admission`, `--fx-reporting-selection`, `--schedules`,
+    `--assistant-prompts`, `--instrument-side-presentation`,
+    `--currency-contracts`): all 15 suites passed, including expanded
+    `ProductModuleRegistryChecks` (order-independence, duplicate/ambiguity
+    refusal including dashboard widgets and margin methodologies,
+    `PpaPositionContribution.ParseBindingFact` numeric/UTC `"O"` regression,
+    all 9 Power families, valuation `AfterSwaps` ordering, and `power_tous`/
+    `delivery_prices`/`ppa` assistant operation checks).
+- Web client (`web/`):
+  - `npm run build` (`tsc && node build.mjs`): 0 errors.
+  - `npm test`: **1,971 passed**, 0 failed, 0 cancelled (957 browser-only tests
+    skipped in headless Node).
+  - Headless Chromium (`CHROME_BIN=/opt/ms-playwright/chromium-1255/chrome-linux64/chrome`):
+    **107/107 passed, 0 failed, 0 skipped** across all 22 test files:
+    `power-product-browser`, `ppa-editor-browser`, `ppa-schedule-rows-browser`,
+    `rec-forward-browser`, `rec-inventory-browser`, `structured-power-browser`,
+    `structured-power-composition-browser`, `iso-ftr`, `iso-ftr-slice3`,
+    `fx-trade-browser`, `fx-workspace-browser`, `dashboard-view-browser`,
+    `startup-screen-browser`, `position-panel-browser`,
+    `position-panel-actions-browser`, `price-authoring-browser`,
+    `reference-index-publications-browser`, `assistant-authorization-browser`,
+    `assistant-selection-browser`, `assistant-browser-catalog`,
+    `workspace-layout-browser`, and `product-modules`.
+- Python repository suite (`python3 -m unittest discover -s tests -p 'test_*.py'`):
+  **435/435 tests passed (OK)** (including `tests/test_module_boundaries.py`
+  and `tests/test_decision_numbers.py`).
+- Pinned `uv run --locked ruff check`, `uv run --locked ruff format --check`,
+  and `uv run --locked ty check --output-format concise` passed with 0 findings
+  on `tools/check_module_boundaries.py` and `tests/test_module_boundaries.py`.
+- `git diff --check` passed.
+
+Not run: disposable PostgreSQL 19 HTTP/storage/upgrade previews
+(`tools/check_all.py`; PostgreSQL 19 is not installed in this VM), remaining
+non-Power Chromium browser tests, risk-benchmark before/after comparison
+(`docs/risk-benchmark.md`), and hosted Linux CI — all remain required
+integration gates before merging. Stages 2–6 (`lng`, `crude`, installation
+activation including static HTML/nav/desk gating and build-time module
+filtering, `gas`, and optional Stage 6 separate assemblies) remain pending.
+### Stage 1 Power pilot merged with `master` `19a400cb` (D570, 2026-12-10)
+
+`master` gained ISO virtuals and UTC (D574, PR #560), extrinsic gas storage
+(D576, PR #564), the ISO markets screen (PR #568) and the real-asset screens
+(PR #569) after this branch was written. Merging `master` (with sign-off)
+ported them onto the module boundary instead of back into Core:
+
+- **ISO virtuals become the tenth Power family.** `IsoVirtualFamily` registers
+  its Blotter run (order 160, after ISO ARRs), position facts and risk trade
+  choices (`security.iso_virtual_position_scope`), valuation loading (evidence
+  order 70, after ISO ARRs, matching `master`'s order), the DART measure label,
+  `iso_virtual_*` error mapping, 4 MiB award import/book body limits and
+  `MapIsoVirtuals`, all in `src/OpenEtrm.Api/Power/`. The web Power manifest
+  adds the `VIRTUAL` desk descriptor, the `ISO virtual DART P&L` tile, the
+  `DA cleared & RT floating` mark note, the `iso/virtuals/book` pending command,
+  the saved-trade assistant page and the position-detail reader.
+- **Extrinsic gas storage stays in Core** (gas is not yet extracted): its
+  curve-mark convention, curve and surface bindings, measure label, desk tile
+  (`Storage extrinsic PV`), split PV chart and mark note are re-applied to the
+  Core files the module refactor rewrote.
+- **Real-asset screen styles** for operating facilities and heat-rate call
+  exercises move to `web/src/modules/power/styles.css`; the gas storage,
+  transport and facility styles stay in `web/src/app.css`.
+- The Power position-detail reader loads `heat-rate-call-view.js` on use,
+  because that view now draws a data grid that needs a browser document and the
+  module registry must stay importable without one.
+
+Verified on the merged tree: `tools/check_module_boundaries.py --require-zero
+power` exits 0 (`power` 0 / 0 / 0 / 0); `.NET` Release builds of the API,
+Worker and every check project with 0 warnings and 0 errors; 889 managed core
+checks; `OpenEtrm.Api.Checks` default, `--product-modules` (10 families and
+valuation order), `--schedules`, `--iso-topology`, `--iso-ftr`,
+`--power-hedge`, `--structured-power`, `--position-facts`, `--ppa-limits`,
+`--ppa-blotter-admission`, `--fx-reporting-selection`, `--assistant-prompts`,
+`--currency-contracts`, `--dashboard-layout` and
+`--instrument-side-presentation`; 61 shared temporal checks; web `npm run
+build` and `npm test` (2,990 passed, 0 failed); Python repository suite (486
+tests OK). PostgreSQL and browser suites run in CI.
+
+### Stage 1 Power integration with thermal and battery valuation (2026-12-13, PR #557)
+
+The Power module registers the supplied-plan, thermal toll and battery
+measures on one operating-right family. Their summaries and market charts
+stay separate. Each operating valuation contributes its selected measure,
+surface bindings and curve volatility inputs to portfolio and worker reads.
+For PPAs, the close collects interval discount evidence after pricing has
+resolved the payment inputs.
+
+With the curves-load changes in #562, the migration order is curves (0541),
+thermal (0542) and battery (0543). The grouped reference reader checks
+the optional tables registered by modules. It remembers table presence
+per database and checks again for missing tables after an upgrade.
+It keeps the caller's visibility checks on shared reference data.
+
+On the integration branch, the module guard passed with all four Power counts
+at zero. The registry, thermal and battery API checks passed. Both extrinsic
+checks passed against disposable PostgreSQL databases, including retained
+reads, authorization refusals, policy replay and queued risk results. The
+web build and 165 focused tests passed, including a regression check that
+only an authorized working view offers DART determination. The boundary,
+decision-number and roadmap suites passed all 33 tests.
+
 ### F5 operational landed-cost workspace components and assistant parity (D573) — 2026-12-08
 
 Implemented on branch `crude-parcel-cost-f5` (migrations
@@ -14524,5 +15024,266 @@ Workbench UI; all 38 were fixed and verified with regression checks.
 
 Not run: full `tools/check_all.py`, Docker release qualification, hosted Linux
 CI (including pinned Node `24.22.0` `Feature video` workflow) and production
-deployment. Increment 8 Slice 8C (Extrinsic Power Tolling) and production
-activation remain future work.
+deployment. Increment 8 Slice 8C (Extrinsic Power Tolling) is recorded below;
+production activation remains future work.
+
+### Extrinsic thermal power tolling (D577)
+
+- **Managed build & domain/API checks (`dotnet build` 0 warnings / 0 errors across
+  `OpenEtrm.Api`, `OpenEtrm.Worker`, `OpenEtrm.MarketData`,
+  `OpenEtrm.MarketData.Checks` and `OpenEtrm.Api.Checks`):**
+  - `OpenEtrm.MarketData.Checks --thermal-toll-extrinsic`: 7/7 passed — explicit
+    stochastic model selection (`thermal_toll_2f_lattice_dp_v1`,
+    `thermal_toll_2f_lsmc_v1`, `thermal_toll_1f_spark_lattice_dp_v1`) & strict
+    parameter validation with zero silent defaults, `ThermalTollExtrinsicInstrument`
+    (`ThermalTollExtrinsicSide` + optional `ThermalTollAccessFeeSide`) D417
+    composition & `InstrumentIdentityMap.Retain` deduplication (including
+    `FeeCurrency`, `SuppliedDispatchIdentities`, and upfront access-fee
+    `ValuationTimeDependency.To` boundary), unconstrained single-hour Margrabe
+    analytical parity including high mean-reversion asymmetry ($\alpha_P=20$,
+    $\alpha_F=1$, $\rho=0.80$, $<0.5\%$) and ATM Power Gamma parity ($<8\%$ at
+    `$0.50` and `$0.10` bumps), exact constrained parity (`MinimumOutput ==
+    MaximumOutput > ShutdownMaximumOutput` forced-online `-12,000` check and
+    anchored dispatch ladder levels), negative spark spread handling with
+    strictly positive forwards and `thermal_toll_extrinsic_price` refusal on
+    non-positive forwards across all three models, independent out-of-sample
+    antithetic LSMC repeatability, and shared `ConnectedScenario` + `RiskEngine`
+    Power/Fuel Delta, Gamma, Euler-additive monthly bucket Vegas, ATM listed
+    surface parity, and Joint Vanna/Volga.
+  - Regression: `OpenEtrm.MarketData.Checks --gas-storage-extrinsic` (8/8 passed).
+  - `OpenEtrm.Api.Checks --thermal-toll-extrinsic`: 4/4 passed (and
+    `--gas-storage-extrinsic` regression: 4/4 passed) — closed policy/evaluation
+    request validation, canonical D238 serialization,
+    `thermal_toll_extrinsic_present_value` measure metadata, and plain-language
+    refusal mapping.
+- **Native PostgreSQL 19 migration & SQL checks:**
+  - `tools/check_thermal_toll_extrinsic.py --pg-bin /usr/lib/postgresql/19/bin`:
+    5/5 passed — `0542_thermal_tolling_extrinsic_valuation.sql` closed tables,
+    RLS, `openetrm_security_owner` ownership, `trading.thermal_toll_require_scope`
+    (`ReadPhysical` + operating scope) on every entry/exit,
+    `security.read_thermal_toll_facility` runtime/battery/worker-lease boundary,
+    zero fabricated defaults on existing thermal tolls, invalid/started/viewer
+    refusals, all 4 policy modes with D238 same-head no-op, `effective_at`
+    conflict check, `A->B->A` reversion, stale optimistic locking, D375
+    historical knowledge cutoffs, paged history, and immutability triggers.
+- **Live HTTP + PostgreSQL 19 + risk worker qualification:**
+  - `tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --no-build --check --thermal-toll-extrinsic-check`:
+    19/19 passed — 4 extrinsic model descriptors & static supplied-plan baseline
+    without fabricated policy, `422 thermal_toll_extrinsic_marks` refusal when
+    curve volatility/correlation marks are absent, editor recording of monthly
+    `local_power_all_in` / `local_gas` volatilities and power–fuel correlation,
+    all 3 stochastic models (`thermal_toll_2f_lattice_dp_v1`,
+    `thermal_toll_2f_lsmc_v1`, `thermal_toll_1f_spark_lattice_dp_v1`) with
+    decomposition, 24 expected hourly intervals, Power/Fuel Delta/Gamma &
+    monthly Vegas, `POST /physical/power-trades/valuation-policy` rev 1 with
+    viewer 403 / D238 replay / status / conflict / stale 409,
+    `/physical/power-trades/get` + `/trading/position` + `/trading/blotter` +
+    retained-context `/physical/power-trades/extrinsic` (`includeGreeks: true`)
+    parity on `thermal_toll_extrinsic_present_value` (`Thermal toll extrinsic
+    PV`), `approver` explicit `direct_curve_marks_v1` bindings, `risk`
+    `portfolio/risk/catalog` & `portfolio/risk` Power + upstream `gas_basis`
+    Delta/Gamma + monthly Vegas + Joint Vanna/Volga, queued `RiskWorker`
+    bit-for-bit parity across sensitivity and Joint jobs, and 5-revision
+    lifecycle ending in explicit `thermal_toll_supplied_plan_v1` reversion.
+  - Regression: `tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --no-build --check --gas-storage-extrinsic-check`
+    (14/14 passed, including full migration/upgrade checks and queued
+    `RiskWorker` replay).
+- **Workbench UI & feature video flow (`npm --prefix web run build`, unit &
+  headless Chrome browser tests, and
+  `tests/browser/record-thermal-toll-extrinsic.mjs`):**
+  - 92/92 passed across `web/tests/thermal-toll-extrinsic.test.mjs`,
+    `web/tests/thermal-toll-extrinsic-browser.test.mjs`,
+    `web/tests/gas-storage-extrinsic.test.mjs`,
+    `web/tests/gas-storage-extrinsic-browser.test.mjs`, and
+    `web/tests/desk-model.test.mjs`, verifying zero silent defaults, plain
+    practitioner labels (`act_365_fixed_instant_v1` → `Actual/365 Fixed`),
+    preserved `X-OpenETRM-Read-References` symbols on retained-context calls,
+    horizontal grid containment inside `#position-details-view`, expected hourly
+    dispatch SVG chart, Power/Fuel Greeks & monthly vega ladder, hoisted
+    `PendingCommand` remount recovery, paginated policy history with live
+    display-timezone refresh, verbatim audit UUIDs, and Blotter `Extrinsic PV`
+    separation.
+  - Full-stack browser acceptance & feature video flow
+    (`tests/browser/thermal-toll-extrinsic-flow.mjs` +
+    `tests/browser/record-thermal-toll-extrinsic.mjs` against disposable
+    PostgreSQL 19 + `OpenEtrm.Api` + headless Chrome `1440×1000`, encoded via
+    `record_feature_video.encode()`): 7/7 assertions passed, producing a 66.8s
+    H.264 + `mov_text` recording verified frame-by-frame across all 10 narrated
+    steps (run locally on VM Node `v22.23.5`; GitHub Actions `Feature video`
+    runs pinned Node `24.22.0` from `.node-version`).
+- **Repository Python checks, Stage 0 boundaries (D570) & static hygiene:**
+  `python3 -m unittest discover -s tests` (467/467 passed, including
+  `test_roadmap.py`, `test_check_all.py`, `test_migration_identity.py`,
+  `test_module_boundaries.py`, `test_feature_video.py`, and
+  `test_feature_evidence.py`), `tools/check_standalone.py`,
+  `tools/check_deployment.py`, `tools/check_module_boundaries.py --summary` (0
+  violations), and `git diff --check`; pinned `uv run --locked ruff check`,
+  `ruff format --check`, and `ty check --output-format concise` passed with zero
+  diagnostics on all new Python files and all changed lines/ranges in modified
+  Python files.
+
+Two independent adversarial reviews (Numerics/Risk and SQL/API/UI) plus live
+full-stack browser video qualification identified 23 findings across lead-window
+correlation attenuation and quadrature Gamma accuracy, out-of-sample LSMC
+evaluation, positive-forward enforcement under relative log-return marks,
+`MinimumOutput == MaximumOutput > ShutdownMaximumOutput` forced-online parity,
+anchored dispatch levels, `DeterministicBinary64` / Marsaglia polar /
+`CanonicalSum` numerics, upfront fee `ValuationTimeDependency.To`, `FeeCurrency`
+and `SuppliedDispatchIdentities` identity fields, `openetrm_risk_worker`
+facility materialization (`security.read_thermal_toll_facility`), `ReadPhysical`
+scope fencing, D238 `effective_at` conflict detection, `position-window.ts`
+operation allowlist, `retained-side-trade-view.ts` read-reference proof
+forwarding, `#position-details-view` horizontal grid containment, and
+`act_365_fixed_instant_v1` display labeling; all 23 were fixed and verified with
+regression checks.
+
+Not run: full `tools/check_all.py`, Docker release qualification, hosted Linux
+CI (including pinned Node `24.22.0` `Feature video` workflow) and production
+deployment. Increment 8 Slice 8D (Extrinsic Battery Storage Optimization) is
+recorded below; started-term metered thermal dispatch lifecycle,
+correlation-shock axes in `RiskEngine`, and production activation remain future
+work.
+
+### Extrinsic battery storage optimization (D579)
+
+- **Managed build & domain/API checks (`dotnet build` 0 warnings / 0 errors across
+  `OpenEtrm.Automation`, `OpenEtrm.Shared`, `OpenEtrm.MarketData`,
+  `OpenEtrm.Rates`, `OpenEtrm.Api`, `OpenEtrm.Worker`,
+  `OpenEtrm.MarketData.Checks` and `OpenEtrm.Api.Checks`):**
+  - `OpenEtrm.MarketData.Checks --battery-extrinsic`: 9/9 passed — explicit
+    stochastic model & cycling degradation selection
+    (`battery_1f_ou_lattice_dp_v1`, `battery_2f_lsmc_v1`,
+    `battery_rolling_intrinsic_spread_v1`, plus `none_v1` and
+    `linear_throughput_v1` in `deduct_from_pv` and `dispatch_hurdle_only`
+    modes) with zero silent defaults, `BatteryExtrinsicInstrument`
+    (`BatteryExtrinsicSide` + optional `BatteryAccessFeeSide`) D417 composition
+    and `InstrumentIdentityMap.Retain` deduplication, exact physical parity
+    with `BatteryOperatingPlans` (asymmetric AC efficiencies $\eta_c, \eta_d$,
+    availability derating, terminal SoC bounds, cumulative grid-throughput cap),
+    1F OU lattice DP negative realized price support and `battery_extrinsic_correlation`
+    refusal on distinct curves with $\rho \ne 1$, 2F short/long antithetic
+    out-of-sample LSMC seed repeatability and scale invariance, Rolling
+    Intrinsic two-phase physically capacity-conserving spread option basket
+    parity, adversarial numerics regressions (cross-month `dfVar` degradation
+    discounting parity across all 3 models, 96-interval $\alpha = 0$ OU
+    martingale, interior throughput-grid exact-hit reachability, empty/net-fill/
+    throughput-capped conservation checks, cancelling 2F LSMC refusal), and
+    shared `ConnectedScenario` + `RiskEngine` Power Delta, Gamma, Euler-additive
+    monthly bucket Vegas, ATM listed-surface parity, and Joint Vanna/Volga.
+  - Regressions: `OpenEtrm.MarketData.Checks --thermal-toll-extrinsic` (7/7
+    passed) and `--gas-storage-extrinsic` (8/8 passed).
+  - `OpenEtrm.Api.Checks --battery-extrinsic`: 4/4 passed (and
+    `--thermal-toll-extrinsic` regression: 4/4 passed) — closed policy and
+    evaluation request validation (including cancelling 2F LSMC refusal),
+    canonical D238 serialization, `battery_extrinsic_present_value` measure
+    metadata, and plain-language refusal mapping including
+    `battery_extrinsic_correlation`.
+- **Native PostgreSQL 19 migration & SQL checks:**
+  - `tools/check_battery_extrinsic.py --pg-bin /usr/lib/postgresql/19/bin`:
+    5/5 passed — `0543_battery_extrinsic_valuation.sql` closed tables, RLS,
+    `openetrm_security_owner` ownership, shared `pg_advisory_xact_lock(730849102)`,
+    `trading.battery_require_scope` (`ReadPhysical` + operating scope),
+    `security.read_battery_facility` runtime/thermal/worker-lease boundary,
+    zero fabricated defaults on existing battery rights, invalid/started/viewer/
+    cancelling-2F-LSMC refusals, all 4 policy modes with D238 same-head no-op,
+    `effective_at` conflict check, `A->B->C->A` reversion, stale optimistic
+    locking, D375 historical knowledge cutoffs, paged history, and immutability
+    triggers.
+- **Live HTTP + PostgreSQL 19 + risk worker qualification:**
+  - `tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --no-build --check --battery-extrinsic-check`:
+    15/15 passed — 4 extrinsic model descriptors & static supplied-plan baseline
+    without fabricated policy, thermal-kind refusal, `422 battery_extrinsic_marks`
+    before volatility marks exist, `422 battery_extrinsic_policy` on
+    `throughputLevels=1` for a capped battery, all 3 stochastic models with
+    positive extrinsic PV, 24 intervals, replicating spread basket, degradation
+    separation, and interactive Greeks, retained-context `includeGreeks=true`
+    bit-for-bit parity, viewer 403 / D238 replay / status / conflict / stale
+    409 / same-head no-op, `/physical/power-trades/get` + `/trading/position` +
+    `/trading/blotter` parity on `battery_extrinsic_present_value` (`Battery
+    extrinsic PV`), `portfolio/risk/catalog` & `portfolio/risk` Power Delta/Gamma
+    + monthly Power Vega + Joint Vanna/Volga, queued `RiskWorker` bit-for-bit
+    replay parity, and 5-revision lifecycle ending in explicit
+    `battery_supplied_plan_v1` reversion.
+  - Regression: `tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --no-build --check --thermal-toll-extrinsic-check`
+    (19/19 passed, including queued `RiskWorker` replay).
+- **Workbench UI & feature video flow (`npm --prefix web run build`, unit &
+  headless Chrome browser tests, and
+  `tests/browser/record-battery-extrinsic.mjs`):**
+  - 106/106 pure Node tests passed (`web/tests/battery-extrinsic.test.mjs`,
+    `web/tests/thermal-toll-extrinsic.test.mjs`,
+    `web/tests/gas-storage-extrinsic.test.mjs`, `web/tests/desk-model.test.mjs`,
+    `web/tests/summary-strip.test.mjs`) and 11/11 headless Chrome browser tests
+    passed (`web/tests/battery-extrinsic-browser.test.mjs`,
+    `web/tests/thermal-toll-extrinsic-browser.test.mjs`,
+    `web/tests/gas-storage-extrinsic-browser.test.mjs`,
+    `web/tests/structured-power-trades.test.mjs`), verifying zero silent
+    defaults, strictly 3-segment additive PV waterfalls with separate cycling
+    wear footnotes, keyboard- and click-accessible crosshair inspection HUDs
+    (with zero legacy transparent hover rects on Gas Storage), dual-curve
+    charge/discharge price rendering, side-by-side session model comparison
+    boards, prefixed Operating Facilities saved-trade panels (`#opfac-*`) with
+    pending-command switching locks, hoisted `PendingCommand` remount recovery,
+    paginated policy history with live display-timezone refresh, verbatim audit
+    UUIDs, and Blotter `Battery extrinsic PV` isolation.
+  - Full-stack browser acceptance & feature video flow
+    (`tests/browser/battery-extrinsic-flow.mjs` +
+    `tests/browser/record-battery-extrinsic.mjs` against disposable PostgreSQL
+    19 + `OpenEtrm.Api` + headless Chrome `1440×1000`, encoded via
+    `record_feature_video.encode()`): 8/8 assertions passed, producing a 61.77s
+    H.264 + `mov_text` recording verified frame-by-frame across all 10 narrated
+    steps (run locally on VM Node `v22.23.5`; GitHub Actions `Feature video`
+    runs pinned Node `24.22.0` from `.node-version`).
+- **Repository Python checks, Stage 0 boundaries (D570) & static hygiene:**
+  `python3 -m unittest discover -s tests` (468/468 passed, including
+  `test_roadmap.py`, `test_check_all.py`, `test_migration_identity.py`,
+  `test_module_boundaries.py`, `test_feature_video.py`, and
+  `test_feature_evidence.py`), `tools/check_standalone.py`,
+  `tools/check_deployment.py`, `tools/check_module_boundaries.py --summary` (0
+  violations), and `git diff --check`; pinned `uv run --locked ruff check`,
+  `ruff format --check`, and `ty check --output-format concise` passed with zero
+  diagnostics on all new Python files and all changed lines/ranges in modified
+  Python files.
+
+Two independent adversarial reviews (Numerics/Risk and SQL/API/UI) identified
+findings across two-phase capacity-conserving Rolling Intrinsic spread
+allocation and split `dfVar` discounting, 1F OU lattice DP epoch-time exact
+$\alpha = 0$ martingales and `battery_extrinsic_correlation` refusal, 2F LSMC
+scale-invariant weight normalization, cancelling-factor rejection, hoisted
+Cholesky regression and `CancellationToken` propagation, interior throughput
+grid snapping, `0543` `pg_advisory_xact_lock(730849102)` parity,
+`operating_position_unavailable` refusal mapping on battery routes, strictly
+3-segment additive waterfall + wear footnote, keyboard-accessible crosshair HUD
+and legacy Gas Storage hover-rect removal, Operating Facilities `opfac-` DOM ID
+isolation and unconfirmed-command switching locks, and dual-curve price/unit
+rendering; all findings were fixed and verified with regression checks.
+
+Not run: full `tools/check_all.py`, Docker release qualification, hosted Linux
+CI (including pinned Node `24.22.0` `Feature video` workflow) and production
+deployment. ISO ancillary reserve co-optimization (coupled to ISO Slice 6),
+started-term metered battery dispatch lifecycle, non-linear cycle-life/rainflow
+degradation, correlation-shock axes in `RiskEngine`, and production activation
+remain future work.
+
+### Composed gas header read by key — 2026-12-11
+
+The `gas` group's "gas payment entries, named index pricing and exercise rights"
+check failed on hosted CI with `503 request_cancelled` from
+`portfolio/risk/catalog` at the 15 s request limit (five runs on 10 and 11
+December). Local measurement on macOS on Apple silicon, PostgreSQL 19.0,
+synthetic data, with statement and plan logging added for the measurement only:
+
+- **Before:** the catalog request for two trades took 2.2 to 2.4 s alone and
+  5.1 s beside the browser checks. It ran 399 statements; the composed gas
+  header read ran six times at about 250 ms each (1.5 s). Its plan under the
+  runtime role scanned every gas instrument of the catalog, under its row
+  policies, once for each of the catalog's 31 trades: 213,564 buffer hits for
+  one row. As the owner the same statement took 1.4 ms.
+- **After** stating the wanted trade and instrument keys on `trading.trades` and
+  `trading.gas_instruments`: the header read took 17 to 21 ms (67.6 ms at most
+  across the check's 160 calls) and the request 0.74 s.
+- `tools/run_preview.py --check --gas-exercise-check --gas-pricing-check
+  --browser-check` passed in 215 s (343 s before).
+
+No new automated check: the registered check above is the one that fails, and
+only under runner load. Not run: hosted CI, `OpenEtrm.Api.Checks`, and the other
+groups. The header read still runs six times in one catalog request.

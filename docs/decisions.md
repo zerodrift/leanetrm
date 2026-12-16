@@ -608,7 +608,7 @@ remaining bounds are recorded with the executable consumers in the linked contra
 
 | D418 | Publish ordinary final point TraderMarks independently of trade adoption | Exact source/point, business and knowledge coordinates, explicit signed values and predecessor controls. Genuine observations and native receipts implement D238; optional input reconstruction cannot prevent or undo publication. [Contract](point-trader-marks.md). The combined facility, certificate and financial Transport baseline passes native, managed, populated-upgrade and actual browser checks. Subsequent Side alignment and release remain open. |
 | D541 | One current implementation, explicit upgrade paths and preserved business meaning | Owner requirement, 2026-12-05. `master` keeps one current implementation: a change removes what it replaces, in the same change by default or in a release it names, and an earlier financial contract version or implementation stays only as a listed supported version; earlier versions that predate D541 stay on the plan's list until a change of their own deals with them. Each breaking change ships its transition, or its release declares the transition unsupported and says what an installation does instead. A migration or one-time upgrade tool converts stored data where the old contract establishes the answer, preserving terms, identities, effective times and knowledge history, and otherwise refuses with a path to resolve it. Evidence stays as recorded. Supported transitions that affect stored business data are checked on populated disposable databases. Only the latest release receives fixes today, and a tag preserves source, not maintenance. Retained results stay unchanged. [Details](#d541--one-current-implementation-explicit-upgrade-paths-and-preserved-business-meaning) |
-| D570 | Structure products as compile-time modules behind one core contract, one schema and one release; enforce Stage 0 boundary guards | Owner direction, 2026-12-07; Stage 0 merged on `master` in PR #554 (Stages 1–6 remain pending). Adopts Approach B of [core and product modules](superpowers/specs/2026-12-05-core-and-product-modules-design.md): four compile-time modules (`lng`, `crude`, `power` including RECs and ISO topology/LMP/auctions, `gas`) built into one host, one version, one schema and one release; two activation states only (an inactive module registers no readers and refuses startup if it holds booked trades); delivery order Stage 0 guard -> LNG pilot -> Crude (before F4–F11) -> Activation -> Power -> Gas -> Stage 6 project split only when an outside-repo module is needed. Stage 0 checks in `docs/module-ownership.json`, `tools/check_module_boundaries.py` and `tests/test_module_boundaries.py` enforce `OpenEtrm.Shared` isolation, migration `-- module:` headers (`> 0523`), SQL direction rules, and non-rising coupling baselines. [Details](#d570--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards) |
+| D570 | Structure products as compile-time modules behind one core contract, one schema and one release; enforce Stage 0 boundary guards and Stage 1 Power module extraction | Owner direction, 2026-12-07; Stage 0 merged on `master` in PR #543 / #554, Stage 1 Power pilot implemented on branch `feat/core-product-modules-stage1-power` (Stages 2–6 remain pending). Adopts Approach B of [core and product modules](superpowers/specs/2026-12-05-core-and-product-modules-design.md): four compile-time modules (`lng`, `crude`, `power` including RECs and ISO topology/LMP/auctions/FTR/ARR, `gas`) built into one host, one version, one schema and one release; two activation states only (an inactive module registers no readers and refuses startup if it holds booked trades); delivery order updated by owner on 2026-12-07 to Stage 0 guard -> Stage 1 Power pilot (ahead of remaining ISO slices) -> Stage 2 LNG -> Stage 3 Crude (before F5–F11) -> Stage 4 Activation -> Stage 5 Gas -> Stage 6 project split only when an outside-repo module is needed. Stage 0 checks in `docs/module-ownership.json`, `tools/check_module_boundaries.py` and `tests/test_module_boundaries.py` enforce `OpenEtrm.Shared` isolation, host composition boundaries, migration `-- module:` headers (`> 0534`), SQL direction rules, and non-rising coupling baselines; Stage 1 extracts all 10 Power families behind the Core backend and web `ProductModuleRegistry` contracts with `power` baselines ratcheted to `0 / 0 / 0 / 0`. [Details](#d570--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards) |
 
 ### Nested custom-curve previews (D193 and D302)
 
@@ -4119,6 +4119,38 @@ calendars or exchange execution eligibility. Those consumers require their own
 explicit contracts and checks. Private operational seed data is not part of this
 repository.
 
+Amended 2026-12-10: a gas composition's location forecast is qualified, for
+coverage and unit, only for the days whose prices a valuation still reads from
+it, not for every day of its term. A forecast curve that selects contract
+positions under the context rolls forward as contracts expire. An ended gas day
+whose payment no longer needs a forecast reads none, so a curve that has rolled
+past that day, or has no live contract left, remains the trade's binding. Before
+this, a gas Blotter read failed for the whole workspace with `custom_projection`
+as soon as one held trade's earliest month left its curve. Undelivered days,
+fixed or not (D360), and payment days whose fixing is not yet published in the
+context still need coverage; booking without a valuation still qualifies every
+day.
+
+The same rule applies to the two other places that qualified a forecast over
+its whole term. Swap observation options qualify a custom projection only for
+the observations whose fixing is not yet due at the context, as the price
+selector reads them. When every fixing is due the projection prices nothing:
+options then still qualify the reference itself under the context (a visible
+published version, its outputs' unit and any single output position) but not
+its delivery coverage, so an absent or malformed reference is still refused.
+The gas ticket's forecast choice requires coverage only for the gas days of
+the term not yet ended at the context, for the physical forecast and for an
+indexed payment's forecast alike. The ticket does not read payment fixings, so
+for an indexed payment this is an approximation in both directions: an ended
+day whose fixing is not yet published is left to the preview or booking that
+values it, which refuses with `custom_projection` if the curve does not cover
+it, and an undelivered day whose fixing is already published is still required.
+Neither direction can price from outside a curve's outputs. A curve with no
+published output left under the context is not a projection choice and is not
+offered. An administrator's in-term load of a composition with exercise or
+quantity rights books without a valuation, so it still qualifies every day and
+refuses a curve that has rolled past an ended one.
+
 ## D367 — Sidebar groups are named for the desks that use them
 
 The **Operations** sidebar group is now **Scheduling** and **Infrastructure** is
@@ -5342,7 +5374,8 @@ unchanged.
   tree price takes 1.3 to 1.4 times the rebuilt tree's, and the live check's
   report took 2.1 to 2.2 s against 1.6 to 1.9 s on the rebuilt tree.
 - **Reading a run.** A report that values options states in its heading the
-  option valuation policy its run selected, in the backend's identifiers. A
+  option valuation policy its run selected, in plain labels since 2026-12-09
+  (D522; until then in the backend's identifiers). A
   full read of a job says whether its run was valued under the pricing policy
   the catalog states now. The Risk page opens a retained run as a scope's
   current report only then; any other run is opened from Reports and runs. The
@@ -7023,6 +7056,27 @@ hydration advantage for the tested Protobuf candidates over gzip JSON; see the
 [measurements and limits](verification.md#json-read-compression-d428). These
 measurements do not establish a production latency guarantee. Broader transport,
 projection-size or deployment changes require separate qualification.
+
+Amended 2026-12-14 to shorten a first visit towards the page target (D142). The
+workspace's own pages, scripts and styles are compressed as well: with Brotli, or
+with gzip for a client that does not accept it, each at its default level. The
+reads keep gzip at `Fastest`. A visit downloads each file whole, so here a smaller
+answer is worth more processor time: Brotli sends a visit's files in 2.03 MB, the
+reads' gzip in 3.12 MB. A content delivery network in front of an installation can
+also pass a compressed answer on as it received it, so an encoding weaker than the
+one it would have applied itself would lengthen the download.
+
+This applies only where no route answers the request and the file itself is sent,
+so an API route, a sign-in page, a bootstrap token or a command never gains
+compression from it. These files are the same for every visitor and hold no
+session or business data. A requested part of a file is sent uncompressed. A
+compressed answer states no length, so a file cut short at the request deadline is
+broken off rather than ended as if it were whole. The API compresses a file each
+time it sends it, so the build, the release bundle and the gateway configuration
+do not change. Minifying the script bundle would shorten the download further, but
+a browser error would then no longer name the code it came from, so it is left
+out. See the
+[measurements](verification.md#startup-within-the-page-target-d428-claudestartup-readiness-branch).
 
 
 ## D547 — Separate curve catalog hydration and bound read serialization
@@ -11718,6 +11772,18 @@ which is how its runs were valued. This breaking change adds no required stop;
 its prerequisite and interval behaviour are in the
 [pilot operations guide](hosted-pilot.md#removed-compatibility-entry-points).
 
+Amended 2026-12-09 to complete that amendment. A measure is named only after
+dynamics that are stated and supported: the measure names refuse a missing or
+unsupported dynamics with `vol_dynamics`, so nothing stands in for an omitted
+choice. The assistant's parametric and historical summaries and its historical
+scenario read state `volatilityDynamics` by the same rule as the statistical
+results, which also name the measures; the assistant reads Monte Carlo from a
+queued job's result, which already names both. The option valuation policy in a
+risk report's heading (D396) is given in plain labels, pricing method,
+volatility source, calibration fallback and option prices, with the dynamics
+where the report states them, instead of the backend's identifiers. Values and
+stored data are unchanged.
+
 ## D523 — Counterparty document series, billing details and issued documents
 
 Implements the first slice of P46 Phase B for physical gas, over the D515
@@ -15106,8 +15172,10 @@ custom renderers and headline collection remain future work. See
 
 ## D570 — Core and product modules: one host contract, one schema and Stage 0 boundary guards
 
-Status: owner direction, 2026-12-07; Stage 0 merged on `master` (PR #554); Stages 1–6 remain pending and unimplemented.
-Supersedes the non-goal of separate assemblies at Stage 6 in
+Status: owner direction, 2026-12-07; Stage 0 merged on `master` in PR #543 /
+#554, Stage 1 Power pilot implemented on branch
+`feat/core-product-modules-stage1-power`; Stages 2–6 remain pending and
+unimplemented. Supersedes the non-goal of separate assemblies at Stage 6 in
 [product scope and desks](superpowers/specs/2026-11-27-product-scope-and-desks-design.md).
 
 ### Why
@@ -15128,14 +15196,14 @@ Adopts Approach B of
 [core and product modules](superpowers/specs/2026-12-05-core-and-product-modules-design.md):
 
 - **Compile-time modules in one release.** Four first-party product modules
-  (`lng`, `crude`, `power` — including RECs and ISO topology/LMP/auctions from
-  migration `0505` — and `gas`) sit on top of a common core and shared physical
-  layer (`OpenEtrm.Shared` -> Core -> Module -> Host). Financial instruments
-  (futures, futures options, swaps) on any commodity curve remain Core. Modules
-  are compiled into the host with one repository, one version and one release
-  artifact; runtime plugin loading and separate commodity services remain
-  rejected.
-- **Two activation states and the with-trades rule (delivered at Stage 3).** An
+  (`lng`, `crude`, `power` — including RECs and ISO topology/LMP/auctions/FTR/ARR
+  from migrations `0505`, `0527` and `0533` — and `gas`) sit on top of a common
+  core and shared physical layer (`OpenEtrm.Shared` -> Core -> Module -> Host).
+  Financial instruments (futures, futures options, swaps, FX hedges) on any
+  commodity curve remain Core. Modules are compiled into the host with one
+  repository, one version and one release artifact; runtime plugin loading and
+  separate commodity services remain rejected.
+- **Two activation states and the with-trades rule (delivered at Stage 4).** An
   installation names the active modules explicitly (no silent default). An
   inactive module registers no routes, readers, screens or assistant tools, and
   refuses startup if the database holds booked trades for that module. There is
@@ -15151,34 +15219,52 @@ Adopts Approach B of
   foreign keys from shared tables to module tables, and no new product branches
   in shared SQL functions, may be added; existing pre-Stage-0 exceptions remain
   frozen in `docs/module-ownership.json`.
-- **Delivery order.** Stage 0 (Record and guard, merged on `master`) ->
-  Stage 1 (`lng` pilot) -> Stage 2 (`crude`, ahead of remaining F5–F11
-  landed-cost work; F1–F4 already landed in migrations `0492`, `0522` and `0532`) ->
-  Stage 3 (Installation activation) -> Stage 4 (`power`, moving shared interval
-  and operating mechanisms to the shared physical layer as encountered) ->
-  Stage 5 (`gas`) -> Stage 6 (separate `.csproj` assemblies and outside-repo
-  module support only when an external consumer needs one, amending D405).
+- **Delivery order (updated by owner on 2026-12-07).** Stage 0 (Record and
+  guard, merged on `master` in PR #543 / #554) -> Stage 1 (`power` pilot, moved
+  first ahead of remaining ISO slices; implemented on branch
+  `feat/core-product-modules-stage1-power`) -> Stage 2 (`lng`) -> Stage 3
+  (`crude`, ahead of remaining F5–F11 landed-cost work; F1–F4 already landed in
+  migrations `0492`, `0522` and `0532`) -> Stage 4 (Installation activation and
+  with-trades startup enforcement) -> Stage 5 (`gas`) -> Stage 6 (separate
+  `.csproj` assemblies and outside-repo module support only when an external
+  consumer needs one, amending D405).
 
-### Stage 0 implementation boundary
+### Stage 0 and Stage 1 implementation boundary
 
 Stage 0 checks in `docs/module-ownership.json`,
 `tools/check_module_boundaries.py` and `tests/test_module_boundaries.py`
-(discovered automatically by the `repository` CI group). It verifies:
+(discovered automatically by the `repository` CI group) verify:
 
 - `OpenEtrm.Shared` references no application namespace or module (0 violations).
 - Shared backend `.cs` files and shared web files (`web/src/`) add no new
   references to any module's types, partial-core members, product codes, route
   prefixes, SQL objects, imports or static DOM markers; core commodity
   reference codes used for market/reference data are explicitly listed under
-  `coreCommodityReferenceCodes` and excluded.
+  `coreCommodityReferenceCodes` and excluded; explicit host composition roots
+  (`hostBackendFiles`, `hostWebFiles`) are permitted to compose modules into
+  the Core registries.
 - Modules add no new cross-module backend or web references.
 - New migrations (`> 0534`) carry valid `-- module:` headers and obey SQL
   ownership and reference direction, including inside `pg_temp.*` helpers; no
   new shared-table product columns/FKs or shared SQL function module branches
   are admitted.
 
-Stage 0 changes no runtime behavior, database schema, calculation or UI.
-Stages 1–6 remain unimplemented.
+Stage 1 (`feat/core-product-modules-stage1-power`) introduces the Core backend
+registry (`src/OpenEtrm.Api/Modules/`, `src/OpenEtrm.MarketData/HostMarketDataModules.cs`)
+and Core web registries (`web/src/product-modules.ts`, `web/src/host-*.ts`)
+with deterministic ordinal ordering and duplicate refusal, extracts all 10 Power
+families (`src/OpenEtrm.Api/Power/`, `web/src/modules/power/`, including ISO
+FTR obligations/options/ARRs and ISO virtuals (D574), dashboard `power_tools`, and ISO FTR credit
+margin methodologies) with unchanged wire JSON, HTTP routes, error codes,
+`[EconomicDefinition]`/`[IdentityField]` tags, DOM IDs and financial
+calculations, and ratchets Power's baselines in `docs/module-ownership.json` to
+`0` shared backend / `0` shared web / `0` cross-module backend / `0`
+cross-module web (`--require-zero power`). Stage 4 (installation activation)
+will gate inactive modules across both backend composition (routes, readers,
+assistant operations, with-trades startup check) and the remaining static web
+shell/navigation/desk entries (`web/src/index.html`,
+`web/src/navigation-groups.ts`, `web/build.mjs` module filtering). Stages 2–6
+remain unimplemented.
 
 ## D571 — Concurrent verification lanes inside a job
 
@@ -15723,11 +15809,181 @@ running 1F trinomial DP silently with imperfect cross-curve correlation ($\rho <
 allowing cross-revision D238 no-ops to block `A -> B -> A` policy reversion;
 evaluating pricing or Greeks in TypeScript.
 
-Remaining limitations: Increment 8 Slice 8C (extrinsic thermal power tolling
-`Side` pricers), started in-term commercial storage lifecycle with measured
-inventory/flows, correlation-matrix shock axes in `RiskEngine`, facility-level
-physical allocation/settlement reconciliation, and hosted production deployment
-remain separate work.
+Remaining limitations: Started in-term commercial storage lifecycle with
+measured inventory/flows, correlation-matrix shock axes in `RiskEngine`,
+facility-level physical allocation/settlement reconciliation, and hosted
+production deployment remain separate work. Increment 8 Slice 8C (extrinsic
+thermal power tolling) is recorded in
+[D577](#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c).
+
+## D577 — Extrinsic thermal power tolling valuation and policy governance (Increment 8, Slice 8C)
+
+Date: 2026-12-08
+Status: Decided and implemented on branch `power-tolling-extrinsic-8c` (pending review, merge and deployment).
+Context: D412 and D417 established versioned thermal generation operating
+facilities (minimum/maximum output, ramp up/down rates, startup/shutdown output
+caps, minimum up/down times, startup lead notice, start budgets, guaranteed vs.
+modeled fuel consumption, and non-double-counting `SidedInstrument` assembly)
+and booked supplied-plan valuation (`operating_contractual_present_value`). D512
+Increment 8 Slice 8A (D537) delivered the shared volatility market layer
+(`PortfolioVolatilityMarket`, monthly curve volatility term structures
+`trading.volatility_marks`, cross-curve correlations
+`trading.correlation_marks`, opt-in ATM $k=0$ listed-option surface bindings
+`trading.curve_vol_surface_bindings`, and Joint Risk volatility axes), and Slice
+8B (D576) established opt-in per-contract extrinsic valuation governance for
+commercial gas storage. Practitioners valuing constrained thermal power tolling
+contracts need explicit, auditable stochastic valuation models that optimize
+intertemporal unit commitment and dispatch over power and fuel curves —
+including all facility ramp, minimum up/down, startup/shutdown, start-budget,
+and guaranteed-versus-modeled fuel rules — with zero silent model or parameter
+defaults and full participation in the shared D417 / `ConnectedScenario` /
+`RiskEngine` / `RiskWorker` risk boundary.
+
+Decision: Deliver all three stochastic thermal power tolling valuation models
+openly alongside explicit supplied-plan reversion on top of D412/D417 and Slice
+8A (D537):
+
+- **Three explicit versioned stochastic models plus explicit supplied-plan
+  reversion (zero silent default).** No stochastic model, mean-reversion rate,
+  dispatch-level count, path count, RNG seed, or basis order is ever inferred or
+  defaulted. Existing and newly booked thermal tolling trades carry zero
+  backfilled policy rows and continue valuing under
+  `operating_contractual_present_value` until an authorized actor records an
+  explicit valuation policy:
+  1. `thermal_toll_2f_lattice_dp_v1` (`thermal_toll_2f_lattice_dp_exact_v1`):
+     2-factor correlated power and fuel recombining mean-reverting lattice DP
+     with exact Fréchet–Hoeffding $3\times 3$ marginal coupling, discrete
+     martingale calibration to power and fuel forwards, symmetric Gaussian
+     midpoint lead quadrature over $[0, T_0]$ (unattenuated cross-factor
+     correlation on the lead window, OU decay applied strictly within delivery
+     steps $t > 0$; deterministically parallelized with
+     `DeterministicBinary64.CanonicalSum`), and dynamic programming over the
+     complete discrete thermal commitment, elapsed up/down time, anchored output
+     level (`dispatchLevels` in `2..9`, always preserving `StartupMaximumOutput`,
+     `ShutdownMaximumOutput`, interval availability, and opening `PreviousOutput`),
+     and remaining start-budget state graph. Explicit parameters:
+     `powerMeanReversionRate` ($\alpha_P \in [0, 50]$),
+     `fuelMeanReversionRate` ($\alpha_F \in [0, 50]$), and `dispatchLevels`
+     (`2..9`).
+  2. `thermal_toll_2f_lsmc_v1` (`thermal_toll_2f_lsmc_antithetic_v1`):
+     2-factor correlated power and fuel deterministic-seed antithetic
+     Least-Squares Monte Carlo (even `pathCount` in `64..16384`, JS-safe integer
+     `seed` within `±9,007,199,254,740,991`, `basisOrder` `1 | 2`), Marsaglia
+     polar normals on `DeterministicBinary64.Exp`/`Log`, ridge-stabilized
+     Cholesky OLS regression per commitment/level/starts state, and an
+     independent out-of-sample antithetic Pass 2 forward policy rollout
+     (`evalSeed = seed ^ 0x517CC1B727220A95`) eliminating in-sample foresight
+     bias while preserving common-random-numbers (CRN) determinism across price
+     and volatility bumps.
+  3. `thermal_toll_1f_spark_lattice_dp_v1`
+     (`thermal_toll_1f_spark_lattice_dp_exact_v1`): 1-factor forward-calibrated
+     arithmetic Ornstein–Uhlenbeck (Hull–White) spark-spread trinomial lattice
+     DP over the exact commitment/output/starts state graph. Handles negative
+     spark spreads ($S = F_P - H \cdot F_F < 0$) natively on an arithmetic
+     spread state while requiring strictly positive power and fuel forwards
+     ($F_P > 0, F_F > 0$, refusing non-positive forwards with
+     `thermal_toll_extrinsic_price`) because the volatility input marks are
+     relative log-return volatilities (`curve_marks_log_return_held_v1`).
+     Explicit parameters: `meanReversionRate` ($\alpha \in [0, 50]$) and
+     `dispatchLevels` (`2..9`).
+  4. `thermal_toll_supplied_plan_v1`: explicit reversion back to deterministic
+     supplied-plan valuation (`parameters: null`).
+- **D417 SidedInstrument & PricingInputs boundary (`ThermalTollExtrinsicInstrument`,
+  `ThermalTollExtrinsicSide`, `ThermalTollAccessFeeSide`).** Composes concrete
+  `ValueSide`s (`+1` `ThermalTollExtrinsicSide` owning stochastic thermal
+  operating cash flows net of variable O&M/delivery charges and fuel, plus an
+  optional `+1` `ThermalTollAccessFeeSide` owning whole-horizon fixed access
+  fees under `ValueTimingKind.UtcPaymentDay` and `PricingInputs.Discounts`).
+  Supports both legacy `v1` and explicit `operating_side_composition_v2` thermal
+  toll bookings (validating variable O&M side kind and payment-rule alignment
+  with the power side, and preserving distinct guaranteed vs. modeled fuel
+  basis). Consumes forwards via `PricingInputs.Prices`, monthly curve or
+  certified ATM $k=0$ listed-surface volatilities via `PricingInputs.Volatility`,
+  and payment discount factors via `PricingInputs.Discounts` — zero
+  commodity-specific branches in `RiskEngine`. Economic terms carry
+  `[EconomicDefinition]` / `[IdentityField]` (including `FeeCurrency` on
+  `ThermalTollAccessFeeSide` and `SuppliedDispatchIdentities` on
+  `ThermalTollExtrinsicSide`), volatility and correlation bindings sit in
+  `PricingBindingIdentity`, and `ValuationTimeDependency.To` bounds the earliest
+  of delivery start, payment slots, and upfront fixed-fee overdue boundaries.
+  Started delivery terms or elapsed fee dates refuse with
+  `operating_delivery_lifecycle`.
+- **Append-only PostgreSQL 19 policy persistence & worker facility bridge
+  (`0542_thermal_tolling_extrinsic_valuation.sql`, `-- module: power`).** Adds
+  closed RLS-enforced tables `trading.thermal_toll_valuation_policies` and
+  `trading.thermal_toll_valuation_policy_requests` (storing canonical
+  `effective_at` for D238 conflict checks) owned by `openetrm_security_owner`
+  with immutability triggers blocking `UPDATE`/`DELETE`, zero backfilled rows,
+  shared scope guard `trading.thermal_toll_require_scope` enforcing
+  `security.operating_booking_scope` and `ReadPhysical` on every entry and exit,
+  and six `SECURITY DEFINER` (`search_path=pg_catalog`) functions:
+  `record_thermal_toll_valuation_policy` (`BookTrade` + `ReadPhysical`,
+  `expectedRevision` optimistic concurrency, head-only D238 same-fact
+  idempotency permitting `A -> B -> A` reversion, monotonic `effective_at`,
+  JS-safe integer seed checks, started-term guard),
+  `thermal_toll_valuation_policy_replay`,
+  `thermal_toll_valuation_policy_status`,
+  `thermal_toll_valuation_policy_history`,
+  `read_thermal_toll_valuation_policies` (granted to `openetrm_runtime` and
+  `openetrm_risk_worker`), and `read_thermal_toll_facility` (granted to
+  `openetrm_runtime` and `openetrm_risk_worker` so `TradeValuation`-scoped
+  Portfolio Risk and queued `RiskWorker` jobs materialize thermal facility
+  terms and DB-certified location clock codes cleanly without raw `physical`
+  schema ACLs or `ref_data.locations` visibility gaps).
+- **Distinct valuation measure, API routes & shared risk.** Thermal tolling
+  trades governed by an active stochastic valuation policy report distinct
+  measure `thermal_toll_extrinsic_present_value` (`Thermal toll extrinsic PV`)
+  across Blotter rows, KPI tiles, charts, `/trading/position`,
+  `/physical/power-trades/get`, and Portfolio Risk, never commingled with
+  `operating_contractual_present_value` (`Supplied operating-right PV`). Adds
+  `POST /api/physical/power-trades/extrinsic` (side-by-side interactive
+  evaluation across all three models with deterministic repricing Power & Fuel
+  Delta/Gamma, whole-curve and monthly-bucket Vegas, expected dispatch profile,
+  and solver work counters), `POST /api/physical/power-trades/valuation-policy`
+  (with `503 thermal_toll_outcome_unknown` recovery tagging),
+  `POST /api/physical/power-trades/valuation-policy/history`, and
+  `POST /api/physical/power-trades/valuation-policy/status` (each enforcing
+  `OperatingSideReadAdmission` and `RequireOperatingTradeAuthority`). Integrates
+  directly into `PortfolioVolatilityMarket`, `PortfolioRiskPreview` (including
+  upstream native curve factors when fuel curves are derived from basis spreads,
+  `curveVolTargets` monthly buckets, ATM listed-surface targets, and Joint
+  Vanna/Volga), and `RiskWorker` queued replay with pinned
+  `curveVolSurfaceBindings`.
+- **Presentation-only Workbench UI.** Extends booked thermal toll details
+  (`web/src/thermal-toll-extrinsic.ts`, `web/src/thermal-toll-extrinsic-model.ts`,
+  `web/src/retained-side-trade-view.ts`, `web/src/position-window.ts`) with the
+  **Extrinsic valuation and stochastic models** panel (zero silent default,
+  dynamic model inputs for all three models, decomposition KPIs, Volatility &
+  correlation sources table, Power/Fuel Delta, Gamma & monthly vega ladder,
+  expected hourly dispatch SVG chart & schedule table, hoisted `PendingCommand`
+  recovery across remounts, paginated Valuation policy history with live
+  display-timezone refresh, and collapsible **Audit & technical details**
+  preserving verbatim UUIDs and exact rationals).
+- **Upgrade path (D541).** Migration
+  `0542_thermal_tolling_extrinsic_valuation.sql` is purely additive on top of
+  `0541`, backfills zero rows, touches zero existing tables or functions, and
+  preserves all pre-0542 booked thermal tolling, battery, and solar trades,
+  retained Side programs, valuations, and risk jobs unchanged.
+
+Rejected: Holding back any of the three stochastic tolling models behind a
+private or freemium tier; silently defaulting existing or newly booked thermal
+tolls to a stochastic model or inventing default mean-reversion/level/path/seed
+inputs; commingling `Thermal toll extrinsic PV` with `Supplied operating-right
+PV` in totals or charts; allowing non-positive power or fuel forwards under
+relative log-return volatility marks; evaluating LSMC continuation and value on
+the same in-sample paths (foresight bias); attenuating lead-window $[0, T_0]$
+correlation with within-delivery OU decay; granting raw `physical` schema access
+to `openetrm_risk_worker`; computing pricing or Greeks in TypeScript.
+
+Remaining limitations: Started in-term thermal toll lifecycle with metered
+dispatch and fuel actuals, battery stochastic dispatch optimization /
+degradation / ancillary co-optimization, explicit correlation-shock axes in
+`RiskEngine`, multi-curve / smile-surface non-ATM tolling dynamics, and hosted
+production deployment remain separate work.
+The battery stochastic dispatch optimization and linear cycling degradation
+portion is now decided and implemented locally in
+[D579](#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d).
+
 
 ## D578 — Documentation statement check for application pull requests
 
@@ -15763,6 +16019,188 @@ that run passes on the strength of the check each queued pull request passed;
 its concurrency group falls back to the ref, so queued groups do not cancel
 each other. The check becomes a required status check only when a maintainer
 adds it to branch protection.
+
+## D579 — Extrinsic battery storage optimization, cycling degradation and policy governance (Increment 8, Slice 8D)
+
+Status: implemented on branch `battery-storage-extrinsic-8d` (builds on
+`power-tolling-extrinsic-8c` / D577; pending review, merge, and deployment).
+Migration `0543_battery_extrinsic_valuation.sql` (`-- module: power`, provisional
+until release numbering) is purely additive on top of `0542`.
+
+Context: D412 and D417 delivered booked battery operating rights
+(`BatteryOperatingPlans`, `OperatingRightInstrument`,
+`operating_side_composition_v2`) valued strictly on their static supplied
+charge/discharge schedule (`operating_contractual_present_value`), while
+Increment 8 Slice 8A (D537), Slice 8B (D576), and Slice 8C (D577) established
+unified monthly curve volatility term structures, opt-in ATM $k=0$
+listed-surface bindings, cross-curve correlations, and opt-in per-contract
+extrinsic valuation governance for gas storage and thermal power tolling. Grid-
+scale battery energy storage systems (BESS) require stochastic intertemporal
+energy-arbitrage optimization enforcing every booked physical power rating,
+asymmetric charge/discharge AC efficiency, availability derating, stored-energy
+envelope, terminal state-of-charge constraint, cumulative grid-throughput cap,
+and explicit cycling wear/degradation policy — with zero silent model or
+parameter defaults and full participation in the shared D417 /
+`ConnectedScenario` / `RiskEngine` / `RiskWorker` boundary.
+
+Decision: Deliver all three stochastic battery optimization models openly
+alongside explicit cycling degradation governance, explicit supplied-plan
+reversion, and an upgraded presentation-only extrinsic facility management UI
+across Battery Storage, Thermal Power Tolling, Commercial Gas Storage, and
+Operating Facilities:
+
+- **Three explicit versioned stochastic models plus explicit supplied-plan
+  reversion (zero silent default).** No stochastic model, mean-reversion rate,
+  grid resolution, path count, RNG seed, basis order, spread model, correlation
+  decay rate, or cycling degradation rule is ever inferred or defaulted.
+  Existing and newly booked battery operating rights carry zero backfilled
+  policy rows and continue valuing under `operating_contractual_present_value`
+  until an authorized actor records an explicit valuation policy:
+  1. `battery_1f_ou_lattice_dp_v1` (`battery_1f_ou_lattice_dp_exact_v1`):
+     1-factor forward-calibrated arithmetic Ornstein–Uhlenbeck (Hull–White)
+     trinomial lattice DP over `(SoC, cumulativeThroughput)`. Captures realized
+     negative lattice power prices natively (e.g., renewable curtailment
+     charging revenue) while calibrating local normal volatility
+     $\sigma_N = \sigma_{\text{rel}} \cdot F_t$ from strictly positive curve
+     forwards ($F_t > 0$, refusing non-positive forwards with
+     `battery_extrinsic_price`), using symmetric Gaussian midpoint lead
+     quadrature over $[0, T_0]$, exact epoch times (`epochTimes[e]`) preserving
+     exact $\alpha = 0$ martingales even for $>48$-interval compressed epochs,
+     anchored SoC and cumulative-throughput grids (`socLevels` in `5..65`,
+     `throughputLevels` `1` if `Uncapped` else `2..17`), and deterministic
+     parallel accumulation (`DeterministicBinary64.CanonicalSum`). Refuses
+     distinct charge/discharge curves when cross-curve correlation $\rho \ne 1$
+     with `battery_extrinsic_correlation`. Explicit parameters:
+     `meanReversionRate` ($\alpha \in [0, 50]$), `socLevels`,
+     `throughputLevels`, and explicit `degradation`.
+  2. `battery_2f_lsmc_v1` (`battery_2f_lsmc_antithetic_v1`): 2-factor
+     short/long mean-reverting deterministic-seed antithetic Least-Squares Monte
+     Carlo (`shortMeanReversionRate` $\alpha_S \in [0, 50]$,
+     `longMeanReversionRate` $\alpha_L \in [0, 50]$ with $\alpha_S \ge \alpha_L$,
+     nonnegative weights $w_S, w_L$ with $w_S + w_L > 0$,
+     `shortLongCorrelation` $\rho_{SL} \in [-1, 1]$ rejecting degenerate
+     cancelling factors $\alpha_S = \alpha_L \land w_S = w_L \land \rho_{SL} = -1$,
+     scale-invariant normalized weights and standardized factor draws,
+     `socLevels`, `throughputLevels`, even `pathCount` in `64..16384`, JS-safe
+     integer `seed` within `±9,007,199,254,740,991`, `basisOrder` `1 | 2`, and
+     explicit `degradation`). Supports distinct charge and discharge pricing
+     curves via `trading.correlation_marks` ($\rho_{cd}$), Marsaglia polar
+     normals on `DeterministicBinary64`, per-interval hoisted Cholesky OLS
+     regression, and an independent out-of-sample antithetic Pass 2 forward
+     policy rollout (`evalSeed = seed ^ 0x517CC1B727220A95`) eliminating
+     in-sample foresight bias while keeping CRN determinism across Greeks.
+  3. `battery_rolling_intrinsic_spread_v1`
+     (`battery_rolling_intrinsic_spread_exact_v1`): exact deterministic
+     intrinsic DP baseline plus a physically capacity-conserving two-phase
+     intraday/inter-interval replicating spread option basket (Phase A matched
+     intrinsic unwind legs consuming zero net additional throughput, plus
+     Phase B residual charge/discharge cycles strictly bounded by remaining
+     interval power, SoC headroom, efficiency $\eta_c, \eta_d$, terminal bounds,
+     and remaining cumulative throughput budget). Explicit parameters:
+     `socLevels`, `throughputLevels`, `spreadOptionModel` (`bachelier_normal_v1`
+     | `kirk_lognormal_v1`), `correlationDecayRate` ($\lambda \ge 0$ per hour
+     under `exponential_decay_v1`), `pairingPolicy`
+     (`intraday_greedy_envelope_v1`), and explicit `degradation`.
+  4. `battery_supplied_plan_v1`: explicit reversion back to static
+     supplied-plan valuation (`parameters: null`).
+- **Explicit cycling degradation policy (`BatteryDegradationPolicy`).** Every
+  stochastic battery policy requires an explicit `degradation` block with zero
+  silent fallback:
+  - `none_v1`: zero marginal cycling wear beyond any booked `grid_throughput`
+    variable fee Side (`costPerMwh`, `basis`, and `valuationMode` all null).
+  - `linear_throughput_v1`: explicit nonnegative `costPerMwh`, explicit `basis`
+    (`grid_charge_plus_discharge` | `discharged_energy` |
+    `full_cycle_equivalent`), and explicit `valuationMode` (`deduct_from_pv` —
+    wear governs optimal dispatch and is deducted from reported PV using the
+    contract's discounted variable-fee timing — versus `dispatch_hurdle_only` —
+    wear acts strictly as an operational hurdle preventing uneconomic
+    micro-cycling while reported PV equals pure contractual cash flows and
+    `expectedDegradationCost` is disclosed separately).
+- **D417 SidedInstrument & PricingInputs boundary (`BatteryExtrinsicInstrument`,
+  `BatteryExtrinsicSide`, `BatteryAccessFeeSide`).** Composes concrete
+  `ValueSide`s (`+1` `BatteryExtrinsicSide` owning stochastic optimal
+  charge/discharge cash flows net of variable `grid_throughput` fees and
+  optional `deduct_from_pv` cycling wear, plus an optional `+1`
+  `BatteryAccessFeeSide` owning whole-horizon fixed access fee(s) under
+  `ValueTimingKind.UtcPaymentDay` and `PricingInputs.Discounts`). Supports both
+  legacy `v1` and explicit `operating_side_composition_v2` battery bookings
+  (enforcing matching resource-right unit/commodity and explicit delivery/payment
+  alignment). Consumes forwards via `PricingInputs.Prices`, monthly curve or
+  certified ATM $k=0$ listed-surface volatilities via `PricingInputs.Volatility`,
+  and payment discount factors via `PricingInputs.Discounts` — zero
+  commodity-specific branches in `RiskEngine`. Economic terms carry
+  `[EconomicDefinition]` / `[IdentityField]` (`FeeCurrency`,
+  `SuppliedDispatchIdentities`, canonical degradation & model parameters),
+  volatility and correlation bindings sit in `PricingBindingIdentity`, and
+  `ValuationTimeDependency.To` bounds the earliest of delivery start, payment
+  slots, and upfront access-fee overdue boundaries. Started delivery terms or
+  elapsed access fees refuse with `operating_delivery_lifecycle`.
+- **Append-only PostgreSQL 19 policy persistence & worker facility bridge
+  (`0543_battery_extrinsic_valuation.sql`, `-- module: power`).** Adds closed
+  RLS-enforced owner-immutable tables `trading.battery_valuation_policies` and
+  `trading.battery_valuation_policy_requests` (with canonical `effective_at` for
+  D238 conflict checks and `pg_advisory_xact_lock(730849102)` matching the
+  shared `trading.publications` lock), shared scope guard
+  `trading.battery_require_scope` enforcing `security.operating_booking_scope`
+  and `ReadPhysical`, and six `SECURITY DEFINER` (`search_path=pg_catalog`)
+  functions: `record_battery_valuation_policy` (`BookTrade` + `ReadPhysical`,
+  `expectedRevision` optimistic concurrency, head-only D238 same-fact
+  idempotency permitting `A -> B -> A` reversion, monotonic `effective_at`,
+  cancelling 2F LSMC rejection, JS-safe seed validation, started-term guard),
+  `battery_valuation_policy_replay`, `battery_valuation_policy_status`,
+  `battery_valuation_policy_history`, `read_battery_valuation_policies`, and
+  `read_battery_facility` (the latter two granted to both `openetrm_runtime` and
+  `openetrm_risk_worker` so `TradeValuation`-scoped Portfolio Risk and queued
+  `RiskWorker` jobs materialize battery facility terms cleanly without raw
+  `physical` schema ACLs).
+- **Distinct valuation measure, API routes & shared risk.** Active extrinsic
+  battery rights report distinct measure `battery_extrinsic_present_value`
+  (`Battery extrinsic PV`) across Blotter rows, KPI tiles, charts,
+  `/trading/position`, `/physical/power-trades/get`, and Portfolio Risk — never
+  commingled with `Supplied operating-right PV` or `Thermal toll extrinsic PV`.
+  Adds `POST /api/physical/power-trades/battery/extrinsic`,
+  `POST /api/physical/power-trades/battery/valuation-policy` (with
+  `503 battery_outcome_unknown` recovery tagging),
+  `POST /api/physical/power-trades/battery/valuation-policy/history`, and
+  `POST /api/physical/power-trades/battery/valuation-policy/status`. Integrates
+  directly into `PortfolioVolatilityMarket`, `PortfolioRiskPreview` (charge and
+  discharge curve Delta/Gamma, monthly-bucket Vegas, ATM listed-surface vegas,
+  Joint Vanna/Volga), and `RiskWorker` queued replay with pinned
+  `curveVolSurfaceBindings`.
+- **Dynamic presentation-only extrinsic facility management UI.** Adds
+  shared presentation primitives (`web/src/extrinsic-visuals.ts`: facility spec
+  ribbon, additive PV waterfall with separate wear footnote, keyboard- and
+  click-to-pin SVG crosshair inspection HUD, and side-by-side session model
+  comparison board) plus `web/src/battery-extrinsic.ts` and
+  `web/src/battery-extrinsic-model.ts`, and upgrades Thermal Power Tolling
+  (`web/src/thermal-toll-extrinsic.ts`), Commercial Gas Storage
+  (`web/src/gas-storage-extrinsic.ts`), and **Trading → Operating facilities**
+  (`web/src/structured-power-trades-view.ts` saved-trade inspector with
+  prefixed `opfac-` DOM IDs and pending-command switching locks). Zero pricing
+  or Greeks in TypeScript; zero raw wire enums or UUIDs outside collapsible
+  **Audit & technical details**; live profile-timezone refresh across history
+  and interval tables.
+- **Upgrade path (D541).** Migration `0543_battery_extrinsic_valuation.sql` is
+  purely additive on top of `0542`, backfills zero rows, touches zero existing
+  tables or functions, and preserves all pre-0543 booked battery, thermal, and
+  solar trades, retained Side programs, valuations, and risk jobs unchanged.
+
+Rejected: Holding back any stochastic battery model behind a private or
+freemium tier; silently defaulting booked batteries to an extrinsic model or
+fabricating degradation, mean-reversion, grid, path, or seed defaults;
+commingling `Battery extrinsic PV` with `Supplied operating-right PV` or
+`Thermal toll extrinsic PV`; allowing cancelling 2F LSMC factors or
+non-conserving rolling-intrinsic spread allocations that exceed physical SoC,
+power, or throughput caps; computing pricing or Greeks in TypeScript; adding
+speculative ancillary-reserve tables before ISO Slice 6 defines reserve curves
+and reserve Side ports.
+
+Remaining limitations: ISO ancillary services reserve co-optimization
+(Reg-Up/Reg-Down/Spin/ECRS — coupled to upcoming ISO Slice 6 once MW-reserve
+curves and reserve Side ports exist), started in-term metered battery dispatch
+lifecycle, non-linear cycle-life/rainflow degradation and state-of-health fade,
+nonzero auxiliary/self-discharge losses, explicit correlation-shock axes in
+`RiskEngine`, and hosted production deployment remain separate work.
 
 ## D580 — Operational telemetry boundary, practitioner desk jargon and complementary ecosystem naming
 
@@ -15802,7 +16240,7 @@ owner's request, extending D556 and D557.
 
 Date: 2026-12-10
 Status: implemented on branch `claude/project-thread-40gc6j` (migration
-`0541_iso_component_collection.sql`); pending review, merge and deployment.
+`0544_iso_component_collection.sql`); pending review, merge and deployment.
 Context: D548 stores multi-component LMPs (`power_data.component_prices`) for
 the ISO FTR, ARR and virtuals screens, but only through retained-file imports by
 a person with `ImportObservations`. The `--collect-power` worker already
@@ -15835,9 +16273,170 @@ Decision:
   and the SHA-256 digest of the submitted rows.
 Consequences:
 - No existing function, table or stored row changes; the migration is additive
-  (upgrade path D541: apply 0541; nothing to convert). No source, link or
+  (upgrade path D541: apply 0544; nothing to convert). No source, link or
   schedule is seeded.
+- The migration was written as `0541` and renumbered `0544`, content
+  unchanged, when this branch took in `0541`–`0543` from its parent
+  repository. It was never released as `0541`; a disposable database
+  that applied it under that number is recreated, not upgraded.
 - A job of component sources alone is not supported; it keeps at least one
   delivery-price source of its provider.
 - Auction clearing prices are not part of this decision and are still imported
   from retained files.
+
+## D582 — Ephemeral self-hosted VMs for trusted verification jobs
+
+Status: proposed on a pull request branch; not yet merged or operated.
+
+The verification matrix waits 40 to 100 minutes for GitHub-hosted runners while
+its checks take about 45 minutes. D582 lets the repository add capacity without
+changing any check, group or selection rule: with the repository variable
+`CI_SELF_HOSTED` set to `true`, `ci.yml` sends the `verification` matrix of
+pushes, merge-queue runs and same-repository pull requests to runners labelled
+`leanetrm-ci`. Pull requests from forks, the impact and aggregate jobs, release
+publication and every other workflow stay on GitHub-hosted runners.
+
+Each runner slot mints a single-use JIT registration, boots a fresh VM from a
+pinned golden image, runs one job and deletes the VM. The registration token
+stays on the host. Self-hosted runners on a public repository are accepted only
+under these conditions: fork code never reaches them, no job state persists
+between jobs, and the VMs cannot reach private networks. Setup, sizing and
+remaining risks are in [Self-hosted CI runners](ci-runners.md).
+
+## D584 — Curves-load SQL and API latency optimizations (branch `perf/curves-load-optimization`)
+
+Status: implemented and locally verified on branch
+`perf/curves-load-optimization` (migration
+`0541_curves_load_performance.sql`); PR review, merge, full multi-group CI and
+deployment qualification remain separate gates.
+
+End-to-end curves-load requests (`/api/market/dates`, `/api/market/last-closes`,
+`/api/market/curve-shapes`, `/api/workspace/catalog`, `/api/market/evaluate`
+and `/api/market/history`) exhibited high latency on standard, exchange and
+scaled synthetic catalogs due to compounding SQL round trips, per-event
+certification loops, unconditional full-database constraint checking on pure
+reads, redundant catalogue/close queries and uncached zone-file/JSON work in
+the API process:
+
+1. `security.certify_market_publications(uuid)` looped row-by-row in PL/pgSQL
+   over pending `market_data.knowledge_events`, calling `checked_commit_time`
+   and executing individual `INSERT`s per event (over 1.2 s on a 25k-observation
+   catalog).
+2. `security.finish_operation_read()` executed `SET CONSTRAINTS ALL IMMEDIATE`
+   unconditionally even on pure-read transactions that modified no rows outside
+   `security.request_contexts`, forcing PostgreSQL to inspect every deferrable
+   constraint trigger queue on every request.
+3. `security.read_request_catalogues(uuid, date[])` re-ran
+   `require_catalogue_sources` and rebuilt `catalogue_json` for every date in a
+   calendar strip even when consecutive dates resolved to the same winning
+   publication, and `CatalogueStore.ReadDates` re-parsed identical JSON
+   payloads per date.
+4. `MarketDateInputs` and `MarketDates` executed per-close replaced-count and
+   close-header checks through direct queries on `market_data.market_closes`
+   and repeated full observation-pin and rate-date-list reads, while
+   `PreviewDatabase` issued 21 separate definition queries, ~44 reference
+   queries and 6 unit-catalog queries per request.
+5. `PreviewDatabase.ReadFrameObservations(FactHistory)` and
+   `MarketBundle.RequireObservationPins` query `market_data.observations`
+   under full RLS enumeration. They stay that way: the bounded exact readers
+   (`D336`/`D354`) refuse a hidden pin with a permission error, where these
+   reads must report it as missing (422).
+6. `CurveDisplay.Shape` shaped each curve with fresh `calendar_days` reads and
+   per-call `JsonSerializerOptions`; `RateCurveResolver` resolved rate dates
+   individually; `PowerHours`/`TimeZoneDatabase` re-read IANA tzif files from
+   disk per evaluation; and `ReferenceJson` allocated fresh JSON buffers and
+   re-parsed JSON strings redundantly.
+
+Migration `0541_curves_load_performance.sql` (`-- module: core`, compliant with
+D570) locks `security.epoch FOR UPDATE` and `pg_advisory_xact_lock(730849102)`,
+and fails closed unless all 14 replaced or depended helpers match their exact
+reviewed SHA-256 `pg_get_functiondef` digests, `openetrm_security_owner`
+ownership, `SECURITY DEFINER` flag, `NOT STRICT`, `NOT LEAKPROOF`, volatility,
+`PARALLEL UNSAFE`, `proconfig`, absence of overloads and exact ACLs, and unless
+`security.exact_market_closes_policy()` returns `TRUE`. It then applies:
+
+- **Set-based market publication certification.**
+  `security.certify_market_publications(uuid)` groups distinct pending
+  `publication_xid`s once, evaluates `checked_commit_time` in earliest
+  `event_order` sequence (checking contiguity in $O(\text{distinct xids})$ and
+  interleaved monotonicity via `lag()`), and streams one primary-key-ordered
+  bulk `INSERT` into `market_data.market_knowledge_receipts`.
+- **Unified pure-read fast path in `security.finish_operation_read()`.**
+  Pinned with `SET jit=off`. Inspects transaction-scoped `pg_locks` for
+  `pg_backend_pid()` (never pooled-connection `pg_stat_get_xact_tuples_updated`
+  counters, which carry over across consecutive transactions until stats flush
+  in PostgreSQL 19) to confirm no advisory locks, no relation locks stronger
+  than `AccessShareLock` outside `security.request_contexts` (and its TOAST/
+  indexes) except `RowShareLock` on tables that have zero `condeferrable`
+  constraints in `pg_constraint`, and verifies the exact `pg_constraint`
+  allowlist on `security.request_contexts`. On a proven pure read, checks
+  `cross_net_commit_authority` and `swing_replay_authority`, clears
+  `operation_read_sources` when present, and marks `read_sources_released`
+  without executing `SET CONSTRAINTS ALL IMMEDIATE` (preserving `0405`'s
+  commit-deferred triggers for any subsequent statement in the same
+  transaction). Write transactions and any drifted `check_operation_seals()`
+  hash fall back to the full seal check, clearing read sources after
+  `check_operation_seals()`.
+- **Deduplicated current-mode catalogue batch reader.**
+  Adds owner-only `security.read_current_catalogues_batch(uuid, date[])` and
+  updates `security.read_request_catalogues(uuid, date[])` to deduplicate
+  `require_catalogue_sources` and `catalogue_json` per distinct winning
+  publication (single-slot last-publication cache plus `jsonb` fallback map),
+  falling back to scalar `security.read_request_catalogue` on exact SHA-256
+  helper drift.
+- **Bounded set-based close summary readers.**
+  Adds `security.read_market_close_replaced_counts(uuid, text)` and
+  `security.read_market_close_header_checks(uuid, uuid[])`, reusing 0482's
+  `market_close_batch_visible`, `market_close_batch_authority` and
+  `exact_market_closes_policy()` with identical unlisted-session RLS parity
+  and exact SHA-256 scalar-drift fallback.
+
+Managed `.NET 10` changes (`OpenEtrm.Api` and `OpenEtrm.MarketData`), preserving
+D282 (no cross-transaction database row caching), D375 temporal cutoffs, D238
+idempotency and D426 limited-calendar denial isolation:
+
+- **Batched SQL reads within a single admitted transaction.**
+  `PreviewDatabase.ReadDefinitions` (21 -> 1 statement), `ReadReferences`
+  (~44 -> 5), `ReadUnitCatalog` (6 -> 1), `CurveDisplay.ShapeBatch` (with
+  per-curve fallback, hoisted `static readonly` `JsonSerializerOptions`, shared
+  references and `includeCalendarDays: false`), and `RateCurveResolver.LoadMany`
+  (pre-validating `RateDateList` up front, sharing one `SAVEPOINT` and one
+  `KnowledgeResolver.Source`/`Retained` + `ReadCut.Bind`).
+- **Bounded observation and close reads.**
+  `AsyncReadVisibility` reads native
+  `Guid` directly; `SelectedClose` skips redundant `market_close_visible` when
+  `f.id = s.id`; `MarketInputSelection` drops duplicate `ReadObservationPins`
+  when `source == own`; `MarketDates`/`MarketDateInputs` skip `calendar_days`,
+  wire `read_market_close_replaced_counts` and `read_market_close_header_checks`,
+  check commodity curves before rate date lists on workspace `anyOnly`, and
+  materialize shared `MarketSnapshot` lazily per `(frame, source)` inside the
+  per-curve `try/catch` boundary; `PreviewDatabase` caches positive-only
+  `HasFxCurves`/`HasIsoMarkets` flags per request, guards `prefetchedExactPins`
+  to `ExactPins` scope, and uses an $O(1)$ `ILookup` in `OptionSeries`.
+- **Managed serialization and immutable clock caching.**
+  `CatalogueStore.ReadDates` deduplicates parsing of identical publication JSON
+  within a single call; `PreviewDatabase.Observations` reuses one
+  `Utf8JsonWriter` across rows; `ReferenceJson` uses a single-pass
+  `JsonDocument.Parse` fast path and a bounded (<= 64 KiB retained)
+  `[ThreadStatic]` `ArrayBufferWriter<byte>`/`Utf8JsonWriter`; and
+  `PowerHours`/`TimeZoneDatabase`/`CapturedPowerClock` cache installed IANA
+  tzif parses keyed by `(Directory, Version)` with per-file
+  `(LastWriteTimeUtc, Length)` validation under a lock (bypassing cache for
+  custom `TimeZoneSource` instances, with `volatile` lazy `Rules`/`Fingerprint`).
+
+Rejected: bypassing PostgreSQL RLS or caching `market_data.*`/`ref_data.*` rows
+across transactions (D282); relying on `pg_stat_get_xact_tuples_updated` for
+pure-read detection (pooled-connection carryover in PostgreSQL 19); running
+`SET CONSTRAINTS ALL IMMEDIATE` unconditionally on pure reads or changing
+`0405`'s commit-deferred trigger behavior mid-transaction; filtering out
+unlisted close sessions inside close batch readers (diverges from
+`market_data.market_closes` RLS); and silently altering UI or numerical policy
+contracts (`web/src/` is untouched).
+
+Remaining limitations: full 20-group `tools/check_all.py`, PR review/merge and
+hosted deployment qualification remain separate gates. Local disposable
+PostgreSQL 19.0 benchmarks establish synthetic single-user API latency and SQL
+round-trip reductions rather than a general production latency SLA. See
+[exact observation reads](exact-observation-reads.md#curves-load-batching-certification-and-operation-finalization-d584),
+[historical context](context.md#curves-load-batching-and-pure-read-finalization-d584)
+and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).
