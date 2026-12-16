@@ -23,12 +23,15 @@ pull request that changes `web/src/` links one or states why none applies.
 Remote PR follow-up has an explicit single-writer handoff and requires verified
 Cloud repository/CI access; no autonomous merge or deployment is added.
 
-D570 (**Stage 0 merged on `master`; Stages 1–6 remain pending**) adopts
-compile-time product modules (`lng`, `crude`, `power` including RECs and ISO
-topology/LMP/auctions/FTRs/options/ARRs/credit, and `gas`) behind one core
-contract, one schema and one release, and enforces non-rising coupling and SQL
+D570 (**Stage 0 merged on `master` in PR #543 / #554; Stage 1 Power pilot
+implemented on PR branch `feat/core-product-modules-stage1-power`; Stages 2–6
+remain pending**) adopts compile-time product modules (`lng`, `crude`, `power`
+including RECs and ISO topology/LMP/auctions/FTR/ARR, and `gas`) behind one
+core contract, one schema and one release, enforces non-rising coupling and SQL
 migration ownership/direction guards via `docs/module-ownership.json`,
-`tools/check_module_boundaries.py` and `tests/test_module_boundaries.py`. See
+`tools/check_module_boundaries.py` and `tests/test_module_boundaries.py`, and
+introduces the Core backend and web product-module registries with Power
+extracted to zero shared coupling. See
 [§2 Application structure](#2-application-structure-and-deployment),
 [§12 Extension boundaries](#12-extension-boundaries) and
 [D570](decisions.md#d570--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards).
@@ -617,10 +620,11 @@ with PR #448 integrated; not yet deployed):
   migration `0525_vol_surface_svi_and_arbitrage.sql`; see
   [§ Raw SVI](#raw-svi-smile-model-and-static-arbitrage-policy-boundary-d559)).
 Default booked-option valuation remains `option_implied_volatility_held_v1`;
-Increment 7 (off-anchor / OTC coordinates, D575) and Increment 8 Slice 8B
-(extrinsic commercial gas storage, D576) are implemented on feature branches
-pending review, merge and deployment, and Increment 8 Slice 8C (extrinsic
-thermal power tolling) remains planned work. See
+Increment 7 (off-anchor / OTC coordinates, D575), Increment 8 Slice 8B
+(extrinsic commercial gas storage, D576), Increment 8 Slice 8C (extrinsic
+thermal power tolling, D577), and Increment 8 Slice 8D (extrinsic battery
+storage optimization, D579) are implemented on feature branches pending
+review, merge and deployment. See
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
 [volatility surfaces](vol-surfaces.md) and
 [automation](automation.md#close-triggered-volatility-surface-sweeps-d521).
@@ -1697,15 +1701,20 @@ repository, one version, one schema and one release:
 
 Financial instruments on any commodity curve (futures, futures options, swaps)
 stay in Core. Modules cannot depend on each other. Product families join shared
-reads and operations through eleven fixed contributions (Operations, Blotter
-rows, Positions, Valuation loading, Retained schedules, Lifecycle, Delivery,
-Settlement sources, Setup, Assistant and Example data) rather than editing
-shared hubs or adding product branches in shared SQL. Stage 0 (merged on
+reads and operations through fixed Core contribution interfaces rather than
+editing shared hubs or adding product branches in shared SQL. Stage 0 (merged on
 `master`) records complete ownership and
 enforces non-rising coupling and migration direction bounds (`-- module:`
 headers on migrations after `0534`) through `docs/module-ownership.json`,
 `tools/check_module_boundaries.py` and `tests/test_module_boundaries.py`.
-Stages 1–6 (module extraction and installation activation) remain pending.
+Stage 1 (implemented locally on `feat/core-product-modules-stage1-power`) adds
+the deterministic backend (`src/OpenEtrm.Api/Modules/`,
+`src/OpenEtrm.MarketData/HostMarketDataModules.cs`) and web
+(`web/src/product-modules.ts`, `web/src/host-*.ts`) product-module registries
+and extracts the Power module (`src/OpenEtrm.Api/Power/`,
+`web/src/modules/power/`) to zero shared coupling (`--require-zero power`).
+Stages 2–6 (LNG, Crude, installation activation, Gas, and optional separate
+projects) remain pending.
 
 Presentation uses familiar business names. Market data provides futures and
 forward curves with commodity-first or market-type-first browsing. A compact
@@ -3502,7 +3511,10 @@ and label together. The PPA page reads none of the catalog or inspection the
 Blotter would hide, and reads its catalog again before any read at its cutoff.
 
 D428 applies negotiated gzip to an explicit allowlist of existing JSON HTTP/SSE
-reads and reuses compact completion JSON at SSE publication. Financial projections,
+reads and reuses compact completion JSON at SSE publication. The workspace's own
+pages, scripts and styles, which are the same for every visitor, are compressed
+too, with Brotli where the browser accepts it; no other response is. Financial
+projections,
 exact context, limits and fresh publication authorization retain their owners.
 See [the transport decision](decisions.md#d428--compress-named-json-reads-and-reuse-serialized-results).
 
@@ -3528,6 +3540,9 @@ authorized data. Measure initial application readiness separately from subsequen
 page navigation, and include price rows, charts and populated grids rather than
 only the document shell. Record the workload, network conditions and measured
 distribution; a fast synthetic run does not establish an unlimited data envelope.
+Once an opening account's access is known, the browser requests its preferences,
+perspectives, market directory and close conventions together, and applies the
+answers in that order however they arrive.
 
 Navigation uses an authorized catalog read without observation history.
 Evaluation can explicitly request the selected frame's source observations and
@@ -4288,3 +4303,59 @@ curve volatility marks or certified ATM $k=0$ listed-option surfaces via
 `PortfolioVolatilityMarket`, and participate natively in `ConnectedScenario`
 repricing, `RiskEngine` curve Delta/Gamma, whole-curve and monthly-bucket Vegas,
 Joint Vanna/Volga, and `RiskWorker` queued replay.
+
+### Extrinsic thermal power tolling (D577)
+
+Implemented on branch `power-tolling-extrinsic-8c` (pending review, merge and
+deployment), [extrinsic thermal tolling](structured-power-trading.md#extrinsic-thermal-tolling-valuation-d577)
+adds opt-in per-contract stochastic extrinsic valuation governed by append-only
+`trading.thermal_toll_valuation_policies` (migration
+`0542_thermal_tolling_extrinsic_valuation.sql`, `-- module: power`, zero
+backfilled rows, zero silent model or parameter defaults).
+`ThermalTollExtrinsicInstrument` composes `ThermalTollExtrinsicSide` (`+1`) and
+optional `ThermalTollAccessFeeSide` (`+1`, `ValueTimingKind.UtcPaymentDay`)
+within the D417 `SidedInstrument` and `PricingInputs` boundary, supporting
+three explicit versioned stochastic models (`thermal_toll_2f_lattice_dp_v1`,
+`thermal_toll_2f_lsmc_v1`, `thermal_toll_1f_spark_lattice_dp_v1`) plus explicit
+reversion to `thermal_toll_supplied_plan_v1`. Active extrinsic thermal tolls
+report distinct measure `thermal_toll_extrinsic_present_value`
+(`Thermal toll extrinsic PV`), consume monthly curve volatility marks (or
+certified ATM $k=0$ listed-option surfaces) and power/fuel correlations via
+`PortfolioVolatilityMarket`, materialize facility terms cleanly for both
+runtime and worker scopes through `security.read_thermal_toll_facility`, and
+participate natively in `ConnectedScenario` repricing, `RiskEngine` Power and
+upstream Fuel Delta/Gamma, whole-curve and monthly-bucket Vegas, Joint
+Vanna/Volga, and `RiskWorker` queued replay.
+
+### Extrinsic battery storage optimization (D579)
+
+Implemented on branch `battery-storage-extrinsic-8d` (builds on
+`power-tolling-extrinsic-8c` / D577; pending review, merge and deployment),
+[extrinsic battery storage](structured-power-trading.md#extrinsic-battery-storage-optimization-d579)
+adds opt-in per-contract stochastic energy-arbitrage optimization and explicit
+cycling degradation governance backed by append-only
+`trading.battery_valuation_policies` (migration
+`0543_battery_extrinsic_valuation.sql`, `-- module: power`, zero backfilled
+rows, zero silent model, parameter, or degradation defaults).
+`BatteryExtrinsicInstrument` composes `BatteryExtrinsicSide` (`+1`) and
+optional `BatteryAccessFeeSide` (`+1`, `ValueTimingKind.UtcPaymentDay`) within
+the D417 `SidedInstrument` and `PricingInputs` boundary, supporting three
+explicit versioned stochastic models (`battery_1f_ou_lattice_dp_v1`,
+`battery_2f_lsmc_v1`, `battery_rolling_intrinsic_spread_v1`) plus explicit
+reversion to `battery_supplied_plan_v1`, and explicit cycling degradation
+(`none_v1` | `linear_throughput_v1` in `deduct_from_pv` or
+`dispatch_hurdle_only` mode). Active extrinsic batteries report distinct
+measure `battery_extrinsic_present_value` (`Battery extrinsic PV`), consume
+monthly curve volatility marks (or certified ATM $k=0$ listed-option surfaces)
+and optional distinct charge/discharge curve correlations via
+`PortfolioVolatilityMarket`, materialize facility terms cleanly for both
+runtime and worker scopes through `security.read_battery_facility`, and
+participate natively in `ConnectedScenario` repricing, `RiskEngine` Power
+charge/discharge Delta/Gamma, whole-curve and monthly-bucket Vegas, Joint
+Vanna/Volga, and `RiskWorker` queued replay. Presentation-only dynamic UI
+controls (`web/src/extrinsic-visuals.ts`, `web/src/battery-extrinsic.ts`,
+`web/src/thermal-toll-extrinsic.ts`, `web/src/gas-storage-extrinsic.ts`, and
+`web/src/structured-power-trades-view.ts`) add facility spec ribbons, additive
+PV waterfalls, click- and keyboard-accessible crosshair inspection HUDs, and
+side-by-side session model comparison boards across Blotter, detached position
+windows, and **Trading → Operating facilities**.

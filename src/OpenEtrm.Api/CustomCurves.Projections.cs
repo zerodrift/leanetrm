@@ -19,13 +19,6 @@ public static partial class CustomCurves
             catch(MarketDataException error)when(error.Code=="curve_coverage"){return false;}
         }
     }
-    // Once every contractual fixing is due, the forecast is retained metadata,
-    // not a demand for historical forecast samples. Still qualify its exact
-    // published shape, quote and mapping under the current authorized context.
-    internal static Task RequireFixedProjection(NpgsqlConnection connection,PreviewDatabase database,
-        PreviewData data,InputFrame frame,CustomCurveProjectionInput projection,PriceUnit unit,
-        ImmutableArray<FloatingObservation> observations,CancellationToken ct)=>
-        RequireProjection(connection,database,data,frame,projection,unit,[..observations.Select(observation=>new ProjectionDelivery(observation.From,observation.To))],ct);
     internal static async Task RequireProjection(NpgsqlConnection connection,PreviewDatabase database,
         PreviewData data,InputFrame frame,CustomCurveProjectionInput projection,PriceUnit unit,ImmutableArray<ProjectionDelivery> queries,CancellationToken ct,
         SavedVersions? savedVersions=null)
@@ -91,7 +84,7 @@ public static partial class CustomCurves
         if(frame.ContextId is not {} id)throw Invalid("Published projection choices require the editor's retained context.");
         var context=(await new KnowledgeResolver(data.DefinitionRevision.CatalogId).Read(connection,id,ct)).Context;
         var versions=await new CustomCurvesStore(database).Read(connection,ct);
-        var eligible=versions.Where(v=>RecipeEngine.PowerIntervalOutput(v.Definition) is null&&v.State=="published"&&v.EngineVersion==RecipeEngine.Version&&
+        var eligible=versions.Where(v=>!RecipeEngine.HasOutputExtension(v.Definition)&&v.State=="published"&&v.EngineVersion==RecipeEngine.Version&&
             v.Sources.Values.All(s=>s.CatalogId==data.DefinitionRevision.CatalogId&&s.RevisionId==data.DefinitionRevision.RevisionId)).ToArray();
         // The version in force is decided before the exclusion, so an older version is never presented as the context's own.
         var contextHeads=ContextVersions.Latest(eligible,v=>v.Id,v=>v.Version).ToDictionary(v=>v.Id,v=>v.Version);
