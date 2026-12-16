@@ -618,8 +618,8 @@ with PR #448 integrated; not yet deployed):
   [§ Raw SVI](#raw-svi-smile-model-and-static-arbitrage-policy-boundary-d559)).
 Default booked-option valuation remains `option_implied_volatility_held_v1`;
 Increment 7 (off-anchor / OTC coordinates, D575) and Increment 8 Slice 8B
-(extrinsic commercial gas storage, D576) are implemented on feature branches
-pending review, merge and deployment, and Increment 8 Slice 8C (extrinsic
+(extrinsic commercial gas storage, D576) are merged on `master` and not yet
+deployed, and Increment 8 Slice 8C (extrinsic
 thermal power tolling) remains planned work. See
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
 [volatility surfaces](vol-surfaces.md) and
@@ -4251,8 +4251,8 @@ backend and are enforced through SQL admission, pricing reads and worker replay.
 
 ### Off-anchor / OTC volatility surface coordinate boundary (D575)
 
-Implemented on branch `vol-surface-otc-coordinates` (pending review, merge and
-deployment), [volatility surfaces](vol-surfaces.md#off-anchor--otc-volatility-surface-coordinates-d575)
+Merged on `master` (not yet deployed),
+[volatility surfaces](vol-surfaces.md#off-anchor--otc-volatility-surface-coordinates-d575)
 add explicit nullable `strike_interpolation_policy` (`none`,
 `total_variance_linear_v1`, `residual_cubic_spline_v1`),
 `strike_extrapolation_policy` (`refuse`, `flat_variance_v1`,
@@ -4271,8 +4271,8 @@ derivatives, P&L volatility movement, and authorized
 
 ### Extrinsic commercial gas storage (D576)
 
-Implemented on branch `gas-storage-extrinsic-8b` (pending review, merge and
-deployment), [commercial gas storage](gas-storage-contract.md#extrinsic-valuation-d576)
+Merged on `master` (not yet deployed),
+[commercial gas storage](gas-storage-contract.md#extrinsic-valuation-d576)
 adds opt-in per-contract stochastic extrinsic valuation governed by append-only
 `trading.gas_storage_valuation_policies` (migration
 `0540_gas_storage_extrinsic_valuation.sql`, `-- module: gas`, zero backfilled

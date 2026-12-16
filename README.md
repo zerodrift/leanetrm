@@ -293,9 +293,9 @@ linked guide defines the supported contract and limits.
 - **Gas storage.** Book capacity with inventory limits, daily injection and
   withdrawal ratchets, fuel and charges. Value a recorded plan before the term
   starts, or compare it with a plan proposed from daily forward prices. Recording
-  the proposal makes it available for valuation. On branch
-  `gas-storage-extrinsic-8b` ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-  pending review, merge and deployment), contracts can also adopt an explicit
+  the proposal makes it available for valuation. Merged on `master`
+  ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b), not yet
+  deployed), contracts can also adopt an explicit
   versioned stochastic valuation policy (1-factor mean-reverting trinomial
   lattice, 2-factor Least-Squares Monte Carlo, or rolling intrinsic plus
   calendar spread option basket) consuming Slice 8A curve-volatility term
@@ -914,9 +914,9 @@ implemented inventory above and do not establish deployed capabilities.
   valuation (`gas_storage_1f_trinomial_dp_v1`, `gas_storage_2f_lsmc_v1`, and
   `gas_storage_rolling_intrinsic_cso_v1` consuming Slice 8A curve-volatility
   term structures through shared `ConnectedScenario` Delta, Gamma, Vega and
-  Joint Risk) is implemented on branch `gas-storage-extrinsic-8b`
+  Joint Risk) is merged on `master`
   ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-  pending review, merge and deployment); multi-curve/smile-surface storage
+  not yet deployed); multi-curve/smile-surface storage
   extensions and in-term dynamic re-optimization remain open. See
   [storage model scope](docs/gas-storage-contract.md#extrinsic-valuation-d576).
 - **Heat-rate/toll extrinsic modeling (Slice 8C):** broader stochastic operating
@@ -1029,15 +1029,15 @@ Off-anchor / OTC volatility surface coordinates (explicit
 strike interpolation, strike extrapolation, strictly same-underlying time
 interpolation, shared time-bracketed scenario risk and
 `POST /api/vol-surfaces/coordinate` inspection/pricing) (Increment 7) are
-implemented on branch `vol-surface-otc-coordinates`
+merged on `master`
 ([D575](docs/decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7),
-pending review, merge and deployment). Extrinsic commercial gas storage
+not yet deployed). Extrinsic commercial gas storage
 valuation (`gas_storage_1f_trinomial_dp_v1`, `gas_storage_2f_lsmc_v1`,
 `gas_storage_rolling_intrinsic_cso_v1`, shared `ConnectedScenario` risk and
 `gas_storage_extrinsic_present_value` measure) (Increment 8 Slice 8B) is
-implemented on branch `gas-storage-extrinsic-8b`
+merged on `master`
 ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-pending review, merge and deployment). Extrinsic thermal tolling `Side` pricers
+not yet deployed). Extrinsic thermal tolling `Side` pricers
 (Increment 8 Slice 8C), and fuller vomma, skew-slope, correlation and
 non-parallel rate effects in P&L explain remain planned increments in
 [D512](docs/decisions.md#d512--volatility-surfaces-as-priced-market-objects).

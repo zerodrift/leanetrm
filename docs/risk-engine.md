@@ -172,20 +172,19 @@ separate), portfolio Risk additionally supports Gatheral
 Raw SVI (`smile_svi_raw_v1`) five-parameter shocks (`a`, `b`, `rho`, `m`,
 `sigma`) in sensitivity and joint derivative risk and enforces clean arbitrage
 receipts on `refuse`-policy bound surfaces across admission, pricing reads and
-worker replay. On branch `vol-surface-otc-coordinates`
+worker replay. Merged on `master`
 ([D575](decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7),
-Increment 7, migration `0539_vol_surface_otc_coordinates.sql`; pending review,
-merge and deployment), `VolSurfaceCoordinates`, `ConnectedScenario`,
+Increment 7, migration `0539_vol_surface_otc_coordinates.sql`; not yet
+deployed), `VolSurfaceCoordinates`, `ConnectedScenario`,
 `VolSurfaceTransport` and `SensitivityInputs` additionally support explicit
 off-anchor strike interpolation, strike extrapolation, and strictly
 same-underlying time-bracketed OTC coordinates (`SurfaceCoordinateKind.OffAnchor`,
 `SurfaceTimeBracketTransport`) with slice-additive parallel/relative vegas,
 cross-slice mixed derivatives, smooth sticky-moneyness transport and authorized
-`POST /api/vol-surfaces/coordinate` inspection/pricing. On branch
-`gas-storage-extrinsic-8b`
+`POST /api/vol-surfaces/coordinate` inspection/pricing. Merged on `master`
 ([D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
 Increment 8 Slice 8B, migration `0540_gas_storage_extrinsic_valuation.sql`;
-pending review, merge and deployment), `GasStorageExtrinsicInstrument`
+not yet deployed), `GasStorageExtrinsicInstrument`
 (`GasStorageExtrinsicSide` + `GasStorageCapacityChargeSide`, distinct measure
 `gas_storage_extrinsic_present_value`) participates directly in shared
 `ConnectedScenario` curve Delta/Gamma, whole-curve and monthly-bucket Vegas,

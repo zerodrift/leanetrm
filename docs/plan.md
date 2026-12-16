@@ -3813,8 +3813,8 @@ curves that have none. Related increments and remaining scope:
    `curve_default` with typed source receipts. Legacy jobs keep their original policies.
 
 2. **Volatility surfaces as priced market objects and volatility defaults
-   (D512; Increments 1–6 and Increment 8 Slice 8A merged on `master` under
-   D513, D514, D518, D521, D522, D528, D537 and D559).**
+   (D512; Increments 1–7 and Increment 8 Slices 8A and 8B merged on `master`
+   under D513, D514, D518, D521, D522, D528, D537, D559, D575 and D576).**
    Approved in [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects)
    ([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md);
    [Increment 1 plan](superpowers/plans/2026-12-01-vol-surface-definitions.md);
@@ -3932,10 +3932,9 @@ curves that have none. Related increments and remaining scope:
      Gatheral `g(k)` / Roger Lee wing bounds (European only), and strictly
      same-underlying calendar monotonicity across fit, persistence, bound
      pricing reads, worker replay and Workbench UI.
-   - **Increment 7 (implemented on branch `vol-surface-otc-coordinates`,
+   - **Increment 7 (merged on `master` via PR #563, 2026-12-10,
      [D575](decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7),
-     migration `0539_vol_surface_otc_coordinates.sql`; pending review, merge
-     and deployment):** explicit nullable off-anchor strike interpolation
+     migration `0539_vol_surface_otc_coordinates.sql`; not yet deployed):** explicit nullable off-anchor strike interpolation
      (`none`, `total_variance_linear_v1`, `residual_cubic_spline_v1`),
      strike extrapolation (`refuse`, `flat_variance_v1`,
      `model_continuation_v1`) and strictly same-underlying time interpolation
@@ -3946,11 +3945,10 @@ curves that have none. Related increments and remaining scope:
      time-bracketed transport and slice-additive vega / model-parameter risk,
      authorized `POST /api/vol-surfaces/coordinate` inspection and synthetic
      OTC option pricing, and presentation-only Workbench controls.
-   - **Increment 8, Slice 8B — Extrinsic commercial gas storage (implemented on
-     branch `gas-storage-extrinsic-8b`,
+   - **Increment 8, Slice 8B — Extrinsic commercial gas storage (merged on
+     `master` via PR #564, 2026-12-10,
      [D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-     migration `0540_gas_storage_extrinsic_valuation.sql`; pending review, merge
-     and deployment):** three explicit versioned stochastic models selectable
+     migration `0540_gas_storage_extrinsic_valuation.sql`; not yet deployed):** three explicit versioned stochastic models selectable
      with zero silent default (`gas_storage_1f_trinomial_dp_v1`,
      `gas_storage_2f_lsmc_v1`, `gas_storage_rolling_intrinsic_cso_v1`) plus
      explicit reversion to `gas_storage_plan_v1`, D417 `GasStorageExtrinsicInstrument`

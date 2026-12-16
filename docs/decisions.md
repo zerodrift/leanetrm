@@ -14361,8 +14361,7 @@ bumps; silently picking one root when Quick Delta is non-monotonic.
 Remaining limitations: Increment 8 Slices 8B–8C (extrinsic gas storage and
 thermal tolling `Side` pricers), SABR/local/stochastic volatility models, and
 hosted production deployment remain separate work; Increment 7 (off-anchor /
-OTC volatility surface coordinates) is implemented on branch
-`vol-surface-otc-coordinates` under
+OTC volatility surface coordinates) is merged on `master` under
 [D575](#d575--off-anchor--otc-volatility-surface-coordinates-increment-7).
 
 ## D560 — Bounded trading and reference visibility, single-pass lifecycle authorization and per-trade futures margin discovery
@@ -15476,10 +15475,10 @@ Rejected:
 
 ## D575 — Off-anchor / OTC volatility surface coordinates (Increment 7)
 
-Implemented on branch `vol-surface-otc-coordinates` (Increment 7 of
+Implemented on branch `vol-surface-otc-coordinates` and merged on `master` on
+2026-12-10 (Increment 7 of
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
-migration `0539_vol_surface_otc_coordinates.sql`; pending review, merge and
-deployment). Adds explicit, versioned off-anchor strike interpolation, strike
+migration `0539_vol_surface_otc_coordinates.sql`; not yet deployed). Adds explicit, versioned off-anchor strike interpolation, strike
 extrapolation and strictly same-underlying time interpolation policies on
 volatility surface definitions, pure 30-place `LatticeDecimal` coordinate
 resolution (`VolSurfaceCoordinates`), shared `ConnectedScenario` /
@@ -15607,7 +15606,7 @@ recorded in [D576](#d576--extrinsic-commercial-gas-storage-valuation-and-policy-
 ## D576 — Extrinsic commercial gas storage valuation and policy governance (Increment 8, Slice 8B)
 
 Date: 2026-12-08
-Status: Decided and implemented on branch `gas-storage-extrinsic-8b` (pending review, merge and deployment).
+Status: Decided, implemented on branch `gas-storage-extrinsic-8b` and merged on `master` on 2026-12-10 (not yet deployed).
 Context: D432/D433 established commercial gas storage booking, opening-band
 ratchets, in-kind fuel, terminal inventory bounds and exact deterministic
 intrinsic plan valuation (`GasStorageInstrument`, measure
