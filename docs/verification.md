@@ -1,5 +1,42 @@
 # Local verification and continuous integration
 
+## Translated P&L across knowledge cutoffs (D585, D586, `claude/beautiful-ritchie-dy3i05` branch)
+
+Verified on 16 December 2026 on branch `claude/beautiful-ritchie-dy3i05` (over
+`master` at `1a9571f8`; pending review and merge), on Ubuntu 24.04.5 (x86_64, 4
+cores) with PostgreSQL `19.0`, .NET SDK `10.0.402`, Node `24.22.0`, Python
+`3.13.18` and Chrome for Testing `158.0.8127.88`, against isolated disposable
+PostgreSQL 19 clusters and synthetic data. Nothing below ran on a GitHub runner.
+
+The checks of the measured fee FX line, a corrected earlier fee payment, earlier
+cash in a restated report and a corrected opening rate were written first and
+failed against the translation at `1a9571f8`. The checks added after independent
+review of the change were each seen to fail before their fix: flows listed
+beside an unavailable holding, a correction reported unavailable in a restated
+report, a blank source state and a missing rate recorded for the reporting
+currency itself.
+
+| Check | Result |
+|---|---|
+| `OpenEtrm.Rates.Checks` `--fx-fees`, `--fx-pnl`, `--fx-curves` | Passed: the translated fee bridge, FX P&L across three currencies, across knowledge cutoffs, by row and line, the prepared market, and the FX curve. |
+| `OpenEtrm.Rates.Checks`, whole suite | Exit 0, `106 rate convention checks passed`. |
+| 30,000 random histories against an independent exact-rational calculation (15,000 fee histories, 15,000 P&L cases; a temporary harness, not kept in the repository) | No figure differed. The bridge asked for exactly the rates it read in every case, and the rounding bound stopped no valid history. |
+| 18 single-change variants of the fee bridge, the gross translation and the prepared market, each built and run against `--fx-fees` and `--fx-pnl` | 17 failed a check, two of them on the rounding bound (`fx_commission_bridge`). The one that passed walks the period's events in reverse, which changes no total. |
+| `OpenEtrm.Api` build | 0 warnings, 0 errors. |
+| `OpenEtrm.Api.Checks --fx-reporting-selection`; `OpenEtrm.MarketData.Checks --fx-reporting` | Both passed. |
+| FX workspace against PostgreSQL 19 (`tools/run_preview.py --fx-workspace-check`) | Exit 0, 101 `PASS` lines. The new Trading P&L step books a USD swap, saves a two-day EUR/USD table and runs the report in EUR: native 82.33709242886222997 to 92.2548992904209971 USD translates at 1.25 and 1.28 to 65.869673943089783976 and 72.074140070641403984 EUR under one cutoff and under two; an opening cutoff before the table and a table without the opening day keep the native totals and withhold the translated total. |
+| Cash and P&L against PostgreSQL 19 (`tools/run_preview.py --check --cash-pnl-check`) | Exit 0, 107 `PASS` lines. |
+| Web client (`npm run build`; `node --test --test-concurrency=1 tests/*.test.mjs`) | 3,015 tests: 3,006 passed and 9 failed, all in `tests/deal-ticket-browser.test.mjs` (typed day quantities). That file fails the same family of cases on an unmodified checkout of `1a9571f8` here, 10 of 27. `tests/fx-workspace-browser.test.mjs` passed 3 of 3. |
+| `tools/check_fx_workspace.py` with the pinned ruff and ty (`uv run --locked`) | `ruff check`, `ruff format --check` and `ty check` passed. |
+| Repository Python unit suite (`python3 -m unittest discover -s tests -p 'test_*.py'`), including decision-number uniqueness and the documentation and feature evidence checks | 491 tests, `OK`. |
+
+Not run: `tools/check_all.py` as a whole and the other groups of
+`OpenEtrm.Api.Checks` and `OpenEtrm.MarketData.Checks`; a scheduled-bundle read
+or the translated fee bridge over recorded commissions against a database, which
+no check in the repository covers; and a feature recording, since no recorded
+flow reaches the reporting-currency section of the Trading P&L page. Nothing was
+measured for performance.
+
 ## Feature recordings through a page reload (`fix/feature-video-capture-across-reload`)
 
 Verified on 15 December 2026 on branch `fix/feature-video-capture-across-reload`
