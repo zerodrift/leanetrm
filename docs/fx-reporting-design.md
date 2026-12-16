@@ -84,7 +84,10 @@ Known gaps in reporting-currency P&L, recorded with D585:
   cutoff before the table and a table with no opening-day rate. The Trading P&L
   page selects only that kind of source. Reads from scheduled CIP bundles are
   reachable through the API only, and no check in the repository runs them, or
-  the translated fee bridge over recorded commissions, against a database.
+  the translated fee bridge over recorded commissions, against a database. No
+  database check therefore reads a close for a rate or produces a listed earlier
+  flow; the source-state rule and the listing are covered by domain and API
+  checks only.
 
 ## Value basis and first consumers
 
@@ -316,9 +319,16 @@ read for it. This is an identity, not a policy.
   not match the selected session version and anchor, a close that does not retain
   the selected definition, or a close that does not pin the final fixing. It is
   the same source when both cutoffs meet that failure on the same fixing day with
-  the same close in force there, or none at both, after reading the same closes
-  for any earlier leg. For a table selection it is the same source when both
-  cutoffs read the exact selected table revision.
+  the same close in force there, or none at both, on the last leg of the path,
+  after reading the same closes for every earlier leg. A leg that fails before
+  the last leaves the later legs unread, and they may differ between the
+  cutoffs, so no source is established. For a table selection it is the same
+  source when both cutoffs read the exact selected table revision. The source
+  state each unread rate resolved to is retained with the result's diagnostics.
+- A listed flow stands beside the figure that rests on it: a cash flow or
+  transfer beside its holding's stated values, a commission payment beside its
+  holding's stated commission payments. The result states commission payments
+  for each holding as well as in total.
 - Anything less stays unavailable: a source that differs between the cutoffs, a
   failure that depends on something else a cutoff resolves (the currency discount
   mapping, the FX profile, release or receipt evidence), a different reason, a
@@ -384,7 +394,9 @@ closing unpaid = restated opening unpaid + determinations + reversals
 
 Every line is measured from native balances and selected rates, and the lines
 add to the closing balance by construction; none is the difference of the
-others. The report holds the rounding line to its bound. An amount beyond it is
+others. The balance at each boundary is converted once, and that one amount
+enters both the FX movement and the rounding, so a wrong boundary amount shows
+in the rounding line. The report holds the rounding line to its bound. An amount beyond it is
 not rounding, and the report stops (`fx_commission_bridge`) rather than state it
 as rounding or as FX. Paid balances are levels at each payment's own rate and
 therefore need a rate for every payment made:

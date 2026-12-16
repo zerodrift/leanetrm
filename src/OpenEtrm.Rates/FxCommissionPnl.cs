@@ -133,31 +133,34 @@ public static class FxCommissionPnl
         }
 
         // Each event enters at its own rate. Between events the outstanding native
-        // balance is one leaf, moved from one boundary's rate to the next.
+        // balance is one leaf, moved from one boundary's rate to the next. Each boundary
+        // value is converted once and enters both the movement and the rounding.
         var zero=ExactMoney.Parse("0",plan.Currency);var none=ExactMoney.Parse("0",market.Currency);
         ExactMoney Held(ExactMoney balance,DateTimeOffset at,FxPnlRateUse use)=>
             balance.Numerator=="0"?none:market.Convert(balance,at,plan.CloseKnown,use);
         var balance=plan.Prior.Aggregate(zero,(sum,l)=>sum.Add(l.Unpaid));
+        var carried=Held(balance,plan.OpenAt,FxPnlRateUse.Endpoint);
         var movement=new List<ExactMoney>();
         // Rounding the balance once differs from rounding its components one by one.
-        var rounding=new List<ExactMoney>{Held(balance,plan.OpenAt,FxPnlRateUse.Endpoint)};
+        var rounding=new List<ExactMoney>{carried};
         rounding.AddRange(Negative(restated));
         var determinations=new List<ExactMoney>();var reversals=new List<ExactMoney>();var payments=new List<ExactMoney>();
-        var from=plan.OpenAt;var use=FxPnlRateUse.Endpoint;
         foreach(var events in plan.Period.GroupBy(l=>l.At))
         {
-            movement.Add(Held(balance,events.Key,FxPnlRateUse.Cash));movement.Add(Held(balance,from,use).Scale(Minus));
-            rounding.Add(Held(balance,events.Key,FxPnlRateUse.Cash).Scale(Minus));
+            var arriving=Held(balance,events.Key,FxPnlRateUse.Cash);
+            movement.Add(arriving);movement.Add(carried.Scale(Minus));
+            rounding.Add(arriving.Scale(Minus));
             foreach(var leaf in events)
             {
                 var amount=AtEvent(leaf);rounding.Add(amount.Scale(Minus));balance=balance.Add(leaf.Unpaid);
                 if(leaf.Payment)payments.Add(amount.Scale(Minus));else if(leaf.Reversal)reversals.Add(amount);else determinations.Add(amount);
             }
-            rounding.Add(Held(balance,events.Key,FxPnlRateUse.Cash));
-            from=events.Key;use=FxPnlRateUse.Cash;
+            carried=Held(balance,events.Key,FxPnlRateUse.Cash);
+            rounding.Add(carried);
         }
-        movement.Add(Held(balance,plan.CloseAt,FxPnlRateUse.Endpoint));movement.Add(Held(balance,from,use).Scale(Minus));
-        rounding.AddRange(last);rounding.Add(Held(balance,plan.CloseAt,FxPnlRateUse.Endpoint).Scale(Minus));
+        var closing=Held(balance,plan.CloseAt,FxPnlRateUse.Endpoint);
+        movement.Add(closing);movement.Add(carried.Scale(Minus));
+        rounding.AddRange(last);rounding.Add(closing.Scale(Minus));
 
         // Each entry is one converted amount, and unrounded they cancel at every boundary. More than half a unit of
         // the last place each is a real difference, which is never reported as rounding.

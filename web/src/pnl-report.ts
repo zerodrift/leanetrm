@@ -51,13 +51,14 @@ export function drawReport(host:HTMLElement,report:Report,shown:Shown){
 
 const totalErrors:Record<string,string>={fx_pnl_incomplete:'at least one position could not be translated.',fx_numeric_range:'the amounts exceed the range this report adds exactly.'};
 const flowKinds:Record<string,string>={economic_cash:'Cash',non_earning_transfer:'Non-earning transfer',commission:'Commission payment'};
-// What a rate converts: a holding's value at a report date, cash or a fee payment at its own date, or a transfer at its own.
-const rateUses:Record<number,string>={1:'Holding value',2:'Cash or fee payment',3:'Non-earning transfer'};
+// What a rate converts: a holding's value or an unpaid fee balance at a report date, cash or a fee payment at its own date, or a
+// transfer at its own.
+const rateUses:Record<number,string>={1:'Value or unpaid fees at a report date',2:'Cash or fee payment',3:'Non-earning transfer'};
 const rateUse=(use:number)=>rateUses[use]??'Other';
 // Why the backend could not translate a figure or read a rate, by its reason code.
 const fxReasons:Record<string,string>={
  fx_rate_missing:'No FX rate is available for this currency and date at this knowledge cutoff.',
- fx_bundle_missing:'The selected FX source has no usable close for this date at this knowledge cutoff.',
+ fx_bundle_missing:'The selected FX source is not available for this date at this knowledge cutoff.',
  fx_fixing_missing:'The selected FX source has no final fixing for this date at this knowledge cutoff.',
  fx_table_coverage:'The selected FX table has no rate for this date.',
  fx_carry_age:'The latest FX close before this date is too old to use.',
@@ -76,28 +77,30 @@ function reportingCurrencySection(report:Report,shown:Shown){
  const part=section('pnl-reporting-fx',`Reporting currency consolidation (${ccy})`);
  part.append(node('p','Consolidated figures are translated by the backend using the selected FX source and knowledge cutoffs. Native currency results above remain unchanged.'));
  // Opening FX rates corrected after the opening knowledge cutoff move the consolidated figure; the part they move is stated with
- // it. A line stated as zero is not drawn; one the backend could not state is drawn as unavailable.
- const stated=(correction?:ReportingCurrencyLine)=>!!correction&&(!correction.amount||!isZero(correction.amount)),correction=stated(fx.openingFxCorrection)?fx.openingFxCorrection!:null;
+ // it. Commission payments are stated beside P&L and are no part of it. A line stated as zero is not drawn; one the backend
+ // could not state is drawn as unavailable.
+ const stated=(own?:ReportingCurrencyLine)=>!!own&&(!own.amount||!isZero(own.amount)),correction=stated(fx.openingFxCorrection)?fx.openingFxCorrection!:null;
  const cards=node('div');cards.className='pnl-metrics';
  const card=(label:string,figure:HTMLElement)=>{const item=node('div');item.append(node('span',`${label} (${ccy})`),figure);cards.append(item);};
  if(fx.total)for(const [label,m] of [['Consolidated economic P&L',fx.total.economicPnl],['PV movement',fx.total.valueMovement],['Period cash',fx.total.cash],['Prior cash adjustment',fx.total.priorCash],['Non-earning transfers',fx.total.transfers]] as const)card(label,amount(m));
  else if(fx.totalError)part.append(node('p',`Consolidated total unavailable: ${totalErrors[fx.totalError]??'the translation is incomplete.'}`));
  if(correction)card(correction.amount?'Included: opening FX rates corrected since the opening':'Opening FX rate correction',line(correction));
+ if(stated(fx.commissions))card('Commission payments, not in P&L',line(fx.commissions));
  if(cards.childElementCount)part.append(cards);
  if(correction)part.append(node('p',correction.amount
   ?'FX rates for the opening date were corrected after the opening knowledge cutoff. The amount shown is the opening holdings at the corrected rates less the same holdings at the rates first known. It is part of the consolidated economic P&L, not an addition to it.'
-  :'The part of the consolidated figures that comes from opening FX rates corrected after the opening knowledge cutoff cannot be stated for at least one opening holding. The translated positions show which.'));
+  :'Whether opening FX rates changed between the two knowledge cutoffs cannot be stated for at least one opening holding, so the part of the consolidated figures such a change would explain is unavailable. The translated positions show which.'));
  const book=(id:string)=>report.scope.books.find(b=>b.id===id)?.name??id;
  if(fx.positions.length){
-  const each=fx.positions.some(p=>stated(p.openingFxCorrection));
-  part.append(node('h4',`Translated positions (${ccy})`),table(['Book','Opening','Closing','PV movement','Period cash','Economic P&L',...(each?['Opening FX rate correction']:[]),'Status'],
-   fx.positions.map(p=>{const own=each?[p.openingFxCorrection?line(p.openingFxCorrection):unavailable()]:[];return p.values
+  const each=fx.positions.some(p=>stated(p.openingFxCorrection)),paid=fx.positions.some(p=>stated(p.commissions));
+  part.append(node('h4',`Translated positions (${ccy})`),table(['Book','Opening','Closing','PV movement','Period cash','Economic P&L',...(paid?['Commissions']:[]),...(each?['Opening FX rate correction']:[]),'Status'],
+   fx.positions.map(p=>{const own=[...(paid?[p.commissions?line(p.commissions):unavailable()]:[]),...(each?[p.openingFxCorrection?line(p.openingFxCorrection):unavailable()]:[])];return p.values
     ?[book(p.position.bookId),amount(p.values.openingValue),amount(p.values.closingValue),amount(p.values.valueMovement),amount(p.values.cash),amount(p.values.economicPnl),...own,'Translated']
     :[book(p.position.bookId),unavailable(),unavailable(),unavailable(),unavailable(),unavailable(),...own,fxReason(p.errorCode)];})));
  }
  if(fx.unconvertedPriorFlows?.length){
   part.append(node('h4',`Earlier cash with no FX rate (${fx.unconvertedPriorFlows.length})`),
-   node('p','These amounts settled on or before the opening date and are the same at both knowledge cutoffs. Neither knowledge cutoff can read an FX rate for them, for the same reason and from the same FX source, so they add no prior cash adjustment to the consolidated figures.'),
+   node('p','These amounts settled on or before the opening date and are the same at both knowledge cutoffs. Neither knowledge cutoff can read an FX rate for them, for the same reason and from the same FX source, so they add no prior cash adjustment to the consolidated figures and no correction to the commission payments.'),
    table(['Book','Type','Effective','Amount','Native currency','Why no rate was read'],
     fx.unconvertedPriorFlows.map(f=>[book(f.position.bookId),flowKinds[f.kind]??'Other',shown.instant(f.effectiveAt),amount(f.amount),f.nativeCurrencyLabel??f.amount.currency.code.toUpperCase(),fxReason(f.code)])));
  }

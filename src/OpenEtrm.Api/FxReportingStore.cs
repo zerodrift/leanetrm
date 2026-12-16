@@ -77,11 +77,12 @@ internal sealed class FxReportingStore(PreviewDatabase database)
         foreach(var query in queries)
         {
             ct.ThrowIfCancellationRequested();
-            var closes=new List<string>();
+            var closes=new List<string>();var legs=0;
             try
             {
                 var path=selection.Paths.SingleOrDefault(p=>p.Currency==query.Currency)??
                     throw new MarketDataException("fx_rate_missing","No exact currency path was selected for this amount.");
+                legs=path.Legs.Length;
                 FxReportingRate? rate=null;
                 foreach(var leg in path.Legs)
                 {
@@ -98,10 +99,9 @@ internal sealed class FxReportingStore(PreviewDatabase database)
             }
             catch(MarketDataException error)when(Missing(error))
             {
-                // The closes that supplied the legs already read, then what the unread leg's own close settles.
-                var state=error is CloseSettled unread?string.Join(";",closes.Append(unread.State)):null;
+                var state=SourceState(closes,legs,(error as CloseSettled)?.State);
                 missing.Add(KeyValuePair.Create(query,new FxMissingRate(error.Code,error.Message,state)));
-                diagnostics.Add(new{query,code=error.Code,detail=error.Message});
+                diagnostics.Add(new{query,code=error.Code,detail=error.Message,sourceState=state});
             }
         }
         return new(new(selection.Currency,selection.NumericalPolicy,rates,missing),receipts.ToImmutable(),diagnostics.ToImmutable());
@@ -151,7 +151,7 @@ internal sealed class FxReportingStore(PreviewDatabase database)
             catch(MarketDataException error)when(Missing(error))
             {
                 missing.Add(KeyValuePair.Create(query,new FxMissingRate(error.Code,error.Message,state)));
-                diagnostics.Add(new{query,code=error.Code,detail=error.Message});
+                diagnostics.Add(new{query,code=error.Code,detail=error.Message,sourceState=state});
             }
         }
         return new(new(selection.Currency,selection.NumericalPolicy,rates,missing),receipts.ToImmutable(),diagnostics.ToImmutable());
@@ -192,6 +192,11 @@ internal sealed class FxReportingStore(PreviewDatabase database)
     {
         internal string State=>day.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)+":"+(close?.ToString()??"none");
     }
+    // What an unread rate's whole path resolved to: the closes that supplied every other leg, then what the last
+    // leg's own close settles. A leg that fails before the last leaves the later legs unread, and those may differ
+    // between two cutoffs, so no state is stated and the rate is simply unavailable.
+    internal static string? SourceState(IReadOnlyList<string> closes,int legs,string? unread)=>
+        unread is not null&&closes.Count==legs-1?string.Join(";",closes.Append(unread)):null;
     private static bool Missing(MarketDataException e)=>e.Code is "fx_rate_missing" or "fx_fixing_missing" or "fx_bundle_missing" or
         "fx_carry_age" or "fx_endpoint_anchor" or "rate_coverage" or "discount_coverage" or "fx_table_coverage";
 
@@ -359,7 +364,7 @@ internal sealed class FxReportingStore(PreviewDatabase database)
                         restatedOpening=Money(paid.RestatedOpening),closing=Money(paid.Closing)}})
             },
             positions=result.Positions.Select(p=>new{p.Native.Position,values=p.Values is {} values?Amounts(values):null,p.ErrorCode,p.Detail,
-                openingFxCorrection=Line(p.OpeningFxCorrection)}),diagnostics,
+                commissions=Line(p.Commissions),openingFxCorrection=Line(p.OpeningFxCorrection)}),diagnostics,
             rates=result.Market.Rates.Select(r=>new{query=r.Key,queryCurrencyLabel=Label(r.Key.Currency),numerator=r.Value.Factor.Numerator.ToString(CultureInfo.InvariantCulture),
                 denominator=r.Value.Factor.Denominator.ToString(CultureInfo.InvariantCulture),legs=r.Value.Legs.Select(l=>l.Quote is {} q
                     ?(object)new{kind="fx_curve",l.Inverse,q.Fixing.Pair,q.Fixing.BundleId,q.Fixing.Revision,q.Fixing.PublishedAt,q.Fixing.KnownAt,q.Fixing.SpotAt,

@@ -67,6 +67,9 @@ earlier cash for which neither cutoff could read a rate from the same source and
 gives it no adjustment; weaker evidence leaves the holding unavailable. The page
 shows these as "Included: opening FX rates corrected since the opening", an
 "Opening FX rate correction" column and an "Earlier cash with no FX rate" table.
+Translated commission payments are shown beside P&L, as "Commission payments,
+not in P&L" and a "Commissions" column, so a listed commission payment has the
+figure it rests on.
 A correction that cannot be stated shows as unavailable, with or without a
 consolidated total, and one stated as zero is not drawn. Each rate the result
 could not read is listed under "FX rates that could not be read" by currency,

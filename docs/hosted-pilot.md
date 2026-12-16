@@ -482,7 +482,8 @@ merge. No migration, no stored business-data change and no required stop.
 - **Affected interface.** The `reportingCurrency` part of a Trading P&L result
   (`POST /api/portfolio/pnl/run`, and the same result when saved) within report
   format `trading_pnl_report_v2`. It adds `policy`, `openingFxCorrection` on the
-  result and on each holding, and `unconvertedPriorFlows`. Each fee-bridge row
+  result and on each holding, `commissions` on each holding,
+  `unconvertedPriorFlows` and `sourceState` on each diagnostic. Each fee-bridge row
   states the `fx_commission_unpaid_paid_bridge_v2` lines, with paid balances in
   a separate `paid` part that has its own `paidErrorCode` and `paidDetail`. An
   integration reading the earlier fee-bridge members `openingPaid`,
@@ -498,7 +499,8 @@ merge. No migration, no stored business-data change and no required stop.
   A report whose fee rounding line exceeds what rounding can produce is refused
   with `fx_commission_bridge`; report that as a defect. The page names each rate
   the report could not read by currency, use, date and knowledge cutoff with a
-  plain reason, and opens results that hold applied rates.
+  plain reason, opens results that hold applied rates, and shows translated
+  commission payments beside P&L for the result and for each holding.
 - **Recovery.** Nothing beyond the ordinary release backup; the change writes no
   business data.
 

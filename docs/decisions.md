@@ -16498,7 +16498,9 @@ and rounding its parts one by one. A correction to an earlier fee or payment
 enters at its own rate (prior corrections) and is carried to the opening rate
 (prior FX movement); the prior-knowledge adjustment stays as their sum with the
 opening FX correction. Every line is measured, so the identities hold by
-construction and are not a control. The control is on the rounding line: beyond
+construction and are not a control. The balance at each boundary is converted
+once and that amount enters both the FX movement and the rounding, so the
+rounding line carries any wrong boundary amount. The control is on that line: beyond
 half a unit of the last place for each converted amount it is made of, a
 difference is not rounding, and the report stops with `fx_commission_bridge`
 rather than state it as rounding or as FX. The paid side needs a rate for every
@@ -16518,10 +16520,14 @@ selected and states it on each result.
   force for the leg's fixing day, or a close that does not match the selected
   session version and anchor, does not retain the selected definition or does
   not pin the final fixing. Both cutoffs must meet it on the same fixing day with
-  the same close in force there, or none at both, after the same closes for any
-  earlier leg. For a table selection both cutoffs must read the exact selected
-  table revision. The flow is listed with its reason (`unconvertedPriorFlows`),
-  and only beside a holding or fee line that is itself stated. A source that
+  the same close in force there, or none at both, on the last leg of the path
+  and after the same closes for every earlier leg; a leg that fails before the
+  last leaves later legs unread, so it establishes no source. For a table
+  selection both cutoffs must read the exact selected table revision. The flow
+  is listed with its reason (`unconvertedPriorFlows`), and only beside the
+  figure that rests on it: a holding's stated values, or a holding's stated
+  commission payments, which the result states for each holding. The source
+  state of each unread rate is retained in the result's diagnostics. A source that
   differs, a failure that depends on anything else a cutoff resolves (the
   currency discount mapping, the FX profile, release or receipt evidence), a
   different reason, a rate under one cutoff only, or a revised amount or instant
@@ -16548,7 +16554,8 @@ value at the corrected rate; and excluding the correction from period cash.
 Transition (D541). No stored business data changes and there is no migration.
 The `reportingCurrency` part of a Trading P&L result changes within report format
 `trading_pnl_report_v2`: it adds `policy`, `openingFxCorrection` on the result
-and on each holding, and `unconvertedPriorFlows`, and each fee-bridge row carries
+and on each holding, `commissions` on each holding, `unconvertedPriorFlows` and
+`sourceState` on each diagnostic, and each fee-bridge row carries
 the version 2 lines with a separate `paid` part and its own `paidErrorCode` and
 `paidDetail`. An integration that reads the version 1 fee-bridge members
 `openingPaid`, `restatedOpeningPaid` or `closingPaid` must read the new shape.

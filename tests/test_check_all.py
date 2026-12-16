@@ -1156,6 +1156,7 @@ class CheckAllTests(unittest.TestCase):
                     "--calendar-authoring",
                     "--gas-ticket",
                     "--gas-payment-split",
+                    "--fx-reporting-selection",
                     "--crude-indexed-commands",
                     "--crude-parcels",
                     "--crude-parcel-costs",

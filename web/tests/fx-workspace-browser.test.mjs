@@ -246,17 +246,19 @@ test('Reporting currency P&L and Risk FX Delta/Gamma render alongside native fig
    reportingCurrency:{
     currency:usd,currencyLabel:'USD',numericalPolicy:'fx_reporting_leaf_half_even_18_v1',totalError:null,
     total:{openingValue:m('1000',usd),closingValue:m('1150',usd),valueMovement:m('150',usd),cash:m('25',usd),priorCash:m('0',usd),transfers:m('0',usd),economicPnl:m('175',usd)},
-    commissions:{amount:null,errorCode:null,detail:null},
+    commissions:{amount:m('-3.75',usd),errorCode:null,detail:null},
     policy:'fx_gross_pnl_translation_v1',
     openingFxCorrection:{amount:m('2',usd),errorCode:null,detail:null},
     unconvertedPriorFlows:[{position:{tradeId:'t1',bindingId:'bi1',bookId:'b1'},allocationId:'a1',kind:'non_earning_transfer',effectiveAt:'2025-10-01T12:00:00Z',
-     amount:m('25',eur),nativeCurrencyLabel:'EUR',code:'fx_bundle_missing',detail:'The scheduled FX close is missing at this knowledge cutoff.'}],
+     amount:m('25',eur),nativeCurrencyLabel:'EUR',code:'fx_bundle_missing',detail:'The scheduled FX close is missing at this knowledge cutoff.'},
+     {position:{tradeId:'t1',bindingId:'bi1',bookId:'b1'},allocationId:'a2',kind:'commission',effectiveAt:'2025-10-02T12:00:00Z',
+     amount:m('-5',eur),nativeCurrencyLabel:'EUR',code:'fx_bundle_missing',detail:'The scheduled FX close is missing at this knowledge cutoff.'}],
     commissionBridge:{policy:'fx_commission_unpaid_paid_bridge_v2',currency:usd,currencyLabel:'USD',openingComplete:true,closingComplete:true,rows:[{bookId:'b1',nativeCurrency:eur,nativeCurrencyLabel:'EUR',errorCode:null,detail:null,
      values:{openingUnpaid:m('-110',usd),openingFxCorrection:m('-1.2',usd),priorCorrections:m('5.25',usd),priorFxRemeasurement:m('0.25',usd),priorKnowledgeAdjustment:m('4.3',usd),restatedOpeningUnpaid:m('-105.7',usd),
       periodDeterminations:m('-10.5',usd),periodReversals:m('3.3',usd),periodPayments:m('-46',usd),fxRemeasurement:m('-8.000000000000000001',usd),quantizationAdjustment:m('0.000000000000000001',usd),closingUnpaid:m('-74.9',usd)},
      paidErrorCode:'fx_rate_missing',paidDetail:'A required exact currency conversion is unavailable at this effective instant and knowledge cutoff.',paid:null}]},
     positions:[{position:{tradeId:'t1',bindingId:'bi1',bookId:'b1'},values:{openingValue:m('1000',usd),closingValue:m('1150',usd),valueMovement:m('150',usd),cash:m('25',usd),priorCash:m('0',usd),transfers:m('0',usd),economicPnl:m('175',usd)},errorCode:null,detail:null,
-     openingFxCorrection:{amount:m('2',usd),errorCode:null,detail:null}}],
+     commissions:{amount:m('-3.75',usd),errorCode:null,detail:null},openingFxCorrection:{amount:m('2',usd),errorCode:null,detail:null}}],
     diagnostics:['2026-11-04T18:00:00Z','2026-11-05T18:00:00Z'].map(knownAt=>({query:{currency:eur,at:'2025-10-01T12:00:00Z',knownAt,use:3},
      code:'fx_bundle_missing',detail:'The scheduled FX close is missing at this knowledge cutoff.'})),
     rates:[[1,'2026-11-05T16:00:00Z'],[2,'2026-11-05T09:00:00Z'],[3,'2026-11-05T10:00:00Z']].map(([use,at])=>({query:{currency:eur,at,knownAt:'2026-11-05T18:00:00Z',use},
@@ -281,9 +283,10 @@ test('Reporting currency P&L and Risk FX Delta/Gamma render alongside native fig
   const none={amount:m('0',usd),errorCode:null,detail:null};
   const partialHost=document.createElement('div');
   drawReport(partialHost,{...frame,reportingCurrency:{currency:usd,currencyLabel:'USD',numericalPolicy:'fx_reporting_leaf_half_even_18_v1',policy:'fx_gross_pnl_translation_v1',
-   totalError:'fx_pnl_incomplete',total:null,commissions:none,
+   totalError:'fx_pnl_incomplete',total:null,commissions:{amount:null,errorCode:'fx_fees_incomplete',detail:'One or more commission payment translations are unavailable.'},
    openingFxCorrection:{amount:null,errorCode:'fx_opening_correction_incomplete',detail:'One or more opening FX corrections are unavailable.'},unconvertedPriorFlows:[],commissionBridge:null,
-   positions:[{position:{tradeId:'t1',bindingId:'bi1',bookId:'b1'},values:null,errorCode:missing.code,detail:missing.detail,openingFxCorrection:{amount:null,errorCode:missing.code,detail:missing.detail}}],
+   positions:[{position:{tradeId:'t1',bindingId:'bi1',bookId:'b1'},values:null,errorCode:missing.code,detail:missing.detail,commissions:{amount:null,errorCode:missing.code,detail:missing.detail},
+    openingFxCorrection:{amount:null,errorCode:missing.code,detail:missing.detail}}],
    diagnostics:[{query:{currency:eur,at:'2026-11-05T16:00:00Z',knownAt:'2026-11-05T18:00:00Z',use:1},code:'fx_bundle_missing',detail:'The scheduled FX close is missing at this knowledge cutoff.'}],rates:[]}},
    {instant:s=>'shown '+s.slice(0,13),currency:0,chooseCurrency:()=>{}});
   const partialPart=partialHost.querySelector('.pnl-reporting-fx');
@@ -294,7 +297,7 @@ test('Reporting currency P&L and Risk FX Delta/Gamma render alongside native fig
    total:{openingValue:m('1000',usd),closingValue:m('1150',usd),valueMovement:m('150',usd),cash:m('25',usd),priorCash:m('0',usd),transfers:m('0',usd),economicPnl:m('175',usd)},
    commissions:none,openingFxCorrection:none,unconvertedPriorFlows:[],commissionBridge:null,
    positions:[{position:{tradeId:'t1',bindingId:'bi1',bookId:'b1'},values:{openingValue:m('1000',usd),closingValue:m('1150',usd),valueMovement:m('150',usd),cash:m('25',usd),priorCash:m('0',usd),transfers:m('0',usd),economicPnl:m('175',usd)},
-    errorCode:null,detail:null,openingFxCorrection:none}],diagnostics:[],rates:[]}},{instant:s=>s,currency:0,chooseCurrency:()=>{}});
+    errorCode:null,detail:null,commissions:none,openingFxCorrection:none}],diagnostics:[],rates:[]}},{instant:s=>s,currency:0,chooseCurrency:()=>{}});
   const settled=settledHost.querySelector('.pnl-reporting-fx').textContent;
   // A report saved under the earlier fee method keeps its figures; the page does not lay them out as the current bridge.
   const earlierHost=document.createElement('div');
@@ -305,7 +308,7 @@ test('Reporting currency P&L and Risk FX Delta/Gamma render alongside native fig
    policies:{coverage:'Greeks',timeModes:[{id:'one_calendar_day_model_decay_v1',label:'One-day decay'}]},factors:[],totals:[],positions:[],
    reportingCurrency:{currency:usd,currencyLabel:'USD',numericalPolicy:'fx_reporting_leaf_half_even_18_v1',totalError:null,
     total:{openingValue:m('1000',usd),closingValue:m('1150',usd),valueMovement:m('150',usd),cash:m('25',usd),priorCash:m('0',usd),transfers:m('0',usd),economicPnl:m('175',usd)},
-    commissions:{amount:null,errorCode:null,detail:null},
+    commissions:{amount:m('0',usd),errorCode:null,detail:null},
     commissionBridge:{policy:'fx_commission_unpaid_paid_bridge_v1',currency:usd,currencyLabel:'USD',openingComplete:true,closingComplete:true,rows:[{bookId:'b1',nativeCurrency:eur,nativeCurrencyLabel:'EUR',errorCode:null,detail:null,
      values:{openingUnpaid:m('110',usd),restatedOpeningUnpaid:m('110',usd),priorKnowledgeAdjustment:m('0',usd),periodDeterminations:m('0',usd),periodReversals:m('0',usd),periodPayments:m('0',usd),fxRemeasurement:m('5',usd),closingUnpaid:m('115',usd),openingPaid:m('0',usd),restatedOpeningPaid:m('0',usd),closingPaid:m('0',usd)}}]},
     positions:[],diagnostics:[],rates:[]}
@@ -338,23 +341,30 @@ test('Reporting currency P&L and Risk FX Delta/Gamma render alongside native fig
  // The corrected opening rate is stated as part of the consolidated figure, for the total and for its holding.
  assert.ok(res.fees.cards.some(card=>card.startsWith('Included: opening FX rates corrected since the opening (USD)')&&card.endsWith('2')),JSON.stringify(res.fees.cards));
  assert.equal(res.fees.positions[0].includes('Opening FX rate correction'),true);
- const noClose='The selected FX source has no usable close for this date at this knowledge cutoff.';
+ // Commission payments are drawn beside P&L, for the report and for each holding, so a listed commission payment has its figure.
+ assert.ok(res.fees.cards.some(card=>card.startsWith('Commission payments, not in P&L (USD)')&&card.endsWith('3.75')),JSON.stringify(res.fees.cards));
+ assert.deepEqual(res.fees.positions[0].slice(5,7),['Economic P&L','Commissions']);assert.match(res.fees.positions[1][6],/3\.75$/);
+ // A table has no close, so the reason does not speak of one.
+ const noClose='The selected FX source is not available for this date at this knowledge cutoff.';
  assert.deepEqual(res.fees.earlier,[['Book','Type','Effective','Amount','Native currency','Why no rate was read'],
-  ['European Gas','Non-earning transfer','shown 2025-10-01T12','25','EUR',noClose]]);
+  ['European Gas','Non-earning transfer','shown 2025-10-01T12','25','EUR',noClose],['European Gas','Commission payment','shown 2025-10-02T12','-5','EUR',noClose]]);
+ assert.match(res.reported,/add no prior cash adjustment to the consolidated figures and no correction to the commission payments/);
  // Each rate that could not be read is named by currency, use and the two dates it was asked for, with a plain reason.
  assert.deepEqual(res.fees.unread,[['Currency','Rate used for','Date','Knowledge cutoff','Reason'],
   ['EUR','Non-earning transfer','shown 2025-10-01T12','shown 2026-11-04T18',noClose],['EUR','Non-earning transfer','shown 2025-10-01T12','shown 2026-11-05T18',noClose]]);
- assert.deepEqual(res.fees.applied,['Use','Holding value','Cash or fee payment','Non-earning transfer']);
- // Without a total the correction still has its place, and an unavailable one is not described as a correction that happened.
+ // A rate at a report date converts a holding's value or an unpaid fee balance.
+ assert.deepEqual(res.fees.applied,['Use','Value or unpaid fees at a report date','Cash or fee payment','Non-earning transfer']);
+ // Without a total the correction and the commission payments still have their place. An unavailable correction is not
+ // described as one that happened: no rate may have changed at all.
  assert.match(res.partial.text,/Consolidated total unavailable: at least one position could not be translated\./);
- assert.deepEqual(res.partial.cards,['Opening FX rate correction (USD)Unavailable']);
- assert.match(res.partial.text,/cannot be stated/);assert.doesNotMatch(res.partial.text,/were corrected/);
+ assert.deepEqual(res.partial.cards,['Opening FX rate correction (USD)Unavailable','Commission payments, not in P&L (USD)Unavailable']);
+ assert.match(res.partial.text,/Whether opening FX rates changed between the two knowledge cutoffs cannot be stated/);assert.doesNotMatch(res.partial.text,/corrected/);
  assert.equal(res.partial.tables[0][1].at(-1),'No FX rate is available for this currency and date at this knowledge cutoff.');
- assert.deepEqual(res.partial.tables[1][1],['EUR','Holding value','shown 2026-11-05T16','shown 2026-11-05T18',noClose]);
- assert.doesNotMatch(res.settled,/FX rate correction|corrected/);
+ assert.deepEqual(res.partial.tables[1][1],['EUR','Value or unpaid fees at a report date','shown 2026-11-05T16','shown 2026-11-05T18',noClose]);
+ assert.doesNotMatch(res.settled,/FX rate correction|corrected|Commission/);
  // No reason code, policy name or backend message reaches the page, spelled as stored or with its underscores removed.
  for(const text of[res.reported,res.partial.text,res.settled])
-  for(const raw of['non_earning_transfer','fx_bundle_missing','Fx bundle missing','fx_rate_missing','Fx rate missing','fx_pnl_incomplete','fx_opening_correction_incomplete',
+  for(const raw of['non_earning_transfer','fx_bundle_missing','Fx bundle missing','fx_rate_missing','Fx rate missing','fx_pnl_incomplete','fx_opening_correction_incomplete','fx_fees_incomplete',
    'fx_gross_pnl_translation_v1','fx_commission_unpaid_paid_bridge_v2','scheduled FX close is missing','exact currency conversion','effective instant'])
    assert.equal(text.includes(raw),false,`${raw} must not appear in the visible report`);
  assert.equal(res.earlier.tables,0);
