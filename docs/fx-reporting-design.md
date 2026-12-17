@@ -80,8 +80,9 @@ Known gaps in reporting-currency P&L, recorded with D585:
   `claude/fx-date-basis-rate`, pending review and merge) converts each endpoint
   value under a scheduled bundle with the rate on that value's own
   [discount timing](#discount-timing-of-an-endpoint-value). A holding with
-  payments on both timings, or on one its factors do not state, is unavailable;
-  a funded futures option with margin still due is one.
+  payments on both timings, or on one its factors do not state, is unavailable
+  unless it is already in the reporting currency; a funded futures option with
+  margin still due is one.
   The reporting-currency columns of the FX workspace blotter do not make this
   check: they convert with the rate measured from the instant and do not read
   the declared value basis.
@@ -163,8 +164,9 @@ that valued the holding, never from the instrument type:
   carries, as the opening rate of that timing under the two cutoffs.
 - A funded futures option with margin still due has payments on both timings:
   its expiry is discounted by UTC date and its margin dues from the valuation
-  instant. It is unavailable under a scheduled bundle, cash-settled or
-  physically delivered, and so is the consolidated total of a scope holding one.
+  instant. In a foreign currency it is unavailable under a scheduled bundle,
+  cash-settled or physically delivered, and so is the consolidated total of a
+  scope holding one.
 - A dated holding whose last payments fall due on the valuation date has no dated
   factor that day and converts with X(t) at that endpoint, as due unpaid cash
   does. The same due amount inside a holding with a later dated payment converts

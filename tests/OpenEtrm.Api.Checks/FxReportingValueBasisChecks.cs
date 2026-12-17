@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using OpenEtrm.Api;
 using OpenEtrm.MarketData;
@@ -84,6 +85,29 @@ internal static class FxReportingValueBasisChecks
             ("Timed cash carried at its face amount inside a value declared present",held.FaceCash,FxPnlValueBasis.CurrentPresentValue),
             ("A forward booked undiscounted",held.Nominal,FxPnlValueBasis.Unsupported),
             ("An undiscounted forward whose payments are all due on the valuation date",held.NominalDue,FxPnlValueBasis.Unsupported));
-        Console.WriteLine("PASS translated P&L value basis: a scheduled bundle converts each endpoint value on its own discount timing and withholds a mixed or unstated one; a table reads the declared basis alone.");
+        // The same valued holdings reported in the other currency, so each is foreign, after an opening that held none:
+        // what the store classified decides which rates the translation asks for, which holdings it states and which it
+        // withholds.
+        var foreign=FxReportingStore.Point(held.Point,new(held.Eur,FxReportingNumerics.Policy,FxReportingSelection.CurrentPv,[new(held.Usd,[leg])]));
+        var(at,known)=(held.Point.At,held.Point.KnownAt);
+        var before=new FxPnlPoint(new(Guid.NewGuid(),Guid.NewGuid(),at.AddDays(-1),known,[],[],PnlAccountingCoverage.Complete),
+            ImmutableDictionary<AccountingPositionKey,FxPnlValueBasis>.Empty);
+        var curve=FxPnlFixture.Curve(held.Usd,held.Eur,at,known,"0.9","0.05","0.02",2,new TimeOnly(22,0));
+        var rates=new Dictionary<FxPnlRateQuery,FxReportingRate>{
+            [new(held.Usd,at,known,FxPnlRateUse.Endpoint)]=FxReportingRate.FromQuote(curve.At(at),false,known),
+            [new(held.Usd,at,known,FxPnlRateUse.DatedEndpoint)]=FxReportingRate.FromQuote(curve.OnAnchorDate(),false,known)};
+        if(!FxReportingPnl.Queries(before,foreign).ToHashSet().SetEquals(rates.Keys))
+            throw new Exception("Valued foreign holdings must ask for the endpoint rate of each stated timing and for no other.");
+        var report=FxReportingPnl.Compare(before,foreign,new(held.Eur,FxReportingNumerics.Policy,rates));
+        foreach(var(holding,position,code) in new (string,AccountingPositionKey,string?)[]{
+            ("A forward discounted by UTC date",held.Dated,null),("Cash discounted from the valuation instant",held.Instant,null),
+            ("A forward whose payments are all due on the valuation date",held.Due,null),
+            ("A forward with one payment on each timing law",held.Mixed,"fx_value_timing"),("A forward discounted by a supplied scalar",held.Scalar,"fx_value_timing"),
+            ("Timed cash carried at its face amount inside a value declared present",held.FaceCash,"fx_value_timing"),
+            ("A forward booked undiscounted",held.Nominal,"fx_value_basis"),("An undiscounted forward whose payments are all due on the valuation date",held.NominalDue,"fx_value_basis")})
+            if(report.Positions.Single(p=>p.Native.Position==position).ErrorCode!=code)
+                throw new Exception($"{holding}, in a foreign currency under a scheduled bundle: expected {code??"a translated value"}, got {report.Positions.Single(p=>p.Native.Position==position).ErrorCode??"a translated value"}.");
+        if(report.Total is not null||report.TotalError!="fx_pnl_incomplete")throw new Exception("A withheld holding must withhold the consolidated total.");
+        Console.WriteLine("PASS translated P&L value basis: under a scheduled bundle the store states each valued holding's discount timing, and in a foreign currency the translation asks for that timing's rate alone and withholds a mixed, unstated or undeclared value with the total; a table reads the declared basis alone.");
     }
 }

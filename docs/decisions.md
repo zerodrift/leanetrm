@@ -16783,10 +16783,11 @@ rate on its own discount timing.
 
 **Stated consequences.**
 
-- A funded futures option with margin still due is unavailable under a scheduled
-  bundle. Its expiry is discounted by UTC date and its margin dues from the
-  valuation instant, so its value has payments on both timings. This holds for
-  the cash-settled and the physically delivered funded option alike, and the
+- A funded futures option with margin still due, valued in a currency other
+  than the reporting currency, is unavailable under a scheduled bundle. Its
+  expiry is discounted by UTC date and its margin dues from the valuation
+  instant, so its value has payments on both timings. This holds for the
+  cash-settled and the physically delivered funded option alike, and the
   consolidated translated total of any scope that holds one is withheld. Before
   this decision such a holding was translated with X(t). It stays unavailable
   until a mixed value can be split by payment (see Remaining).
@@ -16802,8 +16803,8 @@ rate on its own discount timing.
   physical future under nominal carrying declares only its margin due, and
   converts on that timing.
 - Timed cash valued on an undiscounted provider still declares a current present
-  value. Its declared payment states no timing, so it is unavailable under a
-  scheduled bundle; under a table it converts as before.
+  value. Its declared payment states no timing, so in a foreign currency it is
+  unavailable under a scheduled bundle; under a table it converts as before.
 
 **Transition (D541).** No stored business data changes and there is no
 migration, so no populated upgrade check applies. The `reportingCurrency` part
@@ -16833,8 +16834,9 @@ moves the error to values discounted from the instant; and splitting a mixed
 holding by payment, which needs per-payment present values that an accounting
 point does not carry.
 
-**Remaining.** A holding with payments on both timings stays unavailable,
-funded futures options included; splitting it needs a present value per payment.
+**Remaining.** A foreign-currency holding with payments on both timings stays
+unavailable, funded futures options included; splitting it needs a present value
+per payment.
 Whether a dated holding on its last payment day should convert with the dated
 rate instead of X(t) is not decided; choosing the dated rate would amend D511's
 row for due unpaid cash. An amount carried at face with no declared input is not
