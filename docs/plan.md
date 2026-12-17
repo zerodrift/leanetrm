@@ -400,11 +400,16 @@ qualification. On branch `claude/exciting-curie-dd5mfl` (pending review and
 merge) **Markets → FX markets** is shown on navigation and offers its write
 forms by the person's permissions
 ([write forms and authorization](fx-reporting-design.md#fx-markets-workspace-write-forms-and-authorization)).
+Stacked on it, branch `claude/intelligent-allen-90r7cj` (D589, pending review
+and merge) makes the page read the market context selected in the header and
+say it is read-only there, refuses the FX writes in that context with
+`historical_read_only`, and refuses every FX read that has no market date
+instead of reading today's
+([the selected market context and the market date](fx-reporting-design.md#the-selected-market-context-and-the-market-date)).
 Open on that page: no fixture defines an FX CIP curve, so the fixing form and a
-recorded fixing have no acceptance check; the FX write endpoints do not refuse
-a session that views a selected market context; the page does not follow the
-context selected in the header; and with no snapshot selected it reads today's
-UTC date instead of asking for one. D551 implements configured native price and volatility shocks;
+recorded fixing have no acceptance check; and in a selected market context a
+stated knowledge cutoff is read as stated, not bounded by the selected
+context's, which is still to decide. D551 implements configured native price and volatility shocks;
 see [curve risk settings](curve-risk-settings.md). These plans do not qualify a
 populated installation or authorize deployment; executed component checks and
 unrun gates are distinguished in the qualification plan.

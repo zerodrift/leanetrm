@@ -498,5 +498,9 @@ presentation-only workspace over the `/api/fx/*` operations:
   per-currency default discount curve assignments
   (`POST /api/fx/currency-discount-defaults`, `SealMarketDefinitions`).
 
+The workspace reads the market context selected in the header and is read-only
+there; every FX read names its market date (D589, pending review and merge; see
+[the selected market context and the market date](fx-reporting-design.md#the-selected-market-context-and-the-market-date)).
+
 See [FX curves and reporting-currency P&L](fx-reporting-design.md) and
 [exact currency and price units](currency-and-price-units.md).

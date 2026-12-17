@@ -3807,7 +3807,7 @@ header>div:first-child{flex:1 1 160px}
 .exchange-intake-reconcile-status[data-status=Matched]{background:var(--gain-soft);color:var(--gain-ink);border-color:transparent}
 .exchange-intake-reconcile-status[data-status=VarianceObserved]{background:var(--danger-soft);color:var(--danger);border-color:var(--danger-border)}
 .exchange-intake-reconcile-status[data-status=CoverageIncomplete]{background:var(--warn-soft);color:var(--warn);border-color:var(--warn-border)}
-.exchange-intake-empty,.exchange-intake-note{margin:0;font-size:13px;color:var(--text-2)}
+.exchange-intake-empty,.exchange-intake-note,.fx-note{margin:0;font-size:13px;color:var(--text-2)}
 .audit-details{margin-top:8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2);padding:8px 12px}
 .audit-details>summary{cursor:pointer;font-size:12px;font-weight:550;color:var(--text-2)}
 .audit-details-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:6px 16px;margin:8px 0 0;font-size:12px}

@@ -16454,3 +16454,73 @@ round-trip reductions rather than a general production latency SLA. See
 [exact observation reads](exact-observation-reads.md#curves-load-batching-certification-and-operation-finalization-d584),
 [historical context](context.md#curves-load-batching-and-pure-read-finalization-d584)
 and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).
+
+## D589 — FX markets follow the header's market context and name their market date
+
+Status: implemented and locally verified on branch
+`claude/intelligent-allen-90r7cj`, stacked on `claude/exciting-curie-dd5mfl`
+(the D552 correction); both are pending review and merge. No migration and no
+stored data change.
+
+The architecture already requires that historical requests keep their selected
+context and stay read-only, that a historical context carries its knowledge
+cutoff through every business read, and that a missing input is refused rather
+than defaulted. The D552 FX endpoints did not:
+
+1. `POST /api/fx/tables/save`, `/api/fx/fixings/record` and
+   `/api/fx/currency-discount-defaults` accepted a write from a session viewing
+   a selected market context, where every other write route answers
+   `historical_read_only`.
+2. `GET /api/fx/workspace` resolved its knowledge view from its query alone, so
+   **Markets → FX markets** showed current-knowledge FX tables and defaults
+   under a historical view selected in the header, with no notice.
+3. With neither `snapshotId` nor `effectiveOn` the FX reads took today's UTC
+   date, and the synthetic preview, which has no catalogue publication for
+   that date, showed the page as an unexplained error.
+
+Decision, confirmed with the repository owner before enforcement changed:
+
+- While the session views a selected market context (a historical view or a
+  live view), each FX write refuses
+  `422 historical_read_only` to a caller who holds its permission, a retry of a
+  recorded request included, as the catalogue publish route and the curve shock
+  default routes do (`CurrentMarketOperation` refuses the same way, before any
+  request lookup, with codes of its own). The permission is checked first, so a
+  caller without it still receives `403 access_denied`.
+- A workspace read with no `effectiveOn`, `knownAt` or `knowledgeMode` reads the
+  session's view: the selected context, retained as selected
+  (`PinnedContext.Retained`, with the header's snapshot when one is named), or
+  current knowledge at the snapshot's date in working data. The read states
+  `working`, and the page shows the application's historical read-only notice.
+  Opening the page pauses a live view, as every page outside the market pages
+  does, so the page itself meets only a historical view.
+- In a session viewing a selected market context, a read that states a
+  knowledge cutoff (`knowledgeMode=at`, as the P&L page's FX choices do) is read
+  as stated, at that cutoff, which this decision does not bound to the selected
+  context's: a cutoff later than the selected context's reads that later
+  knowledge, as it does in working data. A read of current knowledge, stated or
+  implied by a mode left out, is refused `422 fx_read_context`; this covers the
+  workspace read and the conversion, path and dated-cash reads. The refusal
+  keeps an unstated read from substituting current data for the selected view;
+  it is not an authorization boundary, since the same person may state any
+  cutoff.
+- Every FX read names its market date: `effectiveOn`; for the workspace read,
+  the snapshot's date or, in a selected context, that context's own date.
+  Without one it is refused `422 fx_market_date`, and the page asks for a market
+  close instead of reporting an error.
+
+Rejected: refusing every stated knowledge view in a selected context, which
+would hide the P&L page's FX currency and table choices in a historical view;
+honouring stated current-knowledge reads there, which substitutes current data
+for the selected view; returning a recorded request's first outcome in a
+selected context, which no sibling write route does; and taking the date from
+the server clock. Whether to bound a stated cutoff by the selected context's is
+not decided here; the remaining work records it.
+
+Transition: callers of these endpoints change behaviour, not data. An
+integration returns to working data (`POST /api/market/current`) before an FX
+write, and states `effectiveOn` or `snapshotId` on every FX read. Writes
+recorded before the change are unchanged. See
+[the selected market context and the market date](fx-reporting-design.md#the-selected-market-context-and-the-market-date),
+the [pilot operations guide](hosted-pilot.md#fx-markets-follow-the-headers-market-context-d589)
+and [verification](verification.md#fx-markets-follow-the-headers-market-context-and-ask-for-a-market-date-claudeintelligent-allen-90r7cj).

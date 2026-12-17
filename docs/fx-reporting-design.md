@@ -75,14 +75,18 @@ both that the session has no selected market context and that the read is a
 current-knowledge read. Every other read states all three false, because a
 replay offers no write: a read while the person views a selected market
 context, and a read in another knowledge mode such as a historical cutoff
-(`knowledgeMode=at`). The workspace's catalog scope and `ReadMarketData` are
-already required to read it.
+(`knowledgeMode=at`). The read also states `working`: true exactly when it is a
+current-knowledge read in working data, so the page can say why a replay offers
+no form. The workspace's catalog scope and `ReadMarketData` are already required
+to read it.
 
 The flags are presentation only and grant nothing. Each endpoint requires
 `ReadMarketData`, its own permission and the catalog scope in its own write
 context (`security.fx_authority` with `writing = true`), checks them again when
 its command commits, and answers `403` to a caller without them whatever a read
-stated.
+stated. A caller who holds them is refused `422 historical_read_only` while the
+session views a selected market context (see
+[the selected market context and the market date](#the-selected-market-context-and-the-market-date)).
 
 The read cannot ask `security.market_access` about these permissions. It binds
 a market context to resolve its knowledge view, and `market_access` answers a
@@ -99,26 +103,67 @@ branch `claude/exciting-curie-dd5mfl` (pending review and merge; see
 - Navigation to **Markets → FX markets** set the page title but never showed
   the page's section, so the workspace was drawn where nobody could see it.
 
+### The selected market context and the market date
+
+D589, on branch `claude/intelligent-allen-90r7cj` (stacked on
+`claude/exciting-curie-dd5mfl`; both pending review and merge; see
+[verification](verification.md#fx-markets-follow-the-headers-market-context-and-ask-for-a-market-date-claudeintelligent-allen-90r7cj)),
+brings the FX endpoints under the rules every other market page follows:
+historical requests keep their selected context and stay read-only, and no read
+takes its market date from the clock.
+
+| Request | Working data | Session viewing a selected market context |
+| --- | --- | --- |
+| `POST /api/fx/tables/save`, `/fixings/record`, `/currency-discount-defaults` | As before | `403 access_denied` without the endpoint's permission; with it, `422 historical_read_only`, a retry of a recorded request included. Nothing is recorded. |
+| `GET /api/fx/workspace` with no `effectiveOn`, `knownAt` or `knowledgeMode` | Current knowledge at the snapshot's date; `422 fx_market_date` with no `snapshotId` | The selected context, retained as selected, with the named snapshot when there is one; `working` is false and no write is offered |
+| `GET /api/fx/workspace` stating a knowledge view | That view; `422 fx_market_date` when neither `effectiveOn` nor `snapshotId` gives its date | A stated cutoff (`knowledgeMode=at`, as the P&L page sends) is read as stated, at that cutoff; current knowledge, stated or implied by a mode left out, is `422 fx_read_context` |
+| `POST /api/fx/tables/convert`, `/tables/paths`, `/dated-cash` | As stated; `422 fx_market_date` without `effectiveOn` | As stated for a cutoff; `422 fx_read_context` for current knowledge |
+
+A write is denied before it is refused: `security.has_permission` is checked
+first, so a person without the permission still receives `403`. The refusal
+comes before any request lookup, so a retry of a recorded request answers its
+first outcome again only once the person returns to working data
+(`POST /api/market/current`), as the sibling write routes do.
+
+A selected market context is a historical view or a live view; both set it, and
+both refuse the writes. Opening **Markets → FX markets** pauses a live view, as
+every page outside the market pages does, so the page meets only a historical
+view. The refusal of current-knowledge reads keeps a read that
+states no cutoff from substituting current data for the selected view. It is
+not an authorization boundary: a stated cutoff is read at that cutoff, even one
+later than the selected context's, as it would be in working data.
+
+The page sends the header's snapshot and no knowledge view, so it reads the
+context the header selected. While it does, it shows **Historical view is
+read-only. Return to working data to record FX tables, fixings or currency
+discount defaults.** above the tabs and offers no form; its conversion, path and
+dated-cash reads state the workspace read's own date and knowledge cutoff. With
+no market close chosen in working data it shows **Choose a market close in the
+header to read FX markets.** in place of the workspace rather than an error.
+
 Remaining:
 
 - The fixing form also needs a CIP curve to select. No preview fixture defines
   one, so the preview shows no fixing form to anyone and no check records a
   fixing through `POST /api/fx/fixings/record`. The acceptance check shows only
-  that the endpoint denies people without `ImportObservations` and admits the
-  editor as far as the curve lookup.
-- The three write endpoints accept a write from a session that views a selected
-  market context; they do not answer `historical_read_only` there as other
-  write routes do. The page also reads current knowledge whatever context the
-  header has selected. The page offers no form in that session, and the
-  endpoints are unchanged.
-- The browser acceptance flow shows which forms each person is offered. It
-  submits none: saving is checked over HTTP, and by the page's own test against
-  a supplied workspace read.
-- With no market snapshot selected in the header the page reads today's UTC
-  date, because `GET /api/fx/workspace` takes that date when it is given neither
-  a snapshot nor `effectiveOn`. The synthetic preview has no catalogue
-  publication for today, so the page then shows that message and no workspace.
-  The browser flow selects the 18 December 2020 snapshot first.
+  that the endpoint denies people without `ImportObservations`, refuses the
+  editor in a selected market context and admits the editor as far as the curve
+  lookup in working data.
+- The browser acceptance flow shows which forms each person is offered, the
+  editor's read-only historical view and the prompt for a market close. It
+  submits none: saving and the refusals are checked over HTTP, and by the page's
+  own test against a supplied workspace read.
+- In a selected market context a stated cutoff is not bounded by the selected
+  context's: a later cutoff reads later knowledge. Bounding it, and how the P&L
+  page would then state its cutoff, is a decision still to make.
+- A read that states a cutoff resolves and binds its own context exactly; it
+  does not take the close-in-force binding that the selected context's retained
+  read takes. This predates D589.
+- In working data the workspace read takes its market date from the UTC date of
+  the snapshot's instant, not the snapshot's business day, so a snapshot whose
+  instant falls on another UTC date reads that date. This predates D589.
+- With no snapshot chosen, the P&L page's FX currency and table choices are
+  hidden without a note, as any failed FX read there hides them.
 
 ## Value basis and first consumers
 

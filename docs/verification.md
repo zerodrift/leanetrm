@@ -1,5 +1,44 @@
 # Local verification and continuous integration
 
+## FX markets follow the header's market context and ask for a market date (`claude/intelligent-allen-90r7cj`)
+
+Verified on 17 December 2026 on branch `claude/intelligent-allen-90r7cj`
+(stacked on `claude/exciting-curie-dd5mfl` at `2636e28`, over `master` at
+`1a9571f8`; both pending review and merge), on Ubuntu 24.04.5 (x86_64, 4 cores)
+with stock PostgreSQL `19.0`, .NET SDK `10.0.402`, Node `24.22.3` (`24.22.0`
+for the recorder), Python `3.13.18`, Chrome for Testing `158.0.8127.88`, ffmpeg
+`6.1.1` and the `uv`-locked `ruff 0.17.6` and `ty 1.0.0`. Commands ran as root
+inside an unprivileged user namespace
+(`unshare --user --map-user=1000 --map-group=1000`), against isolated
+disposable PostgreSQL 19 clusters and synthetic data. Nothing below ran on a
+GitHub runner.
+
+D589 corrects three behaviours of the FX endpoints, described under
+[the selected market context and the market date](fx-reporting-design.md#the-selected-market-context-and-the-market-date):
+writes accepted while the session viewed a selected market context, a workspace
+read that ignored that context, and reads that took today's UTC date when none
+was named. No existing check covered any of them.
+
+| Check | Result |
+|---|---|
+| FX workspace acceptance check with the new selected-context and market-date assertions, before any server change (`tools/run_preview.py --fx-workspace-check`) | Failed as intended: in a selected market context the editor's retry of the recorded table revision 2 answered 200 where 422 `historical_read_only` was expected. The RBAC and table lifecycle sections passed first. |
+| The same, with only the write refusal | The write assertions passed for the editor and the approver; it failed at the selected context's workspace read, which answered 422 `catalogue_missing` for today's date instead of reading the selected context. |
+| The same, with the write refusal and the context-following read | The selected market context section passed; it failed at the undated working read, which answered `catalogue_missing` instead of `fx_market_date`. |
+| The same with all three changes, then with the browser flow (`--fx-workspace-check --browser-check`) | Passed (exit 0), and 12 of 12 browser checks. |
+| FX workspace acceptance check on the final tree, with the browser flow | Passed (exit 0). Over HTTP, in a selected market context: each write the editor and the approver hold answers 422 `historical_read_only`, including the retry of a recorded table revision, and each they lack 403 `access_denied`; the currency discount defaults read in working data are the same before and after the refused writes; the workspace read, with or without the header's snapshot, shows the selected context's table revision 1, states `working: false` and offers no write; a stated cutoff is read; a current-knowledge workspace, conversion, path or dated-cash read answers 422 `fx_read_context`. Back in working data the writes are admitted again and the read states `working: true` with the person's writes. Without a market date the workspace, path, conversion and dated-cash reads answer 422 `fx_market_date`. The existing table, conversion, dated cash, discount default, Blotter, risk and FX hedge sections pass. In the browser, 12 of 12: with no market close chosen the page asks for one and shows no error; the 9 per-person checks of the earlier branch; in a historical view the editor reads the page, is told it is read-only and is offered no table form; back in working data it is offered again. |
+| FX workspace page test (`node --test web/tests/fx-workspace-browser.test.mjs`) | 5 of 5 on the final tree. Against the earlier branch's page, the new test failed (4 of 5) on the uncaught `fx_market_date` refusal. The new test checks that working data shows no notice, that a historical view shows the read-only notice, the prompt for a market close, and that another refusal is still reported. |
+| Frontend tests (`npm --prefix web test`) | 3,007 of 3,017 passed, on the tree before the second review's changes to the page's wording; the page test above ran on the final tree. The 10 failures are the typed day-quantity tests of `web/tests/deal-ticket-browser.test.mjs`, which fail on unmodified `master` in this environment (see the next section); the modules that file loads are not changed here. |
+| Tooling unit tests (`python3 -m unittest discover -s tests -p "test_*.py"`) | 491 passed. |
+| Lint and types (`uv run --locked ruff check`, `ruff format --check`, `ty check`) | `tools/check_fx_workspace.py` passes in full. |
+| Recording of the flow (`tools/record_feature_video.py --flow fx-markets`, Node `24.22.0`) | Recorded, 48.6 seconds, all 12 flow checks passed on the recorder's standard fixture, from the final page and flow (only this record changed afterwards). An earlier attempt passed the same checks and was refused at the end because a documentation file changed while it recorded. |
+| Independent adversarial review, two rounds, by reading the code | No path commits an FX write in a selected market context, and the permission is checked before the refusal. Round one found that the page's notice would misname a live view, that the conversion and dated-cash refusals and the claim that a refused default records nothing were unchecked, and that the documents overstated what refusing current reads achieves: a stated cutoff, even one later than the selected context's, is read as stated. Round two found that opening the page pauses a live view, so the live-view label added for round one could never show and is removed; that the prompt named a header control the header calls Market close; three over-general documentation claims; and a wrong precedent cited in D589. These are resolved above. The stated cutoff stays unbounded, as decided, and is listed as remaining in [the design](fx-reporting-design.md#the-selected-market-context-and-the-market-date) with the gaps round one found that predate D589: a stated cutoff's read lacks the close-in-force binding, and the snapshot's UTC date stands in for its business day. |
+
+The assertions for the conversion and dated-cash reads and for unchanged
+discount defaults were added after the first review and ran only against the
+final tree; they were not run against the earlier server. The browser flow
+submits no form, and no check uses a live view. `tools/check_all.py` was not
+run, and nothing ran through hosted sign-in.
+
 ## FX markets write forms follow the person's permissions (`claude/exciting-curie-dd5mfl`)
 
 Verified on 17 December 2026 on branch `claude/exciting-curie-dd5mfl` (over

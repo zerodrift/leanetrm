@@ -31,6 +31,12 @@ public sealed record SaveFxTableRequest(
     ImmutableArray<FxTableEntryRequest> Entries = default,
     string? Csv = null);
 
+// An FX read that states its own knowledge view: current knowledge, or a historical cutoff.
+internal interface IFxKnowledgeRead
+{
+    string? KnowledgeMode { get; }
+}
+
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record FxConvertRequest(
     Guid TableId,
@@ -48,7 +54,7 @@ public sealed record FxConvertRequest(
     bool UseUniqueSuggestedPath = false,
     string? EffectiveOn = null,
     string? KnownAt = null,
-    string? KnowledgeMode = null);
+    string? KnowledgeMode = null) : IFxKnowledgeRead;
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RecordFxFixingRequest(
@@ -83,7 +89,7 @@ public sealed record FxDatedCashRequest(
     string? NumericalPolicy = null,
     string? EffectiveOn = null,
     string? KnownAt = null,
-    string? KnowledgeMode = null);
+    string? KnowledgeMode = null) : IFxKnowledgeRead;
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record FxTablePathsRequest(
@@ -93,7 +99,7 @@ public sealed record FxTablePathsRequest(
     ImmutableArray<string> SourceCurrencies = default,
     string? EffectiveOn = null,
     string? KnownAt = null,
-    string? KnowledgeMode = null);
+    string? KnowledgeMode = null) : IFxKnowledgeRead;
 
 public sealed class FxWorkspaceStore(PreviewDatabase database)
 {
@@ -119,7 +125,7 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
             var knowledgeMode = q["knowledgeMode"].FirstOrDefault();
             var selectedFrame = snapshotId is {} id ? frame(session, id) : null;
             var result = await database.WithIdentity(profile(session), "ReadMarketData",
-                (c, ct) => store.ReadWorkspace(c, selectedFrame, effectiveOn, knownAt, knowledgeMode, session.MarketContext is null, ct),
+                (c, ct) => store.ReadWorkspace(c, session.MarketContext, selectedFrame, effectiveOn, knownAt, knowledgeMode, ct),
                 http.RequestAborted);
             return Results.Ok(result);
         })));
@@ -132,7 +138,15 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
                 var body = await http.Request.ReadFromJsonAsync<TRequest>(Json, http.RequestAborted)
                     ?? throw new JsonException("Supply the FX request payload.");
                 if (isWrite) http.Items["fx_write_attempted"] = true;
-                var result = await database.WithIdentity(profile(session), permission, (c, ct) => action(c, body, ct), http.RequestAborted);
+                // A caller without the permission is denied first. One who holds it records nothing while the session views
+                // a selected market context, a retry of a recorded request included, and reads no current knowledge there.
+                var result = await database.WithIdentity(profile(session), permission, (c, ct) =>
+                {
+                    if (isWrite && session.MarketContext is not null)
+                        throw new MarketDataException("historical_read_only", "Return to working data to record FX tables, fixings or currency discount defaults.");
+                    if (body is IFxKnowledgeRead read) RequireSelectedView(session.MarketContext, read.KnowledgeMode);
+                    return action(c, body, ct);
+                }, http.RequestAborted);
                 return Results.Ok(result);
             });
             routes.MapPost(route, (Func<HttpContext, Task<IResult>>)Handle);
@@ -288,25 +302,47 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
             entries);
     }
 
+    // A read names its market date; none is taken from the clock.
     private async Task<ScheduleContext> ResolveContext(NpgsqlConnection connection, string? effectiveOn, string? knownAt, string? knowledgeMode, CancellationToken ct)
     {
-        var day = string.IsNullOrWhiteSpace(effectiveOn)
-            ? DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
-            : effectiveOn;
-        return (await new KnowledgeResolver(Catalog).Source(connection, new(day, knownAt, KnowledgeMode(knowledgeMode)), ct)).Context;
+        if (string.IsNullOrWhiteSpace(effectiveOn))
+            throw new MarketDataException("fx_market_date", "Choose the market date to read: select a market close or state the effective date.");
+        return (await new KnowledgeResolver(Catalog).Source(connection, new(effectiveOn, knownAt, KnowledgeMode(knowledgeMode)), ct)).Context;
     }
 
-    // An FX read without a stated knowledge mode reads current knowledge.
+    // An FX read without a stated knowledge mode reads current knowledge, the knowledge of working data.
     private static string KnowledgeMode(string? requested) => string.IsNullOrWhiteSpace(requested) ? "current" : requested;
 
-    private async Task<object> ReadWorkspace(NpgsqlConnection connection, InputFrame? selectedFrame,
-        string? effectiveOn, string? knownAt, string? knowledgeMode, bool workingSession, CancellationToken ct)
+    // While the session views a market context selected in the header, a read takes that context or a knowledge cutoff
+    // it states; it never substitutes current knowledge for the selected context.
+    private static void RequireSelectedView(ScheduleContext? selected, string? knowledgeMode)
     {
-        var resolvedDay = string.IsNullOrWhiteSpace(effectiveOn) && selectedFrame is not null
-            ? DateOnly.FromDateTime(selectedFrame.At.UtcDateTime).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
-            : effectiveOn;
-        var ctx = await ResolveContext(connection, resolvedDay, knownAt, knowledgeMode, ct);
-        await PinnedContext.BindExact(connection, Catalog, ctx, ct);
+        if (selected is not null && KnowledgeMode(knowledgeMode) == "current")
+            throw new MarketDataException("fx_read_context",
+                "This view reads the market context selected in the header or a stated knowledge cutoff. Return to working data to read current knowledge.");
+    }
+
+    // The workspace reads the knowledge view its query states. A query that states none reads the session's: the market
+    // context selected in the header, retained as selected, or current knowledge in working data.
+    private async Task<object> ReadWorkspace(NpgsqlConnection connection, ScheduleContext? selectedContext, InputFrame? selectedFrame,
+        string? effectiveOn, string? knownAt, string? knowledgeMode, CancellationToken ct)
+    {
+        ScheduleContext ctx;
+        if (selectedContext is not null && new[] { effectiveOn, knownAt, knowledgeMode }.All(string.IsNullOrWhiteSpace))
+        {
+            var pin = PinnedContext.Retained(selectedContext, selectedFrame);
+            await pin.Bind(connection, Catalog, ct);
+            ctx = pin.Context!;
+        }
+        else
+        {
+            RequireSelectedView(selectedContext, knowledgeMode);
+            var resolvedDay = string.IsNullOrWhiteSpace(effectiveOn) && selectedFrame is not null
+                ? DateOnly.FromDateTime(selectedFrame.At.UtcDateTime).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+                : effectiveOn;
+            ctx = await ResolveContext(connection, resolvedDay, knownAt, knowledgeMode, ct);
+            await PinnedContext.BindExact(connection, Catalog, ctx, ct);
+        }
         var contextId = ctx.ContextId!.Value;
         var resolvedKnownAt = SchedulePreview.ParseAt(ctx.KnownAt);
         var asOf = selectedFrame is not null && selectedFrame.At <= resolvedKnownAt ? selectedFrame.At : resolvedKnownAt;
@@ -380,8 +416,9 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
         // not replaying a selected market context or a historical cutoff. These grant nothing; each write endpoint
         // checks its own permission in its own write context. security.market_access cannot answer here: this read
         // has bound a market context, and there it is false for every permission but ReadMarketData. The bind and
-        // the FX reads above have already required ReadMarketData and this catalog's scope.
-        var working = workingSession && KnowledgeMode(knowledgeMode) == "current";
+        // the FX reads above have already required ReadMarketData and this catalog's scope. The read states whether it
+        // is working data, so the page can say why a replay offers no form.
+        var working = selectedContext is null && KnowledgeMode(knowledgeMode) == "current";
         async Task<bool> Holds(string permission) => working && await PreviewDatabase.HasPermission(connection, permission, ct);
         bool canWriteTables = await Holds("WriteMarketDefinitions");
         bool canImportFixings = await Holds("ImportObservations");
@@ -390,6 +427,7 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
         return new
         {
             context = ctx,
+            working,
             referenceRevision = data.ReferenceRevision,
             definitionRevision = data.DefinitionRevision,
             currencies,
