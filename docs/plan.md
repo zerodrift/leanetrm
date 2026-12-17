@@ -407,8 +407,10 @@ on branch `claude/fx-cash-anchor-v2`, stacked on D585, pending review and merge)
 adds the cash fixing `fx_scheduled_final_mid_v2`, so that cash and a holding at
 one instant read one rate, with migration 0545 and its upgrade check; version 1
 stays a supported earlier version. Open after it: an interface that authors FX
-curve definitions, and whether a new definition revision may still name version
-1. Selected by the owner and not yet implemented: a rate on the date basis of
+curve definitions, whether a new definition revision may still name version 1,
+a way to carry an FX history across the definition revision that adopts version
+2 (a report spanning the adoption has no consolidated total), and stating the
+cash fixing policy on the P&L report itself. Selected by the owner and not yet implemented: a rate on the date basis of
 date-discounted values. The FX
 workspace check runs Trading P&L with a table-backed FX selection against a
 database. Also open: database-backed checks of scheduled-bundle reads and of the

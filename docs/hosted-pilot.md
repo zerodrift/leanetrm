@@ -514,10 +514,13 @@ and pending review and merge.
   `fx_scheduled_final_mid_v2` beside `fx_scheduled_final_mid_v1`. It rewrites no
   row. It supports any starting release that has migration 0462, with no
   intermediate stop. It refuses to run, changing nothing, if the existing check
-  is not the one migration 0462 created; restore that constraint first.
+  is not the one migration 0462 created; restore that constraint first. It
+  waits up to five seconds for running FX operations and for the table, and
+  fails without changing anything if they do not finish; run it again.
 - **Existing definitions.** Every FX curve definition keeps the policy it was
-  recorded with, and results saved from it keep their evidence. Nothing is
-  converted, and a sealed definition cannot be edited to the new policy.
+  recorded with. Nothing is converted, and a sealed definition is immutable, so
+  it cannot be edited to the new policy. The migration writes no row, so saved
+  reports and their FX evidence are untouched.
 - **Adopting the anchor policy.** Record the FX curve definition with
   `fx_scheduled_final_mid_v2` in a new definition revision and seal it. This is
   a business decision: from an anchor until its bundle is published, cash then
@@ -525,17 +528,32 @@ and pending review and merge.
   before a late publication converts once the bundle is known instead of having
   no rate. No interface authors FX curve definitions under either policy today,
   so an installation writes the definition row itself, as before.
-- **Interfaces.** None changes. `security.read_fx_curves` already states each
-  definition's fixing policy.
+- **Adoption starts a separate FX history.** Fixings and the bundles a close
+  retains belong to the definition revision they were recorded under. After
+  adoption, closes captured earlier have no bundle under the new revision, and a
+  source fixing already recorded under the earlier revision cannot be recorded
+  again under the new one. A report whose opening close predates adoption and
+  whose closing close follows it has no consolidated total under either
+  revision, because the amounts at one endpoint have no rate; reports wholly before or wholly after it are unaffected. Choose the
+  adoption date with that in mind, for example a period boundary, and keep
+  selecting the earlier revision for reports of earlier periods. Nothing in
+  the repository carries an FX history from one definition revision to another.
+- **Interfaces.** No wire contract changes. `security.read_fx_curves` already
+  states each definition's fixing policy. The FX workspace's curve list shows it
+  in a "Cash fixing" column, as "Latest released fixing" or "Fixing of the
+  latest anchor". A P&L report does not state the policy; read it from the FX
+  workspace for the definition revision the report names.
 - **Recovery.** Nothing beyond the ordinary release backup. Returning to a
   release before 0545 with a definition recorded under version 2 requires
   restoring the backup taken before the upgrade, since earlier releases refuse
   that policy.
 - **Verification.** `tools/check_fx_cash_fixing_upgrade.py` on a disposable
   database: a sealed synthetic definition under version 1 is unchanged by the
-  migration and cannot be edited to version 2; a new definition revision names
-  either policy and seals; any other value, and a locally changed constraint,
-  are refused.
+  migration and immutable; the table's other constraints are unchanged and the
+  replaced one is exactly the stated one; a new definition revision names either
+  policy and seals; an authorized reader is told each revision's policy; any
+  other value, and a locally changed constraint, are refused. The check holds no
+  saved report.
 
 ## Page assistant
 

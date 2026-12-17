@@ -10,9 +10,15 @@
 BEGIN;
 SET LOCAL search_path=pg_catalog;
 SET LOCAL lock_timeout='5s';
+-- The FX operations hold the epoch shared until they commit and take the
+-- advisory lock after they have read a definition. Taking the epoch first keeps
+-- that order, so the table lock below never waits on a reader that waits here.
+SELECT 1 FROM security.epoch WHERE id=true FOR UPDATE;
 SELECT pg_advisory_xact_lock(730849102);
+LOCK TABLE market_data.fx_curves IN ACCESS EXCLUSIVE MODE;
 
--- A locally changed constraint is never silently replaced.
+-- A locally changed constraint is never silently replaced. The table lock above
+-- makes the constraint read here the one that is dropped.
 DO $$DECLARE found text;
 BEGIN
  SELECT pg_get_constraintdef(oid) INTO found FROM pg_constraint

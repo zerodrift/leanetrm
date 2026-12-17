@@ -16637,16 +16637,37 @@ latest scheduled anchor at or before the payment instant.
 - The schedule still decides which bundle is expected; a missing expected bundle
   is never replaced by an earlier one, and the 168-hour carry ceiling still
   counts from the selected anchor.
-- What can be read is decided by the knowledge cutoff alone, as it is for an
+- The payment instant no longer limits what can be read, as it does not for an
   endpoint. The bundle may have been published after the payment instant, so
-  version 1's refusal of a bundle published after the payment does not apply. A
-  cutoff before the bundle is known has no rate.
+  version 1's refusal of a bundle published after the payment does not apply,
+  and the knowledge cutoff decides: a cutoff before the bundle is known has no
+  rate, and a cutoff that knows the fixing but not every curve input of its
+  bundle is refused. A bundle published before its scheduled release is still
+  not the scheduled fixing, under either version.
 - The two versions select the same bundle except from an anchor until that
   bundle is published. Endpoint conversion is unchanged.
+- Walking back from the payment's local day, the schedule reads a day it passes
+  over at its deciding time alone: the release under version 1, the anchor
+  under version 2. A clock change that makes that day's other time ambiguous or
+  non-existent does not stop the walk, under either version. The selected day
+  must state both times unambiguously.
 - The policy is a term of the FX curve definition
   (`market_data.fx_curves.fixing_policy`). A sealed definition keeps the policy
   it was sealed with. Adopting version 2 is a new definition revision, a
   business decision an installation records, and is never made by a migration.
+
+**Stated consequence: adoption starts a separate FX history.** Fixings and
+retained bundles belong to the definition revision they were recorded under,
+and nothing carries them to another revision. A close captured before adoption
+retains the earlier revision, so a selection that names the new revision reads
+that close as having no bundle (`fx_bundle_missing`). Recording a source fixing
+again under the new revision is refused (`fx_fixing_conflict`), because one
+source event belongs to one definition revision. A report whose opening close
+predates adoption and whose closing close follows it therefore has no single
+selection that reads both endpoints: the amounts at one of them have no rate, and
+the consolidated total is unavailable.
+Reports wholly before or wholly after adoption are unaffected. This follows from
+the exact-version relationships of D511 and is not changed here.
 
 **Supported earlier version.** `fx_scheduled_final_mid_v1` stays, listed under
 [D541](#supported-earlier-versions) with its own checks. Sealed definitions
@@ -16659,12 +16680,20 @@ both values and refuses any other.
 check on `fixing_policy` so that it admits both values. It rewrites no row and
 changes the meaning of none, supports every starting release that has migration
 0462, needs no intermediate stop and no recovery step beyond the ordinary
-release backup, and refuses to run over a locally changed constraint. No
-interface changes: `security.read_fx_curves` already states the policy of each
-definition. `tools/check_fx_cash_fixing_upgrade.py` loads a sealed synthetic
-definition under version 1 before the migration and requires it unchanged after,
-uneditable to version 2, with a new definition revision able to name either
-policy and seal, and any other value refused.
+release backup, and refuses to run over a locally changed constraint. It takes
+the installation's write epoch, then the shared advisory lock, then the table,
+which is the order the FX operations take them in, so it waits for running FX
+operations instead of deadlocking with them. No wire contract changes:
+`security.read_fx_curves` already states the policy of each definition. The FX
+workspace's curve list now shows it as "Cash fixing".
+`tools/check_fx_cash_fixing_upgrade.py` loads a sealed synthetic definition
+under version 1 before the migration and requires it unchanged after and, like
+every sealed definition, immutable; the table's other constraints unchanged and
+the replaced one exactly as stated; a new definition revision able to name
+either policy and seal; each revision's policy read back by an authorized
+reader; and any other value refused. The check holds no saved report, so that
+saved results are untouched rests on the migration writing no row, not on a
+check.
 
 **Rejected alternatives.** Converting sealed version 1 definitions to version 2
 in the migration, which would change what recorded definitions and saved
@@ -16675,5 +16704,12 @@ by publication time, which leaves the gap between anchor and release.
 under either policy, and no database check reads a scheduled bundle for a rate,
 so version 2 is covered by domain checks of the schedule, the selection and the
 translated P&L consequence, and by the schema upgrade check. Whether a new
-definition revision should be refused version 1 is not decided. Date-discounted
-holdings still convert with an instant-anchored rate (D585).
+definition revision should be refused version 1 is not decided. Nothing carries
+an FX history across the definition revision that adopts version 2, so a report
+spanning the adoption has no consolidated total. A P&L report names the FX curve
+definition revision it read and not that revision's cash fixing policy, which is
+shown in the FX workspace. A schedule that cannot be evaluated at a payment
+instant, because the calendar does not cover it or the selected day's local time
+is ambiguous, fails the whole translation instead of leaving that one rate
+unavailable. Date-discounted holdings still convert with an instant-anchored
+rate (D585).

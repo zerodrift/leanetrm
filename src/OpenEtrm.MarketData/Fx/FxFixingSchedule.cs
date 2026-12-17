@@ -18,7 +18,8 @@ public sealed class FxFixingSchedule
     public string FixingPolicy{get;}
     // FinalMid converts cash only with a bundle whose scheduled release has passed at the conversion instant.
     // FinalMidAtAnchor converts it with the bundle of the latest anchor, so an instant has one rate whether it is
-    // an endpoint or a payment; what can be read is then decided by the knowledge cutoff alone.
+    // an endpoint or a payment; the payment instant then no longer limits what can be read, and the knowledge cutoff
+    // decides. A bundle published before its scheduled release is refused under either.
     public bool RequiresRelease=>FixingPolicy==FinalMid;
     public FxFixingSchedule(ReferenceKey key,CalendarDefinition calendar,PowerClock clock,TimeOnly anchorTime,TimeOnly releaseTime,
         string fixingPolicy,string carryPolicy)
@@ -39,9 +40,10 @@ public sealed class FxFixingSchedule
         {
             Calendar.RequireCoverage(day,day.AddDays(1));
             if(!Calendar.BusinessDays.Contains(day))continue;
+            // Only the deciding time is read for a day that is passed over: its other time need not be a valid local time.
+            if(Clock.AtLocal(day,RequiresRelease?ReleaseTime:AnchorTime).ToUniversalTime()>at)continue;
             var anchor=Clock.AtLocal(day,AnchorTime).ToUniversalTime();
             var release=Clock.AtLocal(day,ReleaseTime).ToUniversalTime();
-            if((RequiresRelease?release:anchor)>at)continue;
             RequireAge(anchor,at);
             return new(anchor,release);
         }

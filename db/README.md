@@ -31,7 +31,9 @@ Recent schema groups and their contracts (545 contiguous migrations on this bran
   converts cash with the bundle of the latest scheduled anchor at or before the
   payment instant, beside `fx_scheduled_final_mid_v1`, which waits for the
   scheduled release. No row is rewritten; a sealed definition keeps the policy
-  it was sealed with (D587, `-- module: core`).
+  it was sealed with. The migration takes the write epoch, the shared advisory
+  lock and then the table, the order the FX operations use (D587,
+  `-- module: core`).
 - [0544](migrations/0544_iso_component_collection.sql) lets the fenced power
   collector record PJM total/energy/congestion/loss components and ERCOT
   settlement point prices for operator-linked ISO component sources, through

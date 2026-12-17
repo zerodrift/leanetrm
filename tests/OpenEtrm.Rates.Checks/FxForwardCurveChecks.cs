@@ -76,8 +76,8 @@ internal static class FxForwardCurveChecks
         CashFixing();
         return 2;
     }
-    // Anchor 16:00 UTC and release 16:05 UTC on every day. Friday's close is 1.1 and Monday's is 1.2, with flat
-    // zero rate curves, so each bundle converts at its own fixing.
+    // Anchor 16:00 UTC and release 16:05 UTC on every day. One day's close is 1.1 and the next day's is 1.2, with
+    // flat zero rate curves, so each bundle converts at its own fixing.
     private static void CashFixing()
     {
         var refs=new ReferenceRevision(Guid.NewGuid(),Guid.NewGuid());ReferenceKey R(string code)=>new(refs,code);
@@ -99,19 +99,27 @@ internal static class FxForwardCurveChecks
         // A bundle published late is still the one its anchor selects once it is known. The released-bundle policy
         // refuses cash that fell between the scheduled release and the late publication.
         var late=bundles.Bundle(a1,"1.2",1,Guid.NewGuid(),a1.AddMinutes(20),a1.AddMinutes(21),known);
-        if(Select(anchored,a1.AddMinutes(10),known,yesterday,late)!=late)throw new Exception("The anchor policy refused a known bundle for its publication time.");
+        if(Select(anchored,a1.AddMinutes(10),known,yesterday,late)!=late||Select(anchored,a1,known,yesterday,late)!=late)
+            throw new Exception("The anchor policy refused a known bundle for its publication time.");
         Reject("fx_fixing_missing",()=>Select(released,a1.AddMinutes(10),known,yesterday,late));
+        // A bundle published before its scheduled release is not the scheduled fixing, under either policy.
+        var early=bundles.Bundle(a1,"1.2",1,Guid.NewGuid(),a1.AddMinutes(1),a1.AddMinutes(6),known);
+        Reject("fx_fixing_revision",()=>Select(anchored,a1.AddMinutes(2),known,yesterday,early));
+        Reject("fx_fixing_revision",()=>Select(released,a1.AddMinutes(10),known,yesterday,early));
         // Knowledge still decides what can be read: before the bundle is known there is no rate, and the earlier
-        // bundle is not substituted. A correction resolves by the cutoff under either policy.
+        // bundle is not substituted. A fixing known by the cutoff whose curve inputs are not is refused, not read.
         Reject("fx_fixing_missing",()=>Select(anchored,a1.AddMinutes(2),a1.AddMinutes(3),yesterday,today));
         Reject("fx_fixing_missing",()=>Select(anchored,a1.AddMinutes(2),known,yesterday));
+        Reject("fx_bundle_knowledge",()=>Select(anchored,a1.AddMinutes(2),a1.AddMinutes(10),yesterday,today));
+        // A correction resolves by the cutoff under either policy.
         var corrected=bundles.Bundle(a1,"1.25",2,today.Fixing.BundleId,a1.AddMinutes(5),known.AddHours(1),known.AddHours(1));
-        if(Select(anchored,a1,known,yesterday,today,corrected)!=today||Select(anchored,a1,known.AddHours(1),yesterday,corrected,today)!=corrected)
-            throw new Exception("A corrected bundle must resolve by the knowledge cutoff under the anchor policy.");
+        foreach(var(schedule,at) in new[]{(anchored,a1),(released,a1.AddMinutes(10))})
+            if(Select(schedule,at,known,yesterday,today,corrected)!=today||Select(schedule,at,known.AddHours(1),yesterday,corrected,today)!=corrected)
+                throw new Exception("A corrected bundle must resolve by the knowledge cutoff under each policy.");
 
-        // The consequence in translated P&L. EUR 100 is held at Friday's close (USD 110). At Monday's close it is
+        // The consequence in translated P&L. EUR 100 is held at one close (USD 110). At the next day's close it is
         // either still held (USD 120) or paid at that very instant. Under the anchor policy both report USD 10;
-        // under the released-bundle policy the receipt converts at Friday's 1.1 and the paid holding reports nothing.
+        // under the released-bundle policy the receipt converts at the earlier 1.1 and the paid holding reports nothing.
         var owner=new AccountingPositionKey(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid());
         var receipt=new AccountingFlow(Guid.NewGuid(),1,owner,a1,a1,ExactMoney.Parse("100",eur),AccountingFlowKind.EconomicCash);
         FxPnlPoint Point(DateTimeOffset time,DateTimeOffset cutoff,bool held,params AccountingFlow[] flows)=>
@@ -130,8 +138,8 @@ internal static class FxForwardCurveChecks
         if(Pnl(null,true)!="10"||Pnl(anchored,false)!="10")
             throw new Exception("A holding paid at the closing instant must report the same translated P&L as one still held at that instant.");
         if(Pnl(released,false)!="0")throw new Exception("The released-bundle policy must keep converting cash at the closing anchor with the previous bundle.");
-        Console.WriteLine("PASS FX cash fixing: anchor and released-bundle selection at the anchor, before the release, after a late publication and under "+
-            "knowledge cutoffs; cash at the closing instant translates at the closing rate under the anchor policy.");
+        Console.WriteLine("PASS FX cash fixing: anchor and released-bundle selection at the anchor, before the release, after a late or early publication and "+
+            "under knowledge cutoffs; cash at the closing instant translates at the closing rate under the anchor policy.");
     }
     private sealed class Bundles
     {

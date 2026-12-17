@@ -2,10 +2,12 @@
 """Populated D541 upgrade check for migration 0545, the scheduled FX cash fixing at the anchor (D587).
 
 Before the migration a sealed definition revision holds a synthetic FX curve definition under the released-bundle
-policy. The migration must leave that definition exactly as recorded, admit the anchor policy for a new definition
-revision and keep refusing any other value.
+policy. The migration must leave that definition and every other constraint of its table exactly as recorded, admit
+the anchor policy for a new definition revision, state each definition's policy to an authorized reader and keep
+refusing any other value.
 """
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -20,6 +22,9 @@ MIGRATION = "0545_fx_cash_fixing_at_anchor.sql"
 RELEASED = "fx_scheduled_final_mid_v1"
 ANCHORED = "fx_scheduled_final_mid_v2"
 CONSTRAINT = "fx_curves_fixing_policy_check"
+ADMITTED = (
+    f"CHECK ((fixing_policy = ANY (ARRAY['{RELEASED}'::text, '{ANCHORED}'::text])))"
+)
 CODE = "synthetic_usd_cad"
 SPOT_SERIES = "90000000-0000-0000-0000-000000000545"
 CAD_SERIES = [f"90000000-0000-0000-0000-00000000054{n}" for n in range(3)]
@@ -45,6 +50,41 @@ def _definition(query: Query, catalog: str, revision: str) -> str:
         "SELECT to_jsonb(f)::text FROM market_data.fx_curves f "
         f"WHERE(f.catalog_id,f.revision_id,f.code)=('{catalog}','{revision}','{CODE}');"
     )
+
+
+def _constraints(query: Query) -> dict[str, str]:
+    """Every constraint of the FX curve definition table, by name."""
+    return json.loads(
+        query(
+            "SELECT jsonb_object_agg(conname,pg_get_constraintdef(oid))::text FROM pg_constraint "
+            "WHERE conrelid='market_data.fx_curves'::regclass;"
+        )
+    )
+
+
+def _read_policies(query: Query, manifest: dict[str, Any]) -> dict[str, str]:
+    """The fixing policy an authorized reader is told for each sealed definition revision of the synthetic pair."""
+    catalog, day = manifest["catalogId"], manifest["frames"][-1]["at"][:10]
+    issue = (
+        f"security.issue_context('{manifest.get('identityIssuer', 'https://preview.invalid')}','editor',"
+        f"'human_interactive','{manifest['tenantId']}','{manifest['workspaceId']}',NULL,'preview_runtime',120)"
+    )
+    lines = query(
+        f"BEGIN;SET LOCAL SESSION AUTHORIZATION preview_authenticator;SELECT {issue} AS token \\gset\n"
+        "SET LOCAL SESSION AUTHORIZATION preview_runtime;SELECT security.use_context(:'token');\n"
+        f"SELECT 'curves='||security.read_fx_curves('{catalog}',security.resolve_operation_context('{catalog}','{day}',NULL))::text;\n"
+        "SELECT security.finish_operation_read();COMMIT;"
+    ).splitlines()
+    curves = json.loads(
+        next(line for line in lines if line.startswith("curves=")).removeprefix(
+            "curves="
+        )
+    )
+    return {
+        curve["definitionRevisionId"]: curve["fixingPolicy"]
+        for curve in curves
+        if curve["code"] == CODE
+    }
 
 
 def _draft_with(query: Query, manifest: dict[str, Any], policy: str) -> str:
@@ -150,7 +190,9 @@ def qualification() -> None:
             lambda: query(changed + body + "ROLLBACK;"),
             "fx_cash_fixing_policy: unexpected fixing policy constraint",
         )
-        retained.update(manifest=manifest, recorded=recorded)
+        retained.update(
+            manifest=manifest, recorded=recorded, constraints=_constraints(query)
+        )
 
     def after(query: Query, _: dict[str, Any]) -> None:
         manifest = retained["manifest"]
@@ -158,7 +200,16 @@ def qualification() -> None:
         assert _definition(query, catalog, sealed) == retained["recorded"], (
             "The migration changed a sealed FX curve definition."
         )
-        # A sealed definition keeps the policy it was sealed with.
+        # The migration replaces one constraint with the stated one and touches no other.
+        constraints = _constraints(query)
+        assert constraints.pop(CONSTRAINT) == ADMITTED, (
+            "The fixing policy constraint is not the one stated."
+        )
+        del retained["constraints"][CONSTRAINT]
+        assert constraints == retained["constraints"], (
+            "The migration changed another constraint of the table."
+        )
+        # A sealed definition is immutable, so it keeps the policy it was sealed with.
         _refused(
             lambda: query(
                 f"UPDATE market_data.fx_curves SET fixing_policy='{ANCHORED}' "
@@ -168,20 +219,27 @@ def qualification() -> None:
         )
         assert _definition(query, catalog, sealed) == retained["recorded"]
         # A new definition revision names either supported policy and nothing else.
+        expected = {sealed: RELEASED}
         for policy in (ANCHORED, RELEASED):
             draft = _draft_with(query, manifest, policy)
             query(
                 f"UPDATE market_data.revisions SET state='sealed' WHERE(catalog_id,id)=('{catalog}','{draft}');"
             )
             assert f'"fixing_policy": "{policy}"' in _definition(query, catalog, draft)
+            expected[draft] = policy
+        # An authorized reader is told the policy of each definition revision.
+        read = _read_policies(query, manifest)
+        assert read == expected, f"Expected {expected}, read {read}"
         _refused(
             lambda: _draft_with(query, manifest, "fx_scheduled_final_mid_v3"),
             CONSTRAINT,
         )
         print(
-            "PASS 0545 D541 populated upgrade (D587): a sealed released-bundle FX curve definition is unchanged and "
-            "cannot be edited to the anchor policy; a new definition revision names either supported fixing policy "
-            "and seals; any other value and a locally changed constraint are refused",
+            "PASS 0545 D541 populated upgrade (D587): a sealed released-bundle FX curve definition is unchanged and, "
+            "being immutable, keeps its policy; the table's other constraints are unchanged and the fixing policy "
+            "constraint is the stated one; a new definition revision names either supported fixing policy and seals; "
+            "an authorized reader is told each revision's policy; any other value and a locally changed constraint "
+            "are refused",
             flush=True,
         )
 
