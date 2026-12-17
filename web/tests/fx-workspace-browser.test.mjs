@@ -299,6 +299,18 @@ test('Reporting currency P&L and Risk FX Delta/Gamma render alongside native fig
    positions:[{position:{tradeId:'t1',bindingId:'bi1',bookId:'b1'},values:{openingValue:m('1000',usd),closingValue:m('1150',usd),valueMovement:m('150',usd),cash:m('25',usd),priorCash:m('0',usd),transfers:m('0',usd),economicPnl:m('175',usd)},
     errorCode:null,detail:null,commissions:none,openingFxCorrection:none}],diagnostics:[],rates:[]}},{instant:s=>s,currency:0,chooseCurrency:()=>{}});
   const settled=settledHost.querySelector('.pnl-reporting-fx').textContent;
+  // An earlier commission payment no cutoff can read is listed, and no commission was paid in the period: the figure it rests on is
+  // zero, and it is drawn all the same.
+  const restingHost=document.createElement('div');
+  drawReport(restingHost,{...frame,reportingCurrency:{currency:usd,currencyLabel:'USD',numericalPolicy:'fx_reporting_leaf_half_even_18_v1',policy:'fx_gross_pnl_translation_v1',totalError:null,
+   total:{openingValue:m('1000',usd),closingValue:m('1150',usd),valueMovement:m('150',usd),cash:m('25',usd),priorCash:m('0',usd),transfers:m('0',usd),economicPnl:m('175',usd)},
+   commissions:none,openingFxCorrection:none,commissionBridge:null,
+   unconvertedPriorFlows:[{position:{tradeId:'t1',bindingId:'bi1',bookId:'b1'},allocationId:'a2',kind:'commission',effectiveAt:'2025-10-02T12:00:00Z',
+    amount:m('-5',eur),nativeCurrencyLabel:'EUR',code:'fx_bundle_missing',detail:'The scheduled FX close is missing at this knowledge cutoff.'}],
+   positions:[{position:{tradeId:'t1',bindingId:'bi1',bookId:'b1'},values:{openingValue:m('1000',usd),closingValue:m('1150',usd),valueMovement:m('150',usd),cash:m('25',usd),priorCash:m('0',usd),transfers:m('0',usd),economicPnl:m('175',usd)},
+    errorCode:null,detail:null,commissions:none,openingFxCorrection:none}],diagnostics:[],rates:[]}},{instant:s=>s,currency:0,chooseCurrency:()=>{}});
+  const restingPart=restingHost.querySelector('.pnl-reporting-fx');
+  const resting={cards:cards(restingPart),positions:rows(restingPart.querySelector('.table-wrap'))};
   // A report saved under the earlier fee method keeps its figures; the page does not lay them out as the current bridge.
   const earlierHost=document.createElement('div');
   drawReport(earlierHost,{
@@ -327,7 +339,7 @@ test('Reporting currency P&L and Risk FX Delta/Gamma render alongside native fig
   const t=host.textContent;
   return {
    ok:t.includes('Reporting currency consolidation (USD)')&&t.includes('Reporting currency risk (USD)')&&t.includes('Desk FX EOD')&&t.includes('USD/CAD')&&t.includes('761.5'),
-   rawCodeLeaked:t.includes('desk_fx_eod'),fees,earlier,partial,settled,reported:reported.textContent,
+   rawCodeLeaked:t.includes('desk_fx_eod'),fees,earlier,partial,settled,resting,reported:reported.textContent,
   };
  })()`);
  assert.equal(res.ok,true);
@@ -358,10 +370,15 @@ test('Reporting currency P&L and Risk FX Delta/Gamma render alongside native fig
  // described as one that happened: no rate may have changed at all.
  assert.match(res.partial.text,/Consolidated total unavailable: at least one position could not be translated\./);
  assert.deepEqual(res.partial.cards,['Opening FX rate correction (USD)Unavailable','Commission payments, not in P&L (USD)Unavailable']);
- assert.match(res.partial.text,/Whether opening FX rates changed between the two knowledge cutoffs cannot be stated/);assert.doesNotMatch(res.partial.text,/corrected/);
+ // The sentence names what cannot be stated, not why: the holding's own status gives the reason, which need not be a rate.
+ assert.match(res.partial.text,/a change in opening FX rates between the two knowledge cutoffs would explain cannot be stated/);
+ assert.doesNotMatch(res.partial.text,/corrected|Whether opening FX rates changed/);
  assert.equal(res.partial.tables[0][1].at(-1),'No FX rate is available for this currency and date at this knowledge cutoff.');
  assert.deepEqual(res.partial.tables[1][1],['EUR','Value or unpaid fees at a report date','shown 2026-11-05T16','shown 2026-11-05T18',noClose]);
  assert.doesNotMatch(res.settled,/FX rate correction|corrected|Commission/);
+ // A listed commission payment has its figure beside it even when that figure is zero.
+ assert.ok(res.resting.cards.some(card=>card.startsWith('Commission payments, not in P&L (USD)')),JSON.stringify(res.resting.cards));
+ assert.equal(res.resting.positions[0].includes('Commissions'),true,JSON.stringify(res.resting.positions[0]));
  // No reason code, policy name or backend message reaches the page, spelled as stored or with its underscores removed.
  for(const text of[res.reported,res.partial.text,res.settled])
   for(const raw of['non_earning_transfer','fx_bundle_missing','Fx bundle missing','fx_rate_missing','Fx rate missing','fx_pnl_incomplete','fx_opening_correction_incomplete','fx_fees_incomplete',

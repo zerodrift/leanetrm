@@ -78,21 +78,23 @@ function reportingCurrencySection(report:Report,shown:Shown){
  part.append(node('p','Consolidated figures are translated by the backend using the selected FX source and knowledge cutoffs. Native currency results above remain unchanged.'));
  // Opening FX rates corrected after the opening knowledge cutoff move the consolidated figure; the part they move is stated with
  // it. Commission payments are stated beside P&L and are no part of it. A line stated as zero is not drawn; one the backend
- // could not state is drawn as unavailable.
+ // could not state is drawn as unavailable. A listed commission payment rests on the commission figures, so they are drawn
+ // beside it even when they are zero.
  const stated=(own?:ReportingCurrencyLine)=>!!own&&(!own.amount||!isZero(own.amount)),correction=stated(fx.openingFxCorrection)?fx.openingFxCorrection!:null;
+ const feeListed=!!fx.unconvertedPriorFlows?.some(f=>f.kind==='commission');
  const cards=node('div');cards.className='pnl-metrics';
  const card=(label:string,figure:HTMLElement)=>{const item=node('div');item.append(node('span',`${label} (${ccy})`),figure);cards.append(item);};
  if(fx.total)for(const [label,m] of [['Consolidated economic P&L',fx.total.economicPnl],['PV movement',fx.total.valueMovement],['Period cash',fx.total.cash],['Prior cash adjustment',fx.total.priorCash],['Non-earning transfers',fx.total.transfers]] as const)card(label,amount(m));
  else if(fx.totalError)part.append(node('p',`Consolidated total unavailable: ${totalErrors[fx.totalError]??'the translation is incomplete.'}`));
  if(correction)card(correction.amount?'Included: opening FX rates corrected since the opening':'Opening FX rate correction',line(correction));
- if(stated(fx.commissions))card('Commission payments, not in P&L',line(fx.commissions));
+ if(feeListed||stated(fx.commissions))card('Commission payments, not in P&L',line(fx.commissions));
  if(cards.childElementCount)part.append(cards);
  if(correction)part.append(node('p',correction.amount
   ?'FX rates for the opening date were corrected after the opening knowledge cutoff. The amount shown is the opening holdings at the corrected rates less the same holdings at the rates first known. It is part of the consolidated economic P&L, not an addition to it.'
-  :'Whether opening FX rates changed between the two knowledge cutoffs cannot be stated for at least one opening holding, so the part of the consolidated figures such a change would explain is unavailable. The translated positions show which.'));
+  :'The part of the consolidated figures that a change in opening FX rates between the two knowledge cutoffs would explain cannot be stated for at least one opening holding. The translated positions show which.'));
  const book=(id:string)=>report.scope.books.find(b=>b.id===id)?.name??id;
  if(fx.positions.length){
-  const each=fx.positions.some(p=>stated(p.openingFxCorrection)),paid=fx.positions.some(p=>stated(p.commissions));
+  const each=fx.positions.some(p=>stated(p.openingFxCorrection)),paid=feeListed||fx.positions.some(p=>stated(p.commissions));
   part.append(node('h4',`Translated positions (${ccy})`),table(['Book','Opening','Closing','PV movement','Period cash','Economic P&L',...(paid?['Commissions']:[]),...(each?['Opening FX rate correction']:[]),'Status'],
    fx.positions.map(p=>{const own=[...(paid?[p.commissions?line(p.commissions):unavailable()]:[]),...(each?[p.openingFxCorrection?line(p.openingFxCorrection):unavailable()]:[])];return p.values
     ?[book(p.position.bookId),amount(p.values.openingValue),amount(p.values.closingValue),amount(p.values.valueMovement),amount(p.values.cash),amount(p.values.economicPnl),...own,'Translated']

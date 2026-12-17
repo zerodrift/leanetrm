@@ -30,6 +30,15 @@ before the per-holding line was added and the page test before the page change;
 the source-state rule had no check before and none can reach it through a
 database.
 
+A confirmation pass over that follow-up found no wrong figure: 6,000 random fee
+histories gave identical figures before and after the boundary change, with and
+without missing rates. It found two page faults, fixed in a third commit with
+the page test seen failing first: a listed commission payment had no figure
+beside it when that figure was zero, and the sentence for an unavailable opening
+correction named a cause that need not hold. Only
+`tests/fx-workspace-browser.test.mjs` covers that page; it was run again (3 of
+3) and the rest of the web suite was not.
+
 | Check | Result |
 |---|---|
 | `OpenEtrm.Rates.Checks` `--fx-fees`, `--fx-pnl`, `--fx-curves` | Passed: the translated fee bridge, FX P&L across three currencies, across knowledge cutoffs, by row and line, the prepared market, and the FX curve. |
