@@ -170,6 +170,95 @@ test('FX workspace renders human labels, backend CSV save, triangulation path ch
  assert.equal(cashCall.body.paths[0].legs[0].baseCurrency,'eur');
 }));
 
+test('FX table rate rows name every control and save the tenor type chosen',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage('<div id="host"></div>',async evaluate=>{
+ const result=await evaluate(`(async()=>{
+  const {setupFxWorkspace}=await import('/fx-workspace.js');
+  const host=document.querySelector('#host');
+  const ws=${JSON.stringify(fxWorkspaceFixture())};
+  let saved;
+  const api=async(path,body)=>{
+   if(path.startsWith('fx/workspace'))return structuredClone(ws);
+   if(path==='time/inspect')return{candidates:[{instant:'2026-11-05T16:00:00Z',offset:'-05:00'}]};
+   if(path==='fx/tables/save'){saved=body;return{tableId:'40000000-0000-4000-8000-000000000099',revision:1,changed:true};}
+   return {};
+  };
+  const ui=setupFxWorkspace(host,{api,zone:()=>'America/New_York',busy:()=>false,act:async fn=>{await fn();},snapshotId:()=>null});
+  await ui.load();
+  const row=host.querySelector('.fx-rate-row');
+  const labels=[...row.querySelectorAll('label')];
+  const control=caption=>labels.find(label=>label.firstChild.textContent===caption).querySelector('input,select');
+  control('Base currency').value='eur';
+  control('Quote currency').value='usd';
+  control('Value date').value='2026-12-07';
+  control('Rate').value='1.1050';
+  control('Tenor type').value='forward';
+  host.querySelector('[data-fx="table-code"]').value='desk_fx_forward';
+  host.querySelector('[data-fx="table-name"]').value='Desk FX forward';
+  host.querySelector('[data-fx="table-reason"]').value='Forward pillar';
+  const eff=host.querySelector('[data-fx="table-effective"]');
+  eff.value='2026-11-05T11:00:00';eff.dispatchEvent(new Event('change'));
+  host.querySelector('[data-fx="table-save"]').click();
+  for(let i=0;i<200&&!saved;i++)await new Promise(r=>setTimeout(r,10));
+  return{captions:labels.map(label=>label.firstChild.textContent),entries:saved?.entries};
+ })()`);
+ assert.deepEqual(result.captions,['Base currency','Quote currency','Value date','Rate','Tenor type']);
+ assert.deepEqual(result.entries,[{baseCurrency:'eur',quoteCurrency:'usd',valueDate:'2026-12-07',rate:'1.1050',isSpot:false}]);
+}));
+
+// A phone's width, less the page's margins.
+const phonePage='<link rel="stylesheet" href="/vendor/tabulator.css"><link rel="stylesheet" href="/app.css"><div id="host" style="width:360px"></div>';
+
+test('Every FX table shows all of its columns, however many rows it holds, and scrolls within a phone-width page',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(phonePage,async evaluate=>{
+ const result=await evaluate(`(async()=>{
+  const {setupFxWorkspace}=await import('/fx-workspace.js');
+  const host=document.querySelector('#host');
+  const ws=${JSON.stringify(fxWorkspaceFixture())};
+  const api=async(path,body)=>{
+   if(path.startsWith('fx/workspace'))return structuredClone(ws);
+   if(path==='fx/tables/paths')return{tableId:body.tableId,revision:body.revision,reportingCurrency:body.reportingCurrency,
+    pathsByCurrency:body.sourceCurrencies.map(c=>({currencyCode:c,suggestedPaths:[{legs:[{baseCurrency:'eur',quoteCurrency:'usd',inverse:false}]}]}))};
+   if(path==='fx/dated-cash')return{code:'desk_fx_eod',revision:1,spotDate:'2026-11-05',reportingCurrency:'usd',numericalPolicy:'fx_reporting_exact_rational_4096_v1',
+    totalError:null,totalForwardNominal:'1130',totalSpotCurrent:'1100',
+    items:[{id:'Cash-1',paymentDate:'2026-12-05',nativeAmount:'1000',nativeCurrency:'eur',forwardNominalAmount:'1130',spotCurrentAmount:'1100',reportingCurrency:'usd',forwardRate:'1.13',spotRate:'1.1',unavailableReason:null},
+     {id:'Cash-1',paymentDate:'2026-12-06',nativeAmount:'500',nativeCurrency:'usd',forwardNominalAmount:'500',spotCurrentAmount:'500',reportingCurrency:'usd',forwardRate:'1',spotRate:'1',unavailableReason:null}]};
+   return {};
+  };
+  const ui=setupFxWorkspace(host,{api,zone:()=>'America/New_York',busy:()=>false,act:async fn=>{await fn();},snapshotId:()=>null});
+  await ui.load();
+  const until=async ready=>{for(let i=0;i<300&&!ready();i++)await new Promise(r=>setTimeout(r,10));};
+  // Each of the count grids on screen has drawn its header.
+  const drawn=count=>until(()=>{const grids=[...host.querySelectorAll('.standard-data-grid')];return grids.length===count&&grids.every(g=>g.querySelector('.tabulator-col'));});
+  const columns=()=>[...host.querySelectorAll('.standard-data-grid')].map(grid=>[...grid.querySelectorAll('.tabulator-col')].map(c=>c.textContent.trim()));
+  const shown={},wider=[];
+  // A page that fits shows nothing past its width; a table wider than the page scrolls within itself.
+  const fits=name=>{if(host.scrollWidth>host.clientWidth+1)wider.push(name);};
+  const tab=async(name,grids)=>{host.querySelector('[data-fx-tab="'+name+'"]').click();await drawn(grids);fits(name);};
+  await tab('tables',2);shown.tables=columns();
+  await tab('curves',2);shown.curves=columns();
+  await tab('defaults',1);shown.defaults=columns();
+  host.querySelector('[data-fx-tab="dated-cash"]').click();
+  await until(()=>host.querySelector('[data-fx="cash-run"]'));
+  host.querySelector('.fx-rate-row input[inputmode="decimal"]').value='1000';
+  host.querySelector('[data-fx="cash-run"]').click();
+  await drawn(1);fits('dated-cash');
+  shown.datedCash=columns();
+  shown.cashRows=[...host.querySelectorAll('.tabulator-row')].map(r=>r.querySelector('.tabulator-cell').textContent.trim());
+  return {...shown,wider};
+ })()`);
+ assert.deepEqual(result.tables,[
+  ['Table','Revision','Spot date','Pairs','Pillars','Interpolation','Extrapolation','Effective time'],
+  ['Pair','Value date','Rate','Tenor type'],
+ ]);
+ assert.deepEqual(result.curves,[
+  ['Curve','Pair','Base rate curve','Quote rate curve','Spot lag','Source','Anchor / Release','Latest fixing'],
+  ['Anchor time','Published time','Known time','Value','Source event','Revision'],
+ ]);
+ assert.deepEqual(result.defaults,[['Currency','Discount rate curve','Effective time','Known time','Status']]);
+ assert.deepEqual(result.datedCash,[['Item','Payment date','Native amount','Forward FX rate','Forward nominal','Spot FX rate','Spot current','Status']]);
+ assert.deepEqual(result.cashRows,['Cash-1','Cash-1'],'Dated cash items may share a name');
+ assert.deepEqual(result.wider,[],'Tabs wider than a phone page');
+}));
+
 test('FX workspace offers each write form only when the workspace read states its permission',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage('<div id="host"></div>',async evaluate=>{
  const offered=await evaluate(`(async()=>{
   const {setupFxWorkspace}=await import('/fx-workspace.js');

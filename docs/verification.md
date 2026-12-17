@@ -1,5 +1,48 @@
 # Local verification and continuous integration
 
+## FX markets page layout (`claude/serene-dijkstra-7x7psc`)
+
+Verified on 17 December 2026 on branch `claude/serene-dijkstra-7x7psc`, which
+builds on `claude/exciting-curie-dd5mfl` at `2636e286` (both pending review and
+merge), in the environment of the section below: Ubuntu 24.04.5 (x86_64, 4
+cores), stock PostgreSQL `19.0`, .NET SDK `10.0.402`, Node `24.22.3` (`24.22.0`
+for the recorder), Python `3.13.18`, Chrome for Testing `158.0.8127.88` and
+ffmpeg `6.1.1`. Commands ran as root inside an unprivileged user namespace
+against isolated disposable PostgreSQL 19 clusters with 544 migrations and
+synthetic data. Nothing below ran on a GitHub runner.
+
+**Markets → FX markets** had no styles of its own: its classes matched no rule,
+so its four tabs were identical buttons, its labels ran inline with their
+controls, and its rate rows were unlabelled and unaligned. It now uses the
+shared Markets workspace layout of Exchange intake and ISO markets
+([frontend wiring](frontend-wiring.md#interaction-contracts)). Two defects
+behind the missing styles were found and fixed with it. Every table on the page
+passed its row keys to the data grid as column keys, so a table drew one column
+per row: the preview's two currency discount defaults showed two of five
+columns. And a table wider than a phone drew its section, and so the page,
+wider than the screen instead of scrolling within itself; this shared rule now
+also applies to Exchange intake, ISO markets, ISO virtuals and the margin page.
+
+| Check | Result |
+|---|---|
+| FX workspace acceptance check with the new selected-tab and width checks, before the page was restyled (`tools/run_preview.py --fx-workspace-check --browser-check`) | Every HTTP section passed. The flow failed as intended at `FX tables & converter is the one tab shown as selected for the viewer`: all four tabs had the same colour, background and border. The width checks were not reached. |
+| The width checks' measure, `fitsWidth`, on the unstyled page in the same preview, by an inspection script | Every tab fitted 1440, 768 and 390 pixels for the editor, before and after the restyling: these checks guard against regression and did not fail first. They passed on the unstyled page only because each table drew as few columns as it had rows. |
+| FX workspace page test, new test that each rate row names its controls and saves the tenor type chosen, against the page before the change | Failed as intended: the rate row's controls had no captions. |
+| The same, new test that every table draws all of its columns and fits a 360-pixel page, before each fix | Failed as intended: the FX tables grid drew 1 of 8 columns and the rates grid 3 of 4; once the columns were fixed, every tab was wider than the page. |
+| FX workspace page test on the final tree (`node --test web/tests/fx-workspace-browser.test.mjs`) | 6 of 6 passed. |
+| FX workspace acceptance check on the final tree (`tools/run_preview.py --fx-workspace-check --browser-check`) | Passed (exit 0): every HTTP section, and 39 browser checks. For the viewer, editor and approver, the open tab is the one tab drawn as selected and each is offered only its own forms (15 checks). For the editor and approver, each of the four tabs fits 1440, 768 and 390 pixel widths (24 checks). |
+| Recording of the flow (`tools/record_feature_video.py --flow fx-markets`, Node `24.22.0`) | Recorded, 32.9 seconds at 1440 × 1000; the flow's 15 checks passed. |
+| Frontend tests (`npm --prefix web test`) | 3,008 of 3,018 passed on the final tree. The 10 failures are typed day-quantity tests of `web/tests/deal-ticket-browser.test.mjs`. Run alone, that file fails the same 10 of its 27 tests on this tree and on `claude/exciting-curie-dd5mfl` at `2636e286`, built separately; the section below counted 9 of them on `master`. |
+
+Not run: `tools/check_all.py`, the other pages' browser flows, and any check
+through hosted sign-in. Exchange intake, ISO markets, ISO virtuals and the
+margin page share the two changed layout rules (a time field's caption and zone
+on one line, and a wide table scrolling within its section). Their page tests
+ran in the frontend tests above, but nobody looked at those pages and none has
+a width check. The preview has no FX table, CIP curve or projected dated cash,
+so on the real page only the defaults table is drawn with rows; the other five
+tables are checked with the page test's supplied read.
+
 ## FX markets write forms follow the person's permissions (`claude/exciting-curie-dd5mfl`)
 
 Verified on 17 December 2026 on branch `claude/exciting-curie-dd5mfl` (over

@@ -73,9 +73,11 @@ from the FX workspace acceptance check (`tools/run_preview.py
 --fx-workspace-check --browser-check`) and `tests/browser/record-fx-markets.mjs`.
 As the viewer, the editor and the approver of the standard fixture it selects
 the 18 December 2020 snapshot, opens **Markets → FX markets** and shows which
-of Record or revise FX table and Set currency discount default each is offered.
-It submits no form, and it does not show the fixing form, which needs an FX
-curve that no fixture defines.
+of Record or revise FX table and Set currency discount default each is offered,
+with exactly one tab drawn as selected. It submits no form, and it does not show
+the fixing form, which needs an FX curve that no fixture defines. The acceptance
+suite then opens each tab at desktop, tablet and phone widths; the recording
+does not, because its video has one fixed size.
 
 ## Record a flow
 
