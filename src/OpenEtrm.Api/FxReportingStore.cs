@@ -59,7 +59,7 @@ internal sealed record FxReportingPrepared(FxReportingMarket Market,ImmutableArr
 // user-supplied FX tables own explicit spot/forward table revisions.
 internal sealed class FxReportingStore(PreviewDatabase database)
 {
-    private sealed record CachedBundle(FxMarketBundle Bundle,FxFixingSchedule Schedule,PowerClock SourceClock,DateOnly Day,
+    internal sealed record CachedBundle(FxMarketBundle Bundle,FxFixingSchedule Schedule,PowerClock SourceClock,DateOnly Day,
         ReadInputCoordinates ProfileInputs,ReadInputCoordinates SourceInputs,Guid CloseId,JsonElement BaseEvidence);
 
     internal async Task<FxReportingPrepared> Prepare(NpgsqlConnection connection,FxReportingSelection selection,
@@ -292,7 +292,7 @@ internal sealed class FxReportingStore(PreviewDatabase database)
         return Finish(selected,query,loaded,retained);
     }
     private static bool Endpoint(FxPnlRateQuery query)=>query.Use is FxPnlRateUse.Endpoint or FxPnlRateUse.DatedEndpoint;
-    private static (FxReportingRate Rate,FxSourceReceipt Receipt) Finish(FxReportingLegSelection selected,FxPnlRateQuery query,
+    internal static (FxReportingRate Rate,FxSourceReceipt Receipt) Finish(FxReportingLegSelection selected,FxPnlRateQuery query,
         CachedBundle loaded,FxSourceReceipt? retained)
     {
         if(!Endpoint(query))_=FxFixingSelection.Select(loaded.Bundle.Fixing.Pair,loaded.Schedule,[loaded.Bundle],query.At,query.KnownAt);
@@ -343,9 +343,9 @@ internal sealed class FxReportingStore(PreviewDatabase database)
     // A scheduled bundle states a rate on each discount timing, so each current present value takes the timing its own
     // factors carry, and one with none left to discount is a value at the instant. An observed table states one rate
     // for a date and is read without a timing.
-    internal static FxPnlPoint Point(PnlAccountingPoint point,FxReportingSelection selection)
+    internal static FxPnlPoint Point(PnlAccountingPoint point,FxReportingSelection selection,CancellationToken ct=default)
     {
-        var timing=selection.Table is null?RiskEngine.AccountingDiscountTiming(point):null;
+        var timing=selection.Table is null?RiskEngine.AccountingDiscountTiming(point,ct):null;
         return new(point,point.Positions.ToImmutableDictionary(p=>p.Position,p=>
             p.ValueBasis!=ValuationValueBasis.CurrentPresentValue?FxPnlValueBasis.Unsupported:
             timing is null?FxPnlValueBasis.CurrentPresentValue:timing.GetValueOrDefault(p.Position) switch

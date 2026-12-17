@@ -80,7 +80,8 @@ Known gaps in reporting-currency P&L, recorded with D585:
   `claude/fx-date-basis-rate`, pending review and merge) converts each endpoint
   value under a scheduled bundle with the rate on that value's own
   [discount timing](#discount-timing-of-an-endpoint-value). A holding with
-  payments on both timings, or on one its factors do not state, is unavailable.
+  payments on both timings, or on one its factors do not state, is unavailable;
+  a funded futures option with margin still due is one.
   The reporting-currency columns of the FX workspace blotter do not make this
   check: they convert with the rate measured from the instant and do not read
   the declared value basis.
@@ -152,17 +153,27 @@ that valued the holding, never from the instrument type:
 | All discounted by UTC date | X_d(t), the [dated anchor rate](#forward-and-immediate-conversion) of the same bundle |
 | None left to discount: each is due on the valuation date, or the value holds no discounted payment | X(t), as for due unpaid cash |
 | Some on each timing | Unavailable, `fx_value_timing` |
-| A factor that states no timing: a supplied scalar, an undiscounted amount inside a value declared present, a dated factor rolled to another clock, or payment inputs the engine cannot establish | Unavailable, `fx_value_timing` |
+| A factor that states no timing: a supplied scalar, a declared payment carried at its face amount inside a value declared present, or payment inputs the engine cannot establish | Unavailable, `fx_value_timing` |
+| Any of the above, when the value is already in the reporting currency | No rate is read; stated at face |
 
 - Both rates come from one bundle: the same fixing, pinned rates and
   conventions. The endpoint rule is the same for both: the bundle anchored at the
   endpoint instant, under the endpoint's own knowledge cutoff.
-- A holding's opening FX correction is measured on its own timing, as the
-  opening rate of that timing under the two cutoffs.
+- A holding's opening FX correction is measured on the timing its opening value
+  carries, as the opening rate of that timing under the two cutoffs.
+- A funded futures option with margin still due has payments on both timings:
+  its expiry is discounted by UTC date and its margin dues from the valuation
+  instant. It is unavailable under a scheduled bundle, cash-settled or
+  physically delivered, and so is the consolidated total of a scope holding one.
 - A dated holding whose last payments fall due on the valuation date has no dated
-  factor that day and converts with X(t) at that endpoint. The two rates differ
-  by the interest differential over the part of a day between the anchor time and
+  factor that day and converts with X(t) at that endpoint, as due unpaid cash
+  does. The same due amount inside a holding with a later dated payment converts
+  with X_d(t), because a holding converts as one value. The two rates differ by
+  the interest differential over the part of a day between the anchor time and
   the settlement time.
+- The timing is read from the payment inputs a valuation declares. An amount
+  carried at face with no declared input is not seen: a funded physical future
+  under nominal carrying converts on the timing of its margin due.
 - An unavailable holding withholds the consolidated total (`fx_pnl_incomplete`)
   and leaves native figures unchanged.
 - An observed table states one rate for a date and no discount timing. Under a

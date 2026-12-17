@@ -90,8 +90,11 @@ public static class FxReportingPnl
             ExactMoney Value(FxPnlPoint point,Endpoint endpoint,DateTimeOffset knownAt)
             {
                 if(!endpoint.Positions.TryGetValue(row.Position,out var held))return ExactMoney.Parse("0",market.Currency);
-                if(EndpointUse(point,row.Position) is {} use)return market.Convert(held.RemainingValue,point.Accounting.At,knownAt,use);
-                throw point.ValueBases.GetValueOrDefault(row.Position)==FxPnlValueBasis.UnstatedTiming
+                var unstated=point.ValueBases.GetValueOrDefault(row.Position)==FxPnlValueBasis.UnstatedTiming;
+                // A current present value already in the reporting currency reads no rate, so its discount timing selects none.
+                var use=unstated&&held.RemainingValue.Currency==market.Currency?FxPnlRateUse.Endpoint:EndpointUse(point,row.Position);
+                if(use is {} read)return market.Convert(held.RemainingValue,point.Accounting.At,knownAt,read);
+                throw unstated
                     ?new MarketDataException("fx_value_timing","The native endpoint value discounts its payments on no single stated timing basis.")
                     :new MarketDataException("fx_value_basis","The native endpoint value has no qualified current-PV conversion contract.");
             }

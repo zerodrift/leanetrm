@@ -83,16 +83,28 @@ internal static class FxDateBasisChecks
             throw new Exception("Each holding must ask for the endpoint rate of its own timing basis, and for no other.");
         var report=FxReportingPnl.Compare(opening,closing,new(usd,FxReportingNumerics.Policy,rates));
         ExactMoney At(FxReportingRate rate)=>FxReportingNumerics.Translate(M("100",eur),usd,rate.Factor,FxReportingNumerics.Policy);
-        void Row(AccountingPositionKey key,int open,int close,int corrected,string basis)
+        void Row(FxPnlReport stated,AccountingPositionKey key,int open,int close,int corrected,string basis)
         {
-            var row=report.Positions.Single(p=>p.Native.Position==key);
+            var row=stated.Positions.Single(p=>p.Native.Position==key);
             if(row.Values is not {} values||values.OpeningValue!=At(rates[open].Value)||values.ClosingValue!=At(rates[close].Value)||
                 row.OpeningFxCorrection.Amount!=At(rates[corrected].Value).Subtract(At(rates[open].Value)))
                 throw new Exception($"The {basis} holding must convert both endpoints and its opening correction with its own rate.");
         }
-        Row(byDate,0,2,4,"dated");Row(byInstant,1,3,5,"instant");
+        Row(report,byDate,0,2,4,"dated");Row(report,byInstant,1,3,5,"instant");
         if(report.Positions.Single(p=>p.Native.Position==byDate).Values!.OpeningValue==report.Positions.Single(p=>p.Native.Position==byInstant).Values!.OpeningValue)
             throw new Exception("Equal native values on different timing bases must not translate alike here.");
+
+        // A holding whose basis changes between the endpoints reads each endpoint on that endpoint's basis, and corrects
+        // the opening rate on the opening's. Nothing else is prepared, so a rate asked on the other basis would be missing.
+        var turns=new AccountingPositionKey(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid());
+        FxPnlPoint Turning(DateTimeOffset time,DateTimeOffset knownAt,FxPnlValueBasis basis)=>
+            new(new(Guid.NewGuid(),Guid.NewGuid(),time,knownAt,[new(turns,M("100",eur))],[],PnlAccountingCoverage.Complete),
+                ImmutableDictionary<AccountingPositionKey,FxPnlValueBasis>.Empty.Add(turns,basis));
+        var(turnOpening,turnClosing)=(Turning(at,known,FxPnlValueBasis.DatedPresentValue),Turning(end,later,FxPnlValueBasis.CurrentPresentValue));
+        var turned=new[]{rates[0],rates[3],rates[4]};
+        if(!FxReportingPnl.Queries(turnOpening,turnClosing).ToHashSet().SetEquals(turned.Select(r=>r.Key)))
+            throw new Exception("A holding whose basis changes must ask for each endpoint on its own basis and the opening correction on the opening's.");
+        Row(FxReportingPnl.Compare(turnOpening,turnClosing,new(usd,FxReportingNumerics.Policy,turned)),turns,0,3,4,"turning");
 
         // A current PV that states no single timing basis is withheld, with the holdings beside it stated.
         var withheld=FxReportingPnl.Compare(Point(at,known,true),Point(end,later,true),new(usd,FxReportingNumerics.Policy,rates));
@@ -101,10 +113,38 @@ internal static class FxDateBasisChecks
             withheld.Positions.Count(p=>p.Values is not null)!=2)
             throw new Exception("A holding with no single stated timing basis must be unavailable, alone, with the total withheld.");
 
+        // A current present value already in the reporting currency reads no rate, so its timing basis selects nothing:
+        // it is stated at face on every basis, with no rate prepared. A value that is no current present value stays out.
+        var home=new AccountingPositionKey(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid());
+        FxPnlPoint Home(DateTimeOffset time,DateTimeOffset knownAt,string value,FxPnlValueBasis basis)=>
+            new(new(Guid.NewGuid(),Guid.NewGuid(),time,knownAt,[new(home,M(value,usd))],[],PnlAccountingCoverage.Complete),
+                ImmutableDictionary<AccountingPositionKey,FxPnlValueBasis>.Empty.Add(home,basis));
+        var none=new FxReportingMarket(usd,FxReportingNumerics.Policy,[]);
+        foreach(var basis in new[]{FxPnlValueBasis.CurrentPresentValue,FxPnlValueBasis.DatedPresentValue,FxPnlValueBasis.UnstatedTiming})
+        {
+            var own=FxReportingPnl.Compare(Home(at,known,"100",basis),Home(end,later,"250",basis),none);
+            if(own.TotalError is not null||own.Total is not {} stated||stated.OpeningValue!=M("100",usd)||stated.ClosingValue!=M("250",usd)||
+                stated.EconomicPnl!=M("150",usd)||own.OpeningFxCorrection.Amount!=M("0",usd))
+                throw new Exception($"A {basis} value already in the reporting currency must be stated at face: {own.Positions.Single().ErrorCode??own.TotalError}.");
+        }
+        var unqualified=FxReportingPnl.Compare(Home(at,known,"100",FxPnlValueBasis.Unsupported),Home(end,later,"250",FxPnlValueBasis.Unsupported),none);
+        if(unqualified.Total is not null||unqualified.Positions.Single().ErrorCode!="fx_value_basis")
+            throw new Exception("A value that is no current present value must stay unavailable in its own currency too.");
+
         // A rate is filed under the use its factors were built for.
         foreach(var (use,rate) in new[]{(FxPnlRateUse.Endpoint,Dated(curve,known)),(FxPnlRateUse.DatedEndpoint,FromInstant(curve,known))})
             Rejects(()=>new FxReportingMarket(usd,FxReportingNumerics.Policy,[new(Query(at,known,use),rate)]),"fx_rate_context");
-        Console.WriteLine("PASS FX date basis: the dated anchor rate against its closed form beside the instant one, a dated receivable sold at parity translating to nothing, each holding converted on its own basis including its opening correction, an unstated basis withheld alone, and a rate refused under the other basis's use.");
+        // So is a triangulated rate, in each of its legs: one leg on the other basis refuses the whole path.
+        var gbp=C("gbp");var cross=FxPnlFixture.Curve(gbp,eur,at,known,"1.2","0.04","0.05",2,new TimeOnly(22,0));
+        FxReportingMarket Path(FxPnlRateUse use,bool firstDated,bool secondDated)=>new(usd,FxReportingNumerics.Policy,[new(new(gbp,at,known,use),
+            (firstDated?Dated(cross,known):FromInstant(cross,known)).Then(secondDated?Dated(curve,known):FromInstant(curve,known)))]);
+        foreach(var use in new[]{FxPnlRateUse.Endpoint,FxPnlRateUse.DatedEndpoint})
+        {
+            var dates=use==FxPnlRateUse.DatedEndpoint;
+            if(Path(use,dates,dates).Rates.Count!=1)throw new Exception("A path whose legs all carry the asked basis must be accepted.");
+            Rejects(()=>Path(use,dates,!dates),"fx_rate_context");Rejects(()=>Path(use,!dates,dates),"fx_rate_context");Rejects(()=>Path(use,!dates,!dates),"fx_rate_context");
+        }
+        Console.WriteLine("PASS FX date basis: the dated anchor rate against its closed form beside the instant one, a dated receivable sold at parity translating to nothing, each holding converted on its own basis including its opening correction, a holding whose basis changes between the endpoints, an unstated basis withheld alone, a value already in the reporting currency stated at face on every basis, and a rate or any leg of a path refused under the other basis's use.");
         return 1;
     }
     private static decimal Factor(decimal rate,int days)=>1m/(1m+rate*days/365m);

@@ -571,7 +571,18 @@ no required stop. Any starting release is supported.
   same bundle, so its translated figures differ from the earlier release by the
   difference between the two rates. A holding with payments on both timings, or
   on one its discount factors do not state, is unavailable and withholds the
-  consolidated total; native figures are unchanged.
+  consolidated total; native figures are unchanged. A current present value
+  already in the reporting currency reads no rate and is stated as before.
+- **Holdings that lose their translation under a scheduled bundle.** A funded
+  futures option with margin still due, cash-settled or physically delivered:
+  its expiry is discounted by UTC date and its margin dues from the valuation
+  instant. A holding discounted by a supplied scalar factor. Timed cash valued
+  on an undiscounted provider. Each was translated with the rate measured from
+  the instant before this release. In a foreign currency each now shows as
+  unavailable with its reason, and a scope that holds one has no consolidated
+  translated total. There is no setting that restores the earlier figure. To
+  report a consolidated total, select a scope without those holdings, or an
+  observed FX table, which reads no discount timing.
 - **Behavior under an observed table.** Unchanged, except the next point.
 - **FX forwards and FX swaps booked undiscounted.** They no longer declare a
   current present value and are not translated, under either source. Their

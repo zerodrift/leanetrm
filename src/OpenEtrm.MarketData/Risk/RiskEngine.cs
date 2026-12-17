@@ -30,7 +30,7 @@ public sealed record DeclaredPriceStep(CurveRequest Dependency,ExactDecimal Size
 public enum ValuationValueBasis { Unqualified=0,CurrentPresentValue=1 }
 // How a current present value brought its remaining payments back to the valuation instant, read from the factors its
 // valuation resolved: none left to discount, whole UTC days from the valuation date, exact time from the valuation
-// instant, or both. Unstated covers a value that is no current present value and a factor that states no timing.
+// instant, or both. Unstated is a factor that states no timing, or payment inputs that cannot be established.
 public enum ValuationDiscountTiming { Unstated=0,None,UtcDate,Instant,Mixed }
 public sealed record UnitPricingContract(Guid Id,string ModelVersion,ImmutableArray<CurveRequest> Dependencies,
     ReferenceKey Quantity,ReferenceKey Currency)

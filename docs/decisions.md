@@ -16759,12 +16759,17 @@ rate on its own discount timing.
   with no payment left to discount converts with X(t), which D511 already
   selects for due unpaid cash.
 - A value with payments on both timings, or with a factor that states none, is
-  unavailable with `fx_value_timing`. A supplied scalar, an undiscounted amount
-  inside a value declared present, a dated factor rolled to another clock and
-  payment inputs the engine cannot establish state none. The consolidated total
-  is then withheld (`fx_pnl_incomplete`) and native figures are unchanged.
-  Nothing is assumed about a timing that is not stated.
-- A holding's opening FX correction is measured on its own timing.
+  unavailable with `fx_value_timing`. A supplied scalar, a declared payment
+  carried at its face amount inside a value declared present, and payment inputs
+  the engine cannot establish state none. The consolidated total is then
+  withheld (`fx_pnl_incomplete`) and native figures are unchanged. Nothing is
+  assumed about a timing that is not stated.
+- A current present value already in the reporting currency reads no rate, so
+  its timing selects nothing: it is stated at face on any timing, as before.
+  A value that is no current present value stays unavailable in its own
+  currency too.
+- A holding's opening FX correction is measured on the timing its opening value
+  carries, also when its closing value carries another.
 - An observed table states one rate for a date and no discount timing. A table
   selection is unchanged and reads the declared value basis alone.
 - An FX forward or FX swap booked undiscounted declared a current present value.
@@ -16776,11 +16781,29 @@ rate on its own discount timing.
   `fx_declared_current_pv_v1`: it names which values are eligible, and the
   result policy names how they convert.
 
-**Stated consequence.** A dated holding whose last payments fall due on the
-valuation date has no dated factor that day and converts with X(t) at that
-endpoint. The two rates differ by the interest differential over the part of a
-day between the anchor time and the settlement time, USD 15.05 on EUR 1,000,000
-in the example above.
+**Stated consequences.**
+
+- A funded futures option with margin still due is unavailable under a scheduled
+  bundle. Its expiry is discounted by UTC date and its margin dues from the
+  valuation instant, so its value has payments on both timings. This holds for
+  the cash-settled and the physically delivered funded option alike, and the
+  consolidated translated total of any scope that holds one is withheld. Before
+  this decision such a holding was translated with X(t). It stays unavailable
+  until a mixed value can be split by payment (see Remaining).
+- A dated holding whose last payments fall due on the valuation date has no
+  dated factor that day and converts with X(t) at that endpoint, as D511's row
+  for due unpaid cash states. The same due amount inside a holding that still
+  has a later dated payment converts with X_d(t), because a holding converts as
+  one value. The two rates differ by the interest differential over the part of
+  a day between the anchor time and the settlement time, USD 15.05 on
+  EUR 1,000,000 in the example above.
+- The evidence covers the payment inputs a valuation declares. An amount a
+  valuation carries at face without declaring an input is not seen: a funded
+  physical future under nominal carrying declares only its margin due, and
+  converts on that timing.
+- Timed cash valued on an undiscounted provider still declares a current present
+  value. Its declared payment states no timing, so it is unavailable under a
+  scheduled bundle; under a table it converts as before.
 
 **Transition (D541).** No stored business data changes and there is no
 migration, so no populated upgrade check applies. The `reportingCurrency` part
@@ -16789,8 +16812,11 @@ of a Trading P&L result changes within report format `trading_pnl_report_v2`:
 rate may be 4 (a value discounted by UTC date at a report instant), and a
 holding may state `fx_value_timing`. Under a scheduled bundle, translated
 figures of date-discounted holdings differ from the earlier release by the
-difference between the two rates. Under either source, an FX forward or FX swap
-booked undiscounted is no longer translated. Saved reports are retained results
+difference between the two rates, and a scope that holds a funded futures option
+with margin still due, or another value with no single stated timing in a
+foreign currency, loses its consolidated translated total. Under either source,
+an FX forward or FX swap booked undiscounted is no longer translated. Saved
+reports are retained results
 and are not converted: one saved under version 1 keeps its stored figures and
 policy and still opens, because its retained rates are rates from the instant,
 which are computed as before. The page states that such a report was translated
@@ -16807,10 +16833,17 @@ moves the error to values discounted from the instant; and splitting a mixed
 holding by payment, which needs per-payment present values that an accounting
 point does not carry.
 
-**Remaining.** A holding with payments on both timings stays unavailable. No
-database check reads a scheduled bundle for a rate (D585, D587), so the dated
-read is covered by domain checks of the rate and of the translation, an engine
-check of the timing evidence and an API check of the mapping. The
+**Remaining.** A holding with payments on both timings stays unavailable,
+funded futures options included; splitting it needs a present value per payment.
+Whether a dated holding on its last payment day should convert with the dated
+rate instead of X(t) is not decided; choosing the dated rate would amend D511's
+row for due unpaid cash. An amount carried at face with no declared input is not
+seen by the timing evidence, and timed cash on an undiscounted provider still
+declares a current present value. No database check reads a scheduled bundle for
+a rate (D585, D587): the rate, the translation, the timing evidence and the
+store's mapping and rate selection from a loaded bundle are checked on
+constructed bundles, and the store's loading of a bundle for a dated query is
+not executed by any check. A table selection does not read discount timing. The
 reporting-currency columns of the FX workspace blotter still convert with X(t)
 and do not read the declared value basis. The timing evidence resolves every
 payment factor of each current present value once per endpoint; its cost on a

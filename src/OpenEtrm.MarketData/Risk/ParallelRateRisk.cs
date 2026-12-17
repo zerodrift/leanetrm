@@ -45,12 +45,12 @@ public static partial class RiskEngine
         return [..payments.Select(p=>new DiscountInput(p,provider))];
     }
 
-    // The timing on which one scope's current present value discounted its remaining payments. A payment due on the
-    // valuation date carries a factor of one and no timing. A supplied scalar, an undiscounted amount and a dated factor
-    // rolled to another clock each leave the timing unstated.
+    // The timing on which one scope discounted its remaining payments, as an actual valuation at its own snapshot's
+    // clock resolved them. A payment due on the valuation date carries a factor of one and no timing. A supplied scalar
+    // and an undiscounted amount each leave the timing unstated, as does a scope whose payment inputs cannot be
+    // established.
     internal static ValuationDiscountTiming DiscountTiming(PreparedConnectedPortfolioRisk prepared,int g,int n)
     {
-        if(prepared.Contracts[g][n].ValueBasis!=ValuationValueBasis.CurrentPresentValue)return ValuationDiscountTiming.Unstated;
         ImmutableArray<DiscountInput> inputs;
         try{inputs=PaymentInputs(prepared,g,n);}
         catch(MarketDataException e)when(e.Code=="risk_rate_inputs"){return ValuationDiscountTiming.Unstated;}
@@ -58,8 +58,7 @@ public static partial class RiskEngine
         foreach(var factor in inputs.Select(prepared.Market.Discount))
         {
             if(factor.Source==DiscountFactorSource.PaymentDay)continue;
-            if(factor.Source!=DiscountFactorSource.CurrencyDefault||factor.RateDefinition is not {} rate||rate.Timing is null&&factor.ClockRoll is not null)
-                return ValuationDiscountTiming.Unstated;
+            if(factor.Source!=DiscountFactorSource.CurrencyDefault||factor.RateDefinition is not {} rate)return ValuationDiscountTiming.Unstated;
             if(rate.Timing is null)dated=true;else instant=true;
         }
         return dated&&instant?ValuationDiscountTiming.Mixed:dated?ValuationDiscountTiming.UtcDate:instant?ValuationDiscountTiming.Instant:ValuationDiscountTiming.None;

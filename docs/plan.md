@@ -416,9 +416,12 @@ cash fixing policy on the P&L report itself.
 review and merge) converts each endpoint value under a scheduled bundle with the
 rate on its own discount timing, read from the factors its valuation resolved,
 and withholds a value whose timing is mixed or unstated. Open after it:
-translating a holding with payments on both timings, the same check in the
-reporting-currency columns of the FX workspace blotter, and a measurement of the
-timing evidence on a large book. The FX
+translating a holding with payments on both timings, which every funded futures
+option with margin still due is; the owner's decision on whether a dated holding
+converts with the dated rate on its last payment day, which would amend D511;
+timing evidence for an amount carried at face with no declared discount input;
+the same check in the reporting-currency columns of the FX workspace blotter;
+and a measurement of the timing evidence on a large book. The FX
 workspace check runs Trading P&L with a table-backed FX selection against a
 database. Also open: database-backed checks of scheduled-bundle reads and of the
 translated fee bridge over recorded commissions, which no check in the

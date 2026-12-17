@@ -28,8 +28,8 @@ public static partial class RiskEngine
     internal static ImmutableDictionary<AccountingPositionKey,ValuationValueBasis> AccountingValueBases(PreparedConnectedPortfolioRisk prepared)=>
         prepared.Portfolios.SelectMany((portfolio,index)=>portfolio.Positions.Select(p=>KeyValuePair.Create(
             new AccountingPositionKey(p.Owner,p.BindingId,p.BookId),prepared.Contracts[index][portfolio.ScopeIndex(p)].ValueBasis))).ToImmutableDictionary();
-    // The discount timing of each held value at this endpoint, read from the exact prepared source that valued it.
-    // A holding no retained source valued has no entry.
+    // The discount timing of each held current present value at this endpoint, read from the exact prepared source
+    // that valued it. A holding that declares no current present value, or that no retained source valued, has no entry.
     public static ImmutableDictionary<AccountingPositionKey,ValuationDiscountTiming> AccountingDiscountTiming(PnlAccountingPoint point,CancellationToken cancellation=default)
     {
         var result=ImmutableDictionary.CreateBuilder<AccountingPositionKey,ValuationDiscountTiming>();
@@ -41,6 +41,7 @@ public static partial class RiskEngine
                 {
                     cancellation.ThrowIfCancellationRequested();
                     var scope=portfolio.ScopeIndex(held);
+                    if(prepared.Contracts[g][scope].ValueBasis!=ValuationValueBasis.CurrentPresentValue)continue;
                     result.Add(new(held.Owner,held.BindingId,held.BookId),scopes[scope]??=DiscountTiming(prepared,g,scope));
                 }
             }

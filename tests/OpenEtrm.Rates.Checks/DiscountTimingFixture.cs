@@ -7,7 +7,7 @@ using OpenEtrm.MarketData.Trading;
 using OpenEtrm.Rates;
 using OpenEtrm.Shared.Numerics;
 
-// Six holdings valued by real discount providers six hours into a UTC day, where discounting by whole UTC days and
+// Eight holdings valued by real discount providers six hours into a UTC day, where discounting by whole UTC days and
 // discounting from the valuation instant differ. Each is its own portfolio, so each keeps its own provider.
 internal sealed class DiscountTimingFixture
 {
@@ -16,13 +16,16 @@ internal sealed class DiscountTimingFixture
     internal ReferenceKey Usd{get;}
     // An FX forward discounted on each currency's dated curve, timed cash discounted from the valuation instant, a forward
     // with one payment on each timing law, one discounted by a supplied scalar, one whose payments are all due on the
-    // valuation date, and one booked undiscounted.
+    // valuation date, and one booked undiscounted. Then timed cash carried at its face amount inside a value declared
+    // present, and an undiscounted forward with nothing left to discount.
     internal AccountingPositionKey Dated{get;}
     internal AccountingPositionKey Instant{get;}
     internal AccountingPositionKey Mixed{get;}
     internal AccountingPositionKey Scalar{get;}
     internal AccountingPositionKey Due{get;}
     internal AccountingPositionKey Nominal{get;}
+    internal AccountingPositionKey FaceCash{get;}
+    internal AccountingPositionKey NominalDue{get;}
     internal ValuationValueBasis DiscountedSwapBasis{get;}
     internal ValuationValueBasis NominalSwapBasis{get;}
     internal DiscountTimingFixture()
@@ -94,7 +97,12 @@ internal sealed class DiscountTimingFixture
         Scalar=Hold(Forward(far,"1.14",true),eur,new ExplicitDiscounting(ExactDecimal.Parse("0.97"),DiscountFactorSource.Explicit));
         var dueForward=Forward(day,"1.12",true);
         Due=Hold(dueForward,eur,ByDate(dueForward));
-        Nominal=Hold(Forward(far,"1.12",false),eur,new ExplicitDiscounting(ExactDecimal.Parse("1"),DiscountFactorSource.Undiscounted));
+        var undiscounted=new ExplicitDiscounting(ExactDecimal.Parse("1"),DiscountFactorSource.Undiscounted);
+        Nominal=Hold(Forward(far,"1.12",false),eur,undiscounted);
+        var faceCash=new TimedCashPayment(usd,at.AddDays(300));
+        FaceCash=Hold(faceCash,usd,undiscounted,
+            (trade,binding)=>new RecordedCashValuation(trade,binding,[],RecordedCashValuation.Policy,context.ContextId,context.KnownAt));
+        NominalDue=Hold(Forward(day,"1.13",false),eur,undiscounted);
 
         Point=RiskEngine.CaptureAccounting(RiskEngine.PrepareConnected(valuation,ImmutableDictionary<CurveRequest,CurvePointKey>.Empty,portfolios.ToImmutable()));
         var(swapDiscounted,swapNominal)=(Swap(true),Swap(false));
