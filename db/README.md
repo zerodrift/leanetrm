@@ -24,8 +24,14 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (544 contiguous migrations on this branch):
+Recent schema groups and their contracts (545 contiguous migrations on this branch):
 
+- [0545](migrations/0545_fx_fixing_corrections.sql) replaces
+  `security.record_fx_fixing` so an FX fixing correction can be recorded: 0520
+  held the corrected observation in a variable named like an observations
+  column, and PL/pgSQL refused every correction as ambiguous. Inputs, outcomes,
+  stored commands and authorization are unchanged; it replaces only the exact
+  function 0520 installed (D552, `-- module: core`).
 - [0544](migrations/0544_iso_component_collection.sql) lets the fenced power
   collector record PJM total/energy/congestion/loss components and ERCOT
   settlement point prices for operator-linked ISO component sources, through

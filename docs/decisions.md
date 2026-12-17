@@ -13994,6 +13994,26 @@ cross-currency heat-rate call options (Phase 4A) and FX maturity cash-settlement
 lifecycle remain unimplemented future work. Hosted deployment remains a separate
 gate.
 
+Correction, 2026-12-17 (branch `claude/exciting-curie-dd5mfl`, pending review
+and merge). The decision stands; the **Markets → FX markets** workspace did not
+implement it in two respects. Its read stated its three write flags by asking
+`security.market_access` inside the market context it binds, where that
+function answers only `ReadMarketData`, so every person was told they could
+write nothing and the page offered no table, fixing or discount-default form.
+And navigation never showed the page's section, so the workspace was not
+visible at all. The write RPCs and their permissions were correct and are
+unchanged. The read now states the permissions the person holds while they
+work in current knowledge, and none while they view a selected market context
+or read a historical cutoff, as presentation only; navigation shows the page;
+see
+[write forms and authorization](fx-reporting-design.md#fx-markets-workspace-write-forms-and-authorization).
+The first acceptance check to record a fixing on a CIP curve also found that
+no FX fixing correction could be recorded: `security.record_fx_fixing` (0520)
+held the corrected observation in a variable named like an observations
+column, and PL/pgSQL refused the lookup as ambiguous, so every correction
+failed. Migration 0545 replaces only that exact function with the variable
+renamed; inputs, outcomes, replay, authorization and stored data are unchanged.
+
 
 ## D553 — Positive quote multipliers across regional commodity modules, captured IANA DST gas-day clocks and multi-currency display hygiene
 
