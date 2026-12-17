@@ -103,6 +103,25 @@ branch `claude/exciting-curie-dd5mfl` (pending review and merge; see
 - Navigation to **Markets → FX markets** set the page title but never showed
   the page's section, so the workspace was drawn where nobody could see it.
 
+Recording a fixing on a synthetic CIP curve found two more, corrected on the
+same branch:
+
+- `security.record_fx_fixing` (0520) refused every correction of a fixing,
+  because the variable holding the corrected observation is named like a column
+  of `market_data.observations`, which PL/pgSQL reports as an ambiguous column
+  reference. Migration 0545 renames the variable and changes nothing else. A
+  correction keeps the source event, curve, anchor and original publication
+  time of the fixing it corrects, names it in `correctsObservationId` with a
+  new `sourceRevisionId`, and is a new revision of the same release
+  (`firstObservationId`), visible only from its own knowledge time.
+- Each of the page's tables (FX tables and their rates, CIP curves, fixings,
+  discount defaults and dated cash) passed its rows' identities where the
+  shared table takes its column identities, so it drew one column per row: a
+  single curve showed only its name, two fixings only their anchor and
+  published times. The tables now name their columns, and their rows by the
+  record each shows. Dated cash rows stay keyed by position: their item names
+  are typed by the person and need not differ.
+
 ### The selected market context and the market date
 
 D589, on branch `claude/intelligent-allen-90r7cj` (stacked on
@@ -143,12 +162,11 @@ header to read FX markets.** in place of the workspace rather than an error.
 
 Remaining:
 
-- The fixing form also needs a CIP curve to select. No preview fixture defines
-  one, so the preview shows no fixing form to anyone and no check records a
-  fixing through `POST /api/fx/fixings/record`. The acceptance check shows only
-  that the endpoint denies people without `ImportObservations`, refuses the
-  editor in a selected market context and admits the editor as far as the curve
-  lookup in working data.
+- The fixing form is drawn for a selected CIP curve, and only the FX workspace
+  check's fixture (`tools/check_fx_workspace.py`, which the `fx-markets`
+  recording also uses) defines one: the synthetic EUR/USD curve `fx_eur_usd`.
+  The ordinary preview defines none, so there it offers the fixing form to
+  nobody.
 - The browser acceptance flow shows which forms each person is offered, the
   editor's read-only historical view and the prompt for a market close. It
   submits none: saving and the refusals are checked over HTTP, and by the page's
