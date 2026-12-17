@@ -75,10 +75,12 @@ For this flow the recorder adds that check's synthetic FX definitions
 (`fixture` in `tools/check_fx_workspace.py`) to the standard fixture, among
 them the EUR/USD covered interest parity curve a fixing is recorded against. As
 the viewer, the editor and the approver it selects the 18 December 2020
-snapshot, opens **Markets → FX markets**, opens the EUR/USD curve's fixings and
-shows which of Record or revise FX table, Record fixing release and Set currency
-discount default each is offered, with exactly one tab drawn as selected. It
-submits no form. The acceptance suite then opens each tab at desktop, tablet
+snapshot, opens **Markets → FX markets** and opens each of its four tabs,
+checking that the open tab alone is drawn as selected and shows its own view.
+It opens the EUR/USD curve's fixings and shows which of Record or revise FX
+table, Record fixing release and Set currency discount default each person is
+offered, and that Dated cash FX offers its projection to all three. It submits
+no form. The acceptance suite then opens each tab at desktop, tablet
 and phone widths; the recording does not, because its video has one fixed size.
 
 ## Record a flow

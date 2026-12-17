@@ -407,10 +407,19 @@ defines no CIP curve and so offers no fixing form. On branch
 the page uses the shared Markets workspace layout and fits desktop, tablet and
 phone widths
 ([verification](verification.md#fx-markets-page-layout-claudeserene-dijkstra-7x7psc)).
+On branch `claude/keen-cray-tr78ky`, which builds on that (pending review and
+merge), a page test, the acceptance flow and its recording check that only the
+open tab is drawn as selected and that each of the four tabs shows its own view
+([FX markets workspace](markets-desk.md#page-layout-and-tabs-pending)).
 Open on that page: the FX
 write endpoints do not refuse a session that views a selected market context;
 the page does not follow the context selected in the header; and with no
-snapshot selected it reads today's UTC date instead of asking for one. D551 implements configured native price and volatility shocks;
+snapshot selected it reads today's UTC date instead of asking for one. The
+fixings table lists a corrected fixing beside its correction without saying
+which is in force: the read must state that, since the page may not work it
+out. Dated cash FX refusals from `POST /api/fx/dated-cash` quote raw
+lower-case currency codes, and that endpoint substitutes a numerical policy
+when a request leaves it out instead of refusing. D551 implements configured native price and volatility shocks;
 see [curve risk settings](curve-risk-settings.md). These plans do not qualify a
 populated installation or authorize deployment; executed component checks and
 unrun gates are distinguished in the qualification plan.

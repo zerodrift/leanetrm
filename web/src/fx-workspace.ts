@@ -460,7 +460,7 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
     fixHost.append(el('p','No fixings recorded for this FX curve in the selected knowledge view.','exchange-intake-empty'));
    }else{
     renderDataGrid(fixHost,'fx-fixings-grid','fx',
-     ['Anchor time','Published time','Known time','Value','Source event','Revision'],
+     ['Anchor time','Published time','Known time','Value','Source event','Source revision'],
      selected.fixings.map(f=>[
       userTime(f.anchorAt,o.zone()),userTime(f.publishedAt,o.zone()),userTime(f.knownAt,o.zone()),
       f.value,f.sourceEventId,f.sourceRevisionId,

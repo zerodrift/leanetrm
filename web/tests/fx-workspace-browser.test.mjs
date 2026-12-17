@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {browserAvailable,browserTestTimeout,withBrowserPage} from './browser-page.mjs';
+import {oneTabMarked} from '../../tests/browser/fx-markets-flow.mjs';
 
 async function waitFor(evaluate,expr,timeoutMs=10000){
  const until=Date.now()+timeoutMs;
@@ -170,6 +171,27 @@ test('FX workspace renders human labels, backend CSV save, triangulation path ch
  assert.equal(cashCall.body.paths[0].legs[0].baseCurrency,'eur');
 }));
 
+test('FX markets draws only the open tab as selected and shows that tab',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage('<link rel="stylesheet" href="/app.css"><div id="host"></div>',async evaluate=>{
+ await evaluate(`(async()=>{
+  const {setupFxWorkspace}=await import('/fx-workspace.js');
+  const ws=${JSON.stringify(fxWorkspaceFixture())};
+  const ui=setupFxWorkspace(document.querySelector('#host'),{api:async path=>path.startsWith('fx/workspace')?ws:{},zone:()=>'America/New_York',busy:()=>false,act:async fn=>{await fn();},snapshotId:()=>null});
+  await ui.load();
+ })()`);
+ const host="document.querySelector('#host')";
+ // The tab a reader is told is selected, whether it alone is drawn differently, and the first heading of the view shown.
+ const state=`({selected:[...${host}.querySelectorAll('[role=tab][aria-selected=true]')].map(tab=>tab.textContent),marked:${oneTabMarked(host)},
+  view:[...${host}.querySelectorAll('h3,h4')].find(heading=>heading.checkVisibility())?.textContent})`;
+ const seen=[await evaluate(state)];
+ for(const name of ['FX CIP curves & fixings','Currency discount defaults','Dated cash FX','FX tables & converter']){
+  await evaluate(`[...${host}.querySelectorAll('[role=tab]')].find(tab=>tab.textContent===${JSON.stringify(name)}).click()`);
+  seen.push(await evaluate(state));
+ }
+ assert.deepEqual(seen.map(s=>s.selected),[['FX tables & converter'],['FX CIP curves & fixings'],['Currency discount defaults'],['Dated cash FX'],['FX tables & converter']]);
+ assert.deepEqual(seen.map(s=>s.marked),[true,true,true,true,true],'Only the selected tab is drawn as selected');
+ assert.deepEqual(seen.map(s=>s.view),['FX spot and forward tables','Covered interest parity FX curves','Currency discount curve defaults','Dated cash FX projection','FX spot and forward tables']);
+}));
+
 test('FX table rate rows name every control and save the tenor type chosen',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage('<div id="host"></div>',async evaluate=>{
  const result=await evaluate(`(async()=>{
   const {setupFxWorkspace}=await import('/fx-workspace.js');
@@ -283,7 +305,7 @@ test('FX workspace grids show each of their columns and name each row by its rec
   'fx-tables-grid':{columns:['Table','Revision','Spot date','Pairs','Pillars','Interpolation','Extrapolation','Effective time'],rows:['40000000-0000-4000-8000-000000000001:1']},
   'fx-table-rates-grid':{columns:['Pair','Value date','Rate','Tenor type'],rows:['eur:usd:2026-11-05','usd:cad:2026-11-05','gbp:usd:2026-11-05']},
   'fx-curves-grid':{columns:['Curve','Pair','Base rate curve','Quote rate curve','Spot lag','Source','Anchor / Release','Latest fixing'],rows:[defRev.revisionId+':eur_usd_cip']},
-  'fx-fixings-grid':{columns:['Anchor time','Published time','Known time','Value','Source event','Revision'],rows:['60000000-0000-4000-8000-000000000001']},
+  'fx-fixings-grid':{columns:['Anchor time','Published time','Known time','Value','Source event','Source revision'],rows:['60000000-0000-4000-8000-000000000001']},
   'fx-discount-defaults-grid':{columns:['Currency','Discount rate curve','Effective time','Known time','Status'],rows:['70000000-0000-4000-8000-000000000001']},
  });
 }));

@@ -500,3 +500,41 @@ presentation-only workspace over the `/api/fx/*` operations:
 
 See [FX curves and reporting-currency P&L](fx-reporting-design.md) and
 [exact currency and price units](currency-and-price-units.md).
+
+### Page layout and tabs (pending)
+
+None of this is on `master` yet. There the page is never shown: `setPage` in
+`web/src/app.ts` does not show its section. Branches
+`claude/exciting-curie-dd5mfl` (zerodrift/leanetrm#13) and
+`claude/reporting-fx-default` (zerodrift/leanetrm#16) each show it, and #13
+also offers its write forms by permission. Branch `claude/serene-dijkstra-7x7psc`
+(zerodrift/leanetrm#14, on #13) gives it the layout below. Branch
+`claude/keen-cray-tr78ky`, on #14, adds the selected-tab and four-tab checks and
+the fixings table's Source revision caption. All are pending review and merge.
+
+- **Tabs.** FX tables & converter opens first, then FX CIP curves & fixings,
+  Currency discount defaults and Dated cash FX. They use the shared page tab
+  strip (`page-tabs`, `side-panel-tab`) of Exchange intake and ISO markets. Only
+  the open tab is drawn as selected, in the accent colour with an underline, and
+  only it has `aria-selected="true"`.
+- **Forms.** The shared labelled field grid (`exchange-intake-fields`) puts
+  each caption above its control. Each rate row of Record or revise FX table
+  and each Dated cash FX item has its own captions, and their columns line up
+  from row to row.
+- **Records.** FX tables and their rates, CIP curves and their fixings,
+  currency discount defaults and dated cash results are drawn in the shared
+  filterable tables. Selecting a table or curve row opens its details. Instants
+  are shown in the display time zone; spot, value and payment dates are not
+  shifted. Table and revision IDs are under Audit & technical details. The
+  fixings table calls the source's own revision label **Source revision**, as
+  the fixing form does.
+
+A page test (`web/tests/fx-workspace-browser.test.mjs`) clicks each tab by its
+name. It checks that this tab alone is selected and drawn differently from the
+others, and that the tab's own view is shown. The FX markets flow
+(`tests/browser/fx-markets-flow.mjs`) does the same in the running application
+for the viewer, the editor and the approver: in the FX workspace acceptance
+check (`tools/run_preview.py --fx-workspace-check --browser-check`) and in its
+recording (`tests/browser/record-fx-markets.mjs`). Results are in
+[verification](verification.md#fx-markets-tab-checks-claudekeen-cray-tr78ky).
+Still open on this page is listed in [plan.md](plan.md).
