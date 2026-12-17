@@ -401,10 +401,15 @@ qualification.
 (implemented on branch `claude/beautiful-ritchie-dy3i05`, pending review and
 merge) measures every translated fee-bridge line, reads no rate for cash both
 endpoints recognize unchanged, lists earlier cash with no readable rate on stated
-evidence and states a corrected opening rate within gross P&L. Selected by the
-owner and not yet implemented: the cash fixing `fx_scheduled_final_mid_v2`, so
-that cash and a holding at one instant read one rate, with its migration and
-upgrade check; and a rate on the date basis of date-discounted values. The FX
+evidence and states a corrected opening rate within gross P&L.
+[D587](decisions.md#d587--scheduled-fx-cash-fixing-at-the-anchor) (implemented
+on branch `claude/fx-cash-anchor-v2`, stacked on D585, pending review and merge)
+adds the cash fixing `fx_scheduled_final_mid_v2`, so that cash and a holding at
+one instant read one rate, with migration 0545 and its upgrade check; version 1
+stays a supported earlier version. Open after it: an interface that authors FX
+curve definitions, and whether a new definition revision may still name version
+1. Selected by the owner and not yet implemented: a rate on the date basis of
+date-discounted values. The FX
 workspace check runs Trading P&L with a table-backed FX selection against a
 database. Also open: database-backed checks of scheduled-bundle reads and of the
 translated fee bridge over recorded commissions, which no check in the

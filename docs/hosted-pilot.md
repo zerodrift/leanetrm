@@ -504,6 +504,39 @@ merge. No migration, no stored business-data change and no required stop.
 - **Recovery.** Nothing beyond the ordinary release backup; the change writes no
   business data.
 
+### Scheduled FX cash fixing at the anchor (D587, migration 0545)
+
+Implemented on branch `claude/fx-cash-anchor-v2`, stacked on the change above
+and pending review and merge.
+
+- **Migration.** `0545_fx_cash_fixing_at_anchor.sql` replaces the check on
+  `market_data.fx_curves.fixing_policy` so that it admits
+  `fx_scheduled_final_mid_v2` beside `fx_scheduled_final_mid_v1`. It rewrites no
+  row. It supports any starting release that has migration 0462, with no
+  intermediate stop. It refuses to run, changing nothing, if the existing check
+  is not the one migration 0462 created; restore that constraint first.
+- **Existing definitions.** Every FX curve definition keeps the policy it was
+  recorded with, and results saved from it keep their evidence. Nothing is
+  converted, and a sealed definition cannot be edited to the new policy.
+- **Adopting the anchor policy.** Record the FX curve definition with
+  `fx_scheduled_final_mid_v2` in a new definition revision and seal it. This is
+  a business decision: from an anchor until its bundle is published, cash then
+  converts with that anchor's bundle instead of the previous one, and cash
+  before a late publication converts once the bundle is known instead of having
+  no rate. No interface authors FX curve definitions under either policy today,
+  so an installation writes the definition row itself, as before.
+- **Interfaces.** None changes. `security.read_fx_curves` already states each
+  definition's fixing policy.
+- **Recovery.** Nothing beyond the ordinary release backup. Returning to a
+  release before 0545 with a definition recorded under version 2 requires
+  restoring the backup taken before the upgrade, since earlier releases refuse
+  that policy.
+- **Verification.** `tools/check_fx_cash_fixing_upgrade.py` on a disposable
+  database: a sealed synthetic definition under version 1 is unchanged by the
+  migration and cannot be edited to version 2; a new definition revision names
+  either policy and seals; any other value, and a locally changed constraint,
+  are refused.
+
 ## Page assistant
 
 The page assistant runs under `--hosted-pilot` ([ai-assistant.md](ai-assistant.md) §11,

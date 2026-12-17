@@ -24,8 +24,14 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (544 contiguous migrations on this branch):
+Recent schema groups and their contracts (545 contiguous migrations on this branch):
 
+- [0545](migrations/0545_fx_cash_fixing_at_anchor.sql) admits a second scheduled
+  FX cash fixing policy on `market_data.fx_curves`: `fx_scheduled_final_mid_v2`
+  converts cash with the bundle of the latest scheduled anchor at or before the
+  payment instant, beside `fx_scheduled_final_mid_v1`, which waits for the
+  scheduled release. No row is rewritten; a sealed definition keeps the policy
+  it was sealed with (D587, `-- module: core`).
 - [0544](migrations/0544_iso_component_collection.sql) lets the fenced power
   collector record PJM total/energy/congestion/loss components and ERCOT
   settlement point prices for operator-linked ISO component sources, through

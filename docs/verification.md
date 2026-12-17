@@ -1,5 +1,38 @@
 # Local verification and continuous integration
 
+## Scheduled FX cash fixing at the anchor (D587, `claude/fx-cash-anchor-v2` branch)
+
+Verified on 17 December 2026 on branch `claude/fx-cash-anchor-v2` (stacked on
+`claude/beautiful-ritchie-dy3i05`, over `master` at `1a9571f8`; pending review
+and merge), on Ubuntu 24.04.5 (x86_64, 4 cores) with PostgreSQL `19.0`, .NET SDK
+`10.0.402` and Python `3.13.18`, against isolated disposable PostgreSQL 19
+clusters and synthetic data. Nothing below ran on a GitHub runner.
+
+The schedule checks and the cash fixing checks were written first. With the
+policy only made nameable they failed on behavior: the schedule still expected
+Friday's bundle at Monday's anchor, and cash at the closing instant still
+selected the previous bundle. Before migration 0545 the upgrade check's own
+fixture shows the schema refusing the anchor policy.
+
+| Check | Result |
+|---|---|
+| `OpenEtrm.MarketData.Checks --fx-reporting` (`FxFixingScheduleChecks`) | Passed: under each fixing policy, the bundle expected at an anchor, two minutes after it, one microsecond before it and over a weekend; the anchor policy's 168-hour ceiling across a closed week; each schedule states its policy; an unknown policy is refused. |
+| `OpenEtrm.Rates.Checks --fx-curves` (`FxForwardCurveChecks`, cash fixing) | Passed: selection under both policies at the anchor, before the release, at the release and after it; a bundle published late; a cutoff before the bundle is known; a corrected bundle; and translated P&L of EUR 100 held at 1.10 and received at the next close of 1.20, USD 10 under the anchor policy as when still held, USD 0 under the released-bundle policy. |
+| `OpenEtrm.Rates.Checks`, whole suite | Exit 0, `107 rate convention checks passed`. |
+| `OpenEtrm.MarketData.Checks`, whole suite | Exit 0, `889 managed core checks passed`. |
+| `OpenEtrm.Api` build | 0 warnings, 0 errors. |
+| Populated upgrade over migration 0545 (`tools/check_fx_cash_fixing_upgrade.py`) | Exit 0. A sealed synthetic FX curve definition under `fx_scheduled_final_mid_v1` is unchanged by the migration, column for column, and cannot be edited to version 2; a new definition revision names either policy and seals; `fx_scheduled_final_mid_v3` and a locally changed constraint are refused. |
+| FX workspace against PostgreSQL 19 with all 545 migrations (`tools/run_preview.py --fx-workspace-check`) | Exit 0, 101 `PASS` lines. It reads no scheduled bundle. |
+| Repository Python unit suite (`python3 -m unittest discover -s tests -p 'test_*.py'`), including the pinned list of suite checks, decision-number uniqueness and the frozen-migration and module-boundary tests | 491 tests, `OK`. |
+| `tools/check_module_boundaries.py`; `tools/check_frozen_migrations.py --allow-shallow` | Both exit 0. The second verified the migrations as contiguous in a shallow clone with no release tag. |
+| `tools/check_fx_cash_fixing_upgrade.py` with the pinned ruff and ty (`uv run --locked`) | `ruff check`, `ruff format --check` and `ty check` passed. |
+
+Not run: `tools/check_all.py` as a whole; the web client suite, since no file
+under `web/` changes; and any read of a scheduled bundle for a rate against a
+database under either policy, which no check in the repository covers because
+no interface authors an FX curve definition. Nothing was measured for
+performance.
+
 ## Translated P&L across knowledge cutoffs (D585, D586, `claude/beautiful-ritchie-dy3i05` branch)
 
 Verified on 16 December 2026 on branch `claude/beautiful-ritchie-dy3i05` (over
