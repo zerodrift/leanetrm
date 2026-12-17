@@ -7,15 +7,16 @@ const status="document.querySelector('#status').textContent";
 const view='[data-fx="tab-view"]';
 // The synthetic market date the page is read at: without a selected snapshot the page reads today's date.
 const frameOf="(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();return w.frames.find(f=>f.at.startsWith('2020-12-18')&&w.initialFrameIds.includes(f.id)).id;})()";
-// The write forms whose appearance depends on the person alone: the tab that holds each, the card every reader of that
-// tab is shown, the button that submits the form and the permission it needs. The fixing form also needs an FX curve to
-// record against, and the synthetic preview has none.
+// The write forms whose appearance depends on the person alone: the tab that holds each, the row to open where the form
+// records against a chosen FX curve (the FX workspace check's synthetic EUR/USD curve), the card every reader is then
+// shown, the button that submits the form and the permission it needs.
 const forms=[
  {tab:'tables',tabName:'FX tables & converter',card:'FX spot and forward tables',save:'[data-fx="table-save"]',name:'Record or revise FX table',needs:'write market definitions'},
+ {tab:'curves',tabName:'FX CIP curves & fixings',row:'.tabulator-row[data-row-key$=":fx_eur_usd"]',card:'FX EUR USD (EUR/USD) fixings',save:'[data-fx="fixing-save"]',name:'Record fixing release',needs:'import observations'},
  {tab:'defaults',tabName:'Currency discount defaults',card:'Currency discount curve defaults',save:'[data-fx="default-save"]',name:'Set currency discount default',needs:'seal market definitions'},
 ];
 // The people of the synthetic preview, and the tabs whose form each one's role allows.
-const people=[{id:'viewer',offered:[]},{id:'editor',offered:['tables']},{id:'approver',offered:['defaults']}];
+const people=[{id:'viewer',offered:[]},{id:'editor',offered:['tables','curves']},{id:'approver',offered:['defaults']}];
 // What a reader sees of each tab on screen: whether it is the selected one, and its colour, background, underline,
 // weight and outline. Exactly one tab is selected, it alone looks different, and the others all look alike.
 const tabLooks=`[...${page}.querySelectorAll('[role=tab]')].filter(tab=>tab.checkVisibility()).map(tab=>{const s=getComputedStyle(tab);return{tab:tab.textContent,selected:tab.getAttribute('aria-selected')==='true',look:[s.color,s.backgroundColor,s.borderBottomColor,s.borderBottomStyle,s.borderBottomWidth,s.fontWeight,s.textDecorationLine,s.boxShadow,s.outlineStyle].join(' ')};})`;
@@ -46,7 +47,7 @@ async function chooseTab({wait,click,idle},tab){
 }
 
 export async function runFxMarketsFlow(actions,step=async()=>{}){
- const {check}=actions;
+ const {check,wait,click,idle}=actions;
  let synthetic=' All data shown is synthetic.';
  for(const person of people){
   await showFxMarketsAs(actions,person.id);
@@ -58,6 +59,11 @@ export async function runFxMarketsFlow(actions,step=async()=>{}){
    const cards=`[...${page}.querySelectorAll('${view} :is(h3,h4)')].filter(heading=>heading.checkVisibility()).map(heading=>heading.textContent)`;
    await chooseTab(actions,form.tab);
    await check(`${form.tabName} is the one tab shown as selected for the ${person.id}`,oneTabMarked,tabLooks);
+   if(form.row){
+    const row='#fx-markets-page '+form.row;
+    await wait(`!!document.querySelector(${JSON.stringify(row)})&&`+idle,20000);
+    await click(row);
+   }
    await check(`The ${person.id} reads ${form.tabName} and ${offered?'is':'is not'} offered ${form.name}`,
     `${cards}.includes(${JSON.stringify(form.card)})&&${seen(form.save)}===${offered}`,cards);
    await step((offered
@@ -70,7 +76,8 @@ export async function runFxMarketsFlow(actions,step=async()=>{}){
 }
 
 // Every tab, with each form the preview offers, fits desktop, tablet and phone widths. The editor is offered the FX
-// table form and the approver the discount-default form. Not recorded: the feature video keeps one desktop size.
+// table and fixing forms and the approver the discount-default form. Not recorded: the feature video keeps one
+// desktop size.
 export async function checkFxMarketsWidths(actions){
  const {command,evaluate,check,fitsWidth}=actions;
  for(const person of people.filter(p=>p.offered.length)){

@@ -400,15 +400,17 @@ qualification. On branch `claude/exciting-curie-dd5mfl` (pending review and
 merge) **Markets → FX markets** is shown on navigation and offers its write
 forms by the person's permissions
 ([write forms and authorization](fx-reporting-design.md#fx-markets-workspace-write-forms-and-authorization)).
-On branch `claude/serene-dijkstra-7x7psc`, which builds on it (pending review
-and merge), the page uses the shared Markets workspace layout, draws every
-column of its tables and fits desktop, tablet and phone widths
+Its acceptance check seeds a synthetic EUR/USD CIP curve, records and corrects a
+fixing on it and shows the fixing form to the editor only; the ordinary preview
+defines no CIP curve and so offers no fixing form. On branch
+`claude/serene-dijkstra-7x7psc`, which builds on it (pending review and merge),
+the page uses the shared Markets workspace layout and fits desktop, tablet and
+phone widths
 ([verification](verification.md#fx-markets-page-layout-claudeserene-dijkstra-7x7psc)).
-Open on that page: no fixture defines an FX CIP curve, so the fixing form and a
-recorded fixing have no acceptance check; the FX write endpoints do not refuse
-a session that views a selected market context; the page does not follow the
-context selected in the header; and with no snapshot selected it reads today's
-UTC date instead of asking for one. D551 implements configured native price and volatility shocks;
+Open on that page: the FX
+write endpoints do not refuse a session that views a selected market context;
+the page does not follow the context selected in the header; and with no
+snapshot selected it reads today's UTC date instead of asking for one. D551 implements configured native price and volatility shocks;
 see [curve risk settings](curve-risk-settings.md). These plans do not qualify a
 populated installation or authorize deployment; executed component checks and
 unrun gates are distinguished in the qualification plan.

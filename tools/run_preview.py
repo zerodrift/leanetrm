@@ -658,6 +658,18 @@ def main():
                 from check_fact_anchor_upgrade import run_checks as check_assistant_page_upgrade
                 check_assistant_page_upgrade(query,migration,number='0415',guard='assistant_page_identity_upgrade',
                                              signatures=('assistant.is_prompt_page(text)',))
+            if args.fx_workspace_check and migration.name.startswith("0545_"):
+                from check_fact_anchor_upgrade import (
+                    run_checks as check_fx_fixing_upgrade,
+                )
+
+                check_fx_fixing_upgrade(
+                    query,
+                    migration,
+                    number="0545",
+                    guard="fx_fixing_upgrade",
+                    signatures=("security.record_fx_fixing(uuid,jsonb)",),
+                )
             if args.gas_swing_check and migration.name[:4] in ('0403','0404','0405'):
                 swing_chain.append(migration)
                 continue

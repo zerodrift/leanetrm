@@ -71,13 +71,15 @@ network model choices following the chosen ISO market.
 The FX markets flow (`fx-markets`) reuses `tests/browser/fx-markets-flow.mjs`
 from the FX workspace acceptance check (`tools/run_preview.py
 --fx-workspace-check --browser-check`) and `tests/browser/record-fx-markets.mjs`.
-As the viewer, the editor and the approver of the standard fixture it selects
-the 18 December 2020 snapshot, opens **Markets → FX markets** and shows which
-of Record or revise FX table and Set currency discount default each is offered,
-with exactly one tab drawn as selected. It submits no form, and it does not show
-the fixing form, which needs an FX curve that no fixture defines. The acceptance
-suite then opens each tab at desktop, tablet and phone widths; the recording
-does not, because its video has one fixed size.
+For this flow the recorder adds that check's synthetic FX definitions
+(`fixture` in `tools/check_fx_workspace.py`) to the standard fixture, among
+them the EUR/USD covered interest parity curve a fixing is recorded against. As
+the viewer, the editor and the approver it selects the 18 December 2020
+snapshot, opens **Markets → FX markets**, opens the EUR/USD curve's fixings and
+shows which of Record or revise FX table, Record fixing release and Set currency
+discount default each is offered, with exactly one tab drawn as selected. It
+submits no form. The acceptance suite then opens each tab at desktop, tablet
+and phone widths; the recording does not, because its video has one fixed size.
 
 ## Record a flow
 
