@@ -10806,6 +10806,10 @@ the fee bridge measures every line and stops when its lines do not reconcile; an
 the cash fixing `fx_scheduled_final_mid_v2` is selected. It is implemented by
 [D587](#d587--scheduled-fx-cash-fixing-at-the-anchor) beside
 `fx_scheduled_final_mid_v1`, which stays a supported earlier version.
+[D588](#d588--endpoint-fx-rate-on-the-discount-timing-of-the-value) (pending
+review and merge) refines the endpoint conversion: a remaining PV converts with
+the rate on its own discount timing, X(t) or the dated anchor rate of the same
+bundle, and a value whose timing is mixed or unstated is unavailable.
 
 ## D512 — Volatility surfaces as priced market objects
 
@@ -16514,6 +16518,9 @@ payment made and has its own availability.
 
 **Gross translation `fx_gross_pnl_translation_v1`.** Names the translation D511
 selected and states it on each result.
+[D588](#d588--endpoint-fx-rate-on-the-discount-timing-of-the-value) (pending
+review and merge) replaces it with `fx_gross_pnl_translation_v2`, which converts
+each endpoint value on its own discount timing; the rules below are unchanged.
 
 - A flow both endpoints recognize with the same amount and effective instant,
   whose two conversions are the same query, is one leaf added and subtracted. It
@@ -16577,8 +16584,10 @@ Remaining, selected by the owner: the cash fixing `fx_scheduled_final_mid_v2`,
 which converts cash with the bundle of the latest scheduled anchor at or before
 the cash instant so that cash and a holding at one instant read one rate
 (implemented by [D587](#d587--scheduled-fx-cash-fixing-at-the-anchor), pending
-review and merge); and a rate on the date basis of date-discounted values, not
-implemented.
+review and merge); and a rate on the date basis of date-discounted values
+(implemented by
+[D588](#d588--endpoint-fx-rate-on-the-discount-timing-of-the-value), pending
+review and merge).
 An as-known report still reads a rate under both cutoffs for every unchanged
 earlier flow, within the 4,096-query limit of one report. The FX workspace
 check runs Trading P&L with a table-backed FX selection against a database; no
@@ -16711,5 +16720,98 @@ definition revision it read and not that revision's cash fixing policy, which is
 shown in the FX workspace. A schedule that cannot be evaluated at a payment
 instant, because the calendar does not cover it or the selected day's local time
 is ambiguous, fails the whole translation instead of leaving that one rate
-unavailable. Date-discounted holdings still convert with an instant-anchored
-rate (D585).
+unavailable. Date-discounted holdings converted with an instant-anchored rate
+until [D588](#d588--endpoint-fx-rate-on-the-discount-timing-of-the-value),
+pending review and merge.
+
+## D588 — Endpoint FX rate on the discount timing of the value
+
+Decided by the owner on 2026-12-16; implemented on branch
+`claude/fx-date-basis-rate`, stacked on D587 and pending review and merge. It
+refines the endpoint conversion of [D511](#d511--fx-first-delivery-contracts) and
+replaces the gross translation named by
+[D585](#d585--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates).
+
+**Problem.** D511 converts a remaining PV at instant t with X(t), which is built
+from discount factors measured from t (`linear_utc_day_discount_ratio_v1`).
+Swaps and FX forwards and swaps discount by UTC date: a factor of one for the
+whole valuation date and whole days after it. Converting such a value with X(t)
+mixes two timing laws. EUR 1,000,000 due in 100 days and sold at the bundle's own
+dated forward is worth nothing in either currency, yet translated to more than
+USD 10 with EUR at 5%, USD at 3%, an anchor at 16:00 UTC and spot settling two
+days later at 22:00 UTC. The translation also did not check on which timing a
+declared current PV had been discounted.
+
+**Decision.** Under a scheduled bundle each endpoint value converts with the
+rate on its own discount timing.
+
+- A bundle states two anchor rates from one fixing, one set of pinned rates and
+  one set of conventions: X(a) from factors measured from the anchor instant,
+  and the dated anchor rate X_d(a) = S(a,s) × Dd_Q(a,s)/Dd_B(a,s), where Dd is
+  the same curve's factor for whole UTC days from the anchor's date and is one on
+  that date. No market input is added.
+- The timing of a held value is evidence, not a property of an instrument type.
+  The engine reads it from the discount factors resolved by the exact prepared
+  source that valued the holding (`ValuationDiscountTiming`): the complete
+  payment inputs of its valuation, each resolved by the provider that valued it.
+- All remaining payments discounted by UTC date convert with X_d(t); all
+  discounted from the valuation instant convert with X(t), as before. A value
+  with no payment left to discount converts with X(t), which D511 already
+  selects for due unpaid cash.
+- A value with payments on both timings, or with a factor that states none, is
+  unavailable with `fx_value_timing`. A supplied scalar, an undiscounted amount
+  inside a value declared present, a dated factor rolled to another clock and
+  payment inputs the engine cannot establish state none. The consolidated total
+  is then withheld (`fx_pnl_incomplete`) and native figures are unchanged.
+  Nothing is assumed about a timing that is not stated.
+- A holding's opening FX correction is measured on its own timing.
+- An observed table states one rate for a date and no discount timing. A table
+  selection is unchanged and reads the declared value basis alone.
+- An FX forward or FX swap booked undiscounted declared a current present value.
+  It now declares none, as an undiscounted swap does, and is unavailable with
+  `fx_value_basis` under either source. D511 already made undiscounted totals
+  ineligible.
+- The result policy is `fx_gross_pnl_translation_v2`. Version 1 is replaced and
+  its code removed. The selection's value policy stays
+  `fx_declared_current_pv_v1`: it names which values are eligible, and the
+  result policy names how they convert.
+
+**Stated consequence.** A dated holding whose last payments fall due on the
+valuation date has no dated factor that day and converts with X(t) at that
+endpoint. The two rates differ by the interest differential over the part of a
+day between the anchor time and the settlement time, USD 15.05 on EUR 1,000,000
+in the example above.
+
+**Transition (D541).** No stored business data changes and there is no
+migration, so no populated upgrade check applies. The `reportingCurrency` part
+of a Trading P&L result changes within report format `trading_pnl_report_v2`:
+`policy` reads `fx_gross_pnl_translation_v2`, the `use` of an applied or unread
+rate may be 4 (a value discounted by UTC date at a report instant), and a
+holding may state `fx_value_timing`. Under a scheduled bundle, translated
+figures of date-discounted holdings differ from the earlier release by the
+difference between the two rates. Under either source, an FX forward or FX swap
+booked undiscounted is no longer translated. Saved reports are retained results
+and are not converted: one saved under version 1 keeps its stored figures and
+policy and still opens, because its retained rates are rates from the instant,
+which are computed as before. The page states that such a report was translated
+by an earlier method. Version 1 is not a supported earlier version: nothing
+recomputes the translated part of a saved report. Any starting release is
+supported, with no intermediate stop and no recovery step beyond the ordinary
+release backup. The
+[pilot operations guide](hosted-pilot.md#endpoint-fx-rate-on-the-discount-timing-of-the-value-d588)
+records this.
+
+**Rejected alternatives.** Choosing the rate by instrument type, which a
+provider can contradict; converting every value with the dated rate, which
+moves the error to values discounted from the instant; and splitting a mixed
+holding by payment, which needs per-payment present values that an accounting
+point does not carry.
+
+**Remaining.** A holding with payments on both timings stays unavailable. No
+database check reads a scheduled bundle for a rate (D585, D587), so the dated
+read is covered by domain checks of the rate and of the translation, an engine
+check of the timing evidence and an API check of the mapping. The
+reporting-currency columns of the FX workspace blotter still convert with X(t)
+and do not read the declared value basis. The timing evidence resolves every
+payment factor of each current present value once per endpoint; its cost on a
+large book is not measured.

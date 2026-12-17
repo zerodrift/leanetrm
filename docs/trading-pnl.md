@@ -56,6 +56,17 @@ ledger facts recognized under the two cutoffs. A fee balance bridge may restate
 its opening to explain changes in unpaid balances, but labels that adjustment
 separately and does not substitute this shape for gross economic P&L.
 
+Under a scheduled FX bundle (D588, implemented on branch
+`claude/fx-date-basis-rate`, pending review and merge), each holding's value
+converts with the rate on its own discount timing: the rate measured from the
+report instant, or the same bundle's dated rate for a value discounted by UTC
+date. A holding with payments on both timings, or on one its discount factors do
+not state, is not translated and the consolidated total is withheld. The page
+lists the dated rate under "Applied FX rates" as "Value discounted by calendar
+date, at a report date" and gives the withheld holding a plain reason. A saved
+report translated under an earlier policy says so. See
+[discount timing of an endpoint value](fx-reporting-design.md#discount-timing-of-an-endpoint-value).
+
 In a reporting currency (D585, implemented on branch
 `claude/beautiful-ritchie-dy3i05`, pending review and merge), a corrected opening
 FX rate still reaches an as-known result through cash settled after the opening
