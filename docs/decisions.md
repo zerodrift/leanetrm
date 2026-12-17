@@ -14007,6 +14007,12 @@ work in current knowledge, and none while they view a selected market context
 or read a historical cutoff, as presentation only; navigation shows the page;
 see
 [write forms and authorization](fx-reporting-design.md#fx-markets-workspace-write-forms-and-authorization).
+The first acceptance check to record a fixing on a CIP curve also found that
+no FX fixing correction could be recorded: `security.record_fx_fixing` (0520)
+held the corrected observation in a variable named like an observations
+column, and PL/pgSQL refused the lookup as ambiguous, so every correction
+failed. Migration 0545 replaces only that exact function with the variable
+renamed; inputs, outcomes, replay, authorization and stored data are unchanged.
 
 
 ## D553 — Positive quote multipliers across regional commodity modules, captured IANA DST gas-day clocks and multi-currency display hygiene
