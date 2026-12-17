@@ -1,5 +1,45 @@
 # Local verification and continuous integration
 
+## FX markets write forms follow the person's permissions (`claude/exciting-curie-dd5mfl`)
+
+Verified on 17 December 2026 on branch `claude/exciting-curie-dd5mfl` (over
+`master` at `1a9571f8`; pending review and merge), on Ubuntu 24.04.5 (x86_64,
+4 cores) with stock PostgreSQL `19.0`, .NET SDK `10.0.402`, Node `24.22.3`
+(`24.22.0` for the recorder), Python `3.13.18`, Chrome for Testing
+`158.0.8127.88`, ffmpeg `6.1.1` and the `uv`-locked `ruff 0.17.6` and
+`ty 1.0.0`. Commands ran as root inside an unprivileged user namespace
+(`unshare --user --map-user=1000 --map-group=1000`), against isolated
+disposable PostgreSQL 19 clusters with 544 migrations and synthetic data.
+Nothing below ran on a GitHub runner.
+
+**Markets → FX markets** offered nobody its write forms, for two reasons
+described under
+[write forms and authorization](fx-reporting-design.md#fx-markets-workspace-write-forms-and-authorization):
+the workspace read stated every write flag false, and navigation never showed
+the page. No check saw either: the acceptance check asserted only that the
+viewer's flags were false, and the page's own test supplies its workspace read.
+
+| Check | Result |
+|---|---|
+| FX workspace acceptance check with the new per-person assertions, before the read was changed (`tools/run_preview.py --fx-workspace-check`) | Failed as intended on the editor: the read stated `canWriteTables` and `canImportFixings` false. The viewer's assertions passed first. |
+| The check's selected-market-context assertion, run on its own against a live preview built before the read took the session into account | Failed as intended: the editor's read stated both flags true while the session viewed a selected market context. |
+| The same check with the browser flow, before navigation showed the page (`--fx-workspace-check --browser-check`) | Every HTTP section passed; the flow failed at its first check with the page's section still hidden. |
+| The same, before the page had a status line of its own | The flow failed at its first check: the status line read `Choose a curve to get started.` |
+| FX workspace acceptance check on the final tree, with the browser flow (`tools/run_preview.py --fx-workspace-check --browser-check`) | Passed (exit 0). Over HTTP: the viewer's, editor's and approver's reads state exactly the writes each holds; every endpoint a person lacks answers 403 `access_denied`; the editor's fixing request is admitted and refused only for its unknown curve (`fx_fixing_source`); no flag is stated at a historical cutoff or while the session views a selected market context, and the person's flags return with working data; the existing table, conversion, dated cash, discount default, Blotter, risk and FX hedge sections pass. In the browser, 9 of 9: for each of the three people the page is on screen and named in the status line, and Record or revise FX table is offered to the editor alone and Set currency discount default to the approver alone. |
+| The acceptance check alone on the final tree (`tools/run_preview.py --fx-workspace-check`) | Passed (exit 0). |
+| Recording of the flow (`tools/record_feature_video.py --flow fx-markets`, Node `24.22.0`) | Recorded, 34.2 seconds, the same 9 checks passed on the recorder's standard fixture. A first attempt failed there: with no snapshot selected the page read today's date, for which the fixture has no catalogue publication. The flow now selects the 18 December 2020 snapshot, as other recorded flows do. |
+| FX workspace page test (`node --test web/tests/fx-workspace-browser.test.mjs`) | 4 of 4 passed, including the new test that each form is drawn only when the read states its flag. That test also passes without the backend change: it shows the page obeys the flags, not that the flags are right. |
+| Frontend tests (`npm --prefix web test`) | 3,007 of 3,016 passed on the final tree. The 9 failures are typed day-quantity tests of `web/tests/deal-ticket-browser.test.mjs`. That file fails the same tests on unmodified `master` at `1a9571f8` in this environment (10 of them there, and 10 here on an earlier run), and the modules it loads are not changed here. |
+| Tooling unit tests (`python3 -m unittest discover -s tests -p "test_*.py"`) | 491 passed. |
+| Lint and types (`uv run --locked ruff check`, `ruff format --check`, `ty check`) | `tools/check_fx_workspace.py` passes in full. The changed lines of `tools/run_preview.py`, `tools/check_all.py` and `tests/test_check_all.py` report nothing and are range-formatted. |
+| Independent adversarial review, two rounds, by reading the code | No finding against enforcement: the write endpoints, their route permissions and `security.fx_authority` are unchanged, and no server path reads the flags. Round one found that the fixing endpoint's 403 would pass for an unknown curve as well as for a missing permission, and that the read offered writes inside a selected market context; round two found the missing status line and four weaker assertions. All are resolved in the checks above. |
+
+Not shown on the real page: the fixing form. It needs an FX curve to select and
+no preview fixture defines one, so no person is offered it and no fixing is
+recorded by any check; its dependence on `canImportFixings` is checked only by
+the page test with a supplied read. The browser flow submits no form.
+`tools/check_all.py` was not run, and nothing ran through hosted sign-in.
+
 ## Feature recordings through a page reload (`fix/feature-video-capture-across-reload`)
 
 Verified on 15 December 2026 on branch `fix/feature-video-capture-across-reload`

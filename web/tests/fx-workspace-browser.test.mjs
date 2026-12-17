@@ -170,6 +170,28 @@ test('FX workspace renders human labels, backend CSV save, triangulation path ch
  assert.equal(cashCall.body.paths[0].legs[0].baseCurrency,'eur');
 }));
 
+test('FX workspace offers each write form only when the workspace read states its permission',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage('<div id="host"></div>',async evaluate=>{
+ const offered=await evaluate(`(async()=>{
+  const {setupFxWorkspace}=await import('/fx-workspace.js');
+  const host=document.querySelector('#host');
+  const forms={canWriteTables:['tables','table-save'],canImportFixings:['curves','fixing-save'],canSealDefaults:['defaults','default-save']};
+  const offered={};
+  for(const stated of ['none',...Object.keys(forms)]){
+   const ws=${JSON.stringify(fxWorkspaceFixture())};
+   for(const flag of Object.keys(forms))ws.permissions[flag]=flag===stated;
+   const ui=setupFxWorkspace(host,{api:async path=>path.startsWith('fx/workspace')?ws:{},zone:()=>'America/New_York',busy:()=>false,act:async fn=>{await fn();},snapshotId:()=>null});
+   await ui.load();
+   offered[stated]=Object.keys(forms).filter(flag=>{
+    const [tab,save]=forms[flag];
+    host.querySelector('[data-fx-tab="'+tab+'"]').click();
+    return !!host.querySelector('[data-fx="'+save+'"]');
+   });
+  }
+  return offered;
+ })()`);
+ assert.deepEqual(offered,{none:[],canWriteTables:['canWriteTables'],canImportFixings:['canImportFixings'],canSealDefaults:['canSealDefaults']});
+}));
+
 test('FX workspace reset() discards stale in-flight loads and preserves requestId across 503 retries',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage('<div id="host"></div>',async evaluate=>{
  const result=await evaluate(`(async()=>{
   const {setupFxWorkspace}=await import('/fx-workspace.js');

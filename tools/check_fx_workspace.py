@@ -110,6 +110,41 @@ def prepare(market: str, manifest: dict[str, Any]) -> str:
     return market + eur_obs_sql
 
 
+# Each FX write, as the workspace read names it, and the endpoint that performs it.
+FX_WRITE_ENDPOINTS = {
+    "canWriteTables": "fx/tables/save",
+    "canImportFixings": "fx/fixings/record",
+    "canSealDefaults": "fx/currency-discount-defaults",
+}
+
+
+def stated_writes(held: set[str]) -> dict[str, bool]:
+    """Return the write flags a workspace read states to a person who holds only the given FX writes."""
+    return {flag: flag in held for flag in FX_WRITE_ENDPOINTS}
+
+
+def check_stated_writes(
+    person: PreviewClient,
+    workspace_read: str,
+    held: set[str],
+    requests: dict[str, dict[str, Any]],
+) -> None:
+    """Check a person's workspace read states the FX writes they hold, and each other endpoint denies them access.
+
+    Args:
+        person: The signed-in demo person.
+        workspace_read: The current-knowledge workspace read path.
+        held: The workspace flags of the FX writes the person's seeded role holds.
+        requests: A well-formed request for each write, by workspace flag.
+    """
+    stated = person.call(workspace_read)["permissions"]
+    assert stated == stated_writes(held), (held, stated)
+    for flag, endpoint in FX_WRITE_ENDPOINTS.items():
+        if flag not in held:
+            refusal = person.call(endpoint, requests[flag], expected=403)
+            assert refusal["code"] == "access_denied", (endpoint, refusal)
+
+
 def run_checks(
     url: str,
     query: Callable[[str], str],
@@ -138,11 +173,6 @@ def run_checks(
 
     # 1. Workspace discovery & RBAC boundaries.
     v_ws = viewer.call(f"fx/workspace?snapshotId={snap_id}")
-    assert v_ws["permissions"] == {
-        "canWriteTables": False,
-        "canImportFixings": False,
-        "canSealDefaults": False,
-    }, v_ws["permissions"]
     assert {c["code"] for c in v_ws["currencies"]} >= {"usd", "eur", "gbp", "cad"}
 
     entries_rev1 = [
@@ -190,9 +220,43 @@ def run_checks(
         "reason": "Initial live HTTP desk FX table",
         "entries": entries_rev1,
     }
-    viewer.call("fx/tables/save", save_body, expected=403)
+    # The seeded roles: the editor writes definitions and imports observations, the approver seals, the viewer reads.
+    write_requests = {
+        "canWriteTables": save_body,
+        "canImportFixings": {
+            "requestId": str(uuid4()),
+            "definitionRevisionId": def_rev,
+            "curveCode": "fx_eur_usd",
+            "anchorAt": "2020-12-18T16:00:00Z",
+            "publishedAt": "2020-12-18T16:05:00Z",
+            "value": "1.20",
+            "sourceEventId": "synthetic-fixing-2020-12-18",
+            "sourceRevisionId": "1",
+        },
+        "canSealDefaults": {
+            "requestId": str(uuid4()),
+            "definitionRevisionId": def_rev,
+            "currencyCode": "usd",
+            "curveCode": "interest_rates_alt",
+            "effectiveAt": "2020-12-18T16:00:00Z",
+        },
+    }
+    writers = (
+        (editor, {"canWriteTables", "canImportFixings"}),
+        (approver, {"canSealDefaults"}),
+    )
+    for person, held in ((viewer, set()), *writers):
+        check_stated_writes(
+            person, f"fx/workspace?snapshotId={snap_id}", held, write_requests
+        )
+    # No fixture defines an FX curve, so no fixing is recorded here. The editor's request is admitted and then refused
+    # for the curve it names; the people without the permission were denied before any curve was looked up.
+    unknown_curve = editor.call(
+        "fx/fixings/record", write_requests["canImportFixings"], expected=403
+    )
+    assert unknown_curve["code"] == "fx_fixing_source", unknown_curve
     print(
-        "PASS FX workspace RBAC: viewer denied table write (403) and sees read-only permissions",
+        "PASS FX workspace RBAC: each person's read states the FX writes they hold and every other write endpoint denies them access (403)",
         flush=True,
     )
 
@@ -301,8 +365,30 @@ def run_checks(
     )
     hist_revs = [t["revision"] for t in hist_ws["fxTables"] if t["tableId"] == table_id]
     assert hist_revs == [1], f"Historical cutoff leaked Rev 2: {hist_revs}"
+    # A historical cutoff is a replay: it offers no write, whatever the person holds.
+    for person in (editor, approver):
+        hist_permissions = person.call(
+            f"fx/workspace?snapshotId={snap_id}&knowledgeMode=at&knownAt={quote(cutoff_after_rev1, safe='')}"
+        )["permissions"]
+        assert not any(hist_permissions.values()), hist_permissions
+    # So is a selected market context: nothing is offered until the person returns to working data.
+    dated_read = "fx/workspace?effectiveOn=2020-12-18"
+    for person, held in writers:
+        person.call(
+            "market/context",
+            {
+                "effectiveOn": "2020-12-18",
+                "mode": "current",
+                "selection": "latest_correction",
+            },
+        )
+        replayed = person.call(dated_read)["permissions"]
+        assert not any(replayed.values()), replayed
+        person.call("market/current", {})
+        returned = person.call(dated_read)["permissions"]
+        assert returned == stated_writes(held), (held, returned)
     print(
-        "PASS FX table HTTP lifecycle: JSON & CSV save, D238 replay/409 conflict/409 stale, 422 inverse guard and D375 cutoff isolation",
+        "PASS FX table HTTP lifecycle: JSON & CSV save, D238 replay/409 conflict/409 stale, 422 inverse guard, D375 cutoff isolation and no write offered from a historical cutoff or a selected market context",
         flush=True,
     )
 
@@ -526,14 +612,7 @@ def run_checks(
     )
 
     # 5. Currency discount default governance over HTTP.
-    dd_body = {
-        "requestId": str(uuid4()),
-        "definitionRevisionId": def_rev,
-        "currencyCode": "usd",
-        "curveCode": "interest_rates_alt",
-        "effectiveAt": "2020-12-18T16:00:00Z",
-    }
-    editor.call("fx/currency-discount-defaults", dd_body, expected=403)
+    dd_body = write_requests["canSealDefaults"]
     dd_saved = approver.call("fx/currency-discount-defaults", dd_body)
     assert (
         dd_saved["changed"] is True and dd_saved["curveCode"] == "interest_rates_alt"
@@ -553,7 +632,7 @@ def run_checks(
         dd_revert["changed"] is True and dd_revert["curveCode"] == "interest_rates"
     ), dd_revert
     print(
-        "PASS FX currency discount default HTTP: 403 without SealMarketDefinitions, D238 replay, 409 conflict and revert",
+        "PASS FX currency discount default HTTP: the approver's save, D238 replay, 409 conflict and revert",
         flush=True,
     )
 

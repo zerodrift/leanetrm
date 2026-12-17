@@ -68,6 +68,15 @@ The recorder adds the ISO FTR fixture's sealed synthetic ISO market contracts
 ERCOT network model through the page, then shows the pricing-node filter's
 network model choices following the chosen ISO market.
 
+The FX markets flow (`fx-markets`) reuses `tests/browser/fx-markets-flow.mjs`
+from the FX workspace acceptance check (`tools/run_preview.py
+--fx-workspace-check --browser-check`) and `tests/browser/record-fx-markets.mjs`.
+As the viewer, the editor and the approver of the standard fixture it selects
+the 18 December 2020 snapshot, opens **Markets → FX markets** and shows which
+of Record or revise FX table and Set currency discount default each is offered.
+It submits no form, and it does not show the fixing form, which needs an FX
+curve that no fixture defines.
+
 ## Record a flow
 
 Use the same stock PostgreSQL 19, pinned .NET and Node versions, and installed

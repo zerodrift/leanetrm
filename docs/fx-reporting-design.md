@@ -57,6 +57,69 @@ cross-currency correlation marks / `CorrelationShift`, Black-76 quanto/compo and
 cross-currency HRCO payoffs (Phase 4A), FX maturity cash-settlement lifecycle
 (`fx_delivery_due`), and hosted deployment qualification.
 
+## FX markets workspace: write forms and authorization
+
+`GET /api/fx/workspace` states, under `permissions`, which of the three write
+forms **Markets → FX markets** offers the person reading it:
+
+| Flag | Form | Permission | Endpoint that enforces it |
+| --- | --- | --- | --- |
+| `canWriteTables` | Record or revise FX table | `WriteMarketDefinitions` | `POST /api/fx/tables/save` |
+| `canImportFixings` | Record fixing release, on a selected CIP curve | `ImportObservations` | `POST /api/fx/fixings/record` |
+| `canSealDefaults` | Set currency discount default | `SealMarketDefinitions` | `POST /api/fx/currency-discount-defaults` |
+
+A flag is true when the person is working in current knowledge and their
+request holds the permission at that moment (`security.has_permission`, the
+test each endpoint applies to its caller). Working in current knowledge means
+both that the session has no selected market context and that the read is a
+current-knowledge read. Every other read states all three false, because a
+replay offers no write: a read while the person views a selected market
+context, and a read in another knowledge mode such as a historical cutoff
+(`knowledgeMode=at`). The workspace's catalog scope and `ReadMarketData` are
+already required to read it.
+
+The flags are presentation only and grant nothing. Each endpoint requires
+`ReadMarketData`, its own permission and the catalog scope in its own write
+context (`security.fx_authority` with `writing = true`), checks them again when
+its command commits, and answers `403` to a caller without them whatever a read
+stated.
+
+The read cannot ask `security.market_access` about these permissions. It binds
+a market context to resolve its knowledge view, and `market_access` answers a
+permission other than `ReadMarketData` only in a write context, which a request
+with a bound market context is not.
+
+Two defects kept every person from these forms, and both are corrected on
+branch `claude/exciting-curie-dd5mfl` (pending review and merge; see
+[verification](verification.md#fx-markets-write-forms-follow-the-persons-permissions-claudeexciting-curie-dd5mfl)):
+
+- The D552 workspace read asked `security.market_access` and so stated all
+  three flags false for every person, although the endpoints accepted the same
+  people over HTTP.
+- Navigation to **Markets → FX markets** set the page title but never showed
+  the page's section, so the workspace was drawn where nobody could see it.
+
+Remaining:
+
+- The fixing form also needs a CIP curve to select. No preview fixture defines
+  one, so the preview shows no fixing form to anyone and no check records a
+  fixing through `POST /api/fx/fixings/record`. The acceptance check shows only
+  that the endpoint denies people without `ImportObservations` and admits the
+  editor as far as the curve lookup.
+- The three write endpoints accept a write from a session that views a selected
+  market context; they do not answer `historical_read_only` there as other
+  write routes do. The page also reads current knowledge whatever context the
+  header has selected. The page offers no form in that session, and the
+  endpoints are unchanged.
+- The browser acceptance flow shows which forms each person is offered. It
+  submits none: saving is checked over HTTP, and by the page's own test against
+  a supplied workspace read.
+- With no market snapshot selected in the header the page reads today's UTC
+  date, because `GET /api/fx/workspace` takes that date when it is given neither
+  a snapshot nor `effectiveOn`. The synthetic preview has no catalogue
+  publication for today, so the page then shows that message and no workspace.
+  The browser flow selects the 18 December 2020 snapshot first.
+
 ## Value basis and first consumers
 
 Translation must consume a declared measure, valuation instant and funding
