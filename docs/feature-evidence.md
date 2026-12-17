@@ -68,7 +68,7 @@ The recorder adds the ISO FTR fixture's sealed synthetic ISO market contracts
 ERCOT network model through the page, then shows the pricing-node filter's
 network model choices following the chosen ISO market.
 
-The default reporting currency flow (`reporting-default`, D589) reuses
+The default reporting currency flow (`reporting-default`, D589, D590) reuses
 `tests/browser/reporting-default-flow.mjs` from the FX workspace check
 (`tools/run_preview.py --fx-workspace-check --browser-check`) and
 `tests/browser/record-reporting-default.mjs`. The standard fixture has one
@@ -76,12 +76,14 @@ currency, so for this flow the recorder adds the FX workspace check's synthetic
 currencies and, once the API is running, records a desk FX table with two
 revisions through the API as the market data editor
 (`tools/reporting_default_fixture.py`). As the risk analyst the flow opens
-Trading P&L on native currencies, saves a default reporting currency and FX
-table in the profile, and shows the form start on it at the table's newest
-revision without leaving the page. It then chooses native currencies over the
-default, restores the offered values, changes the Risk scope and back, opens the
-dated cash FX calculator on the same default and checks that the page displays
-it, reloads the page, and clears the default. It runs no report: the
+Trading P&L with the header on native currencies, saves a default reporting
+currency and FX table in the profile, and shows the header move to it and the
+form convert with the table's newest revision without leaving the page. It
+shows the FX table under As of details, chooses native currencies in the header
+over the default, returns with "Use my default", changes the Risk scope and
+back, checks that VaR / ES offers no reporting currency, opens the dated cash
+FX calculator on the same default and checks that the page displays it,
+reloads the page, and clears the default. It runs no report: the
 translated figures are covered by the checks, not by this recording.
 
 ## Record a flow

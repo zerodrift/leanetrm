@@ -519,9 +519,12 @@ statement reconciliation and financial-accounting work for each.
   import and bookable FX Forward / FX Swap hedges with cross-currency
   `SidedInstrument` legs are implemented. On branch `claude/reporting-fx-default`
   (D589, migration `0546`, pending review and merge), a person can save a
-  default reporting currency and FX table in their profile; Trading P&L and the
-  dated cash FX calculator start on it and each report still sends its own
-  selection. Cross-currency commodity settlement,
+  default reporting currency and FX table in their profile; the dated cash FX
+  calculator starts on it and each report still sends its own selection. On
+  branch `claude/clever-thompson-ezc3r0` (D590, stacked on D589, pending review
+  and merge) the header shows the reporting currency and FX table, starting on
+  that default, and Trading P&L and Scenarios & Greeks runs convert with them;
+  the trade blotter does not read them yet. Cross-currency commodity settlement,
   quanto/compo/cross-currency HRCO pricing (Phase 4A) and FX maturity
   cash-settlement lifecycle remain open. See
   [currency contracts](docs/currency-and-price-units.md),

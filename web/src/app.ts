@@ -54,6 +54,7 @@ import {setupMarketCalendar,type MarketDates} from './market-calendar.js';
 import {comparableDates,otherSessionRefusal,sessionOffer,linkedFrame,workingSnapshot,type FrameClose} from './close-sessions.js';
 import {closeConventionProfile} from './close-convention-profile.js';
 import {setupReportingDefaultFields} from './reporting-fx-default.js';
+import {setupHeaderReporting} from './reporting-context.js';
 import {newestDate,newestClose,closeBadge,latestInstant,type CloseBadge,type CloseChoice} from './latest-close.js';
 import {setupIntervalSeries} from './interval-series-view.js';
 import {setupIntervalCurves} from './interval-curves-view.js';
@@ -220,6 +221,20 @@ const savedPreferences=preferenceSession(api,notice);
 const closeConventionDefaults=closeConventionProfile(api);
 // The profile's default reporting currency and FX table, read for the date the header shows.
 const reportingDefaultFields=setupReportingDefaultFields($('profile-reporting-default'),{api,snapshotId:()=>select('snapshot').value||null});
+// The reporting currency of this window's view, read for the close and knowledge the header shows. It starts on the person's
+// default and a choice made here stays until a reload or another sign-in (D590). Risk reads it, and shows it on the views whose
+// next run converts with it: Reports and Run history show retained runs, which name their own, and VaR / ES does not convert.
+const reportsInCurrency=(next:string)=>next==='risk';
+function showHeaderReporting(){
+ const converts=page==='risk'&&(riskViewsNav.current()==='risk-pnl'||riskViewsNav.current()==='risk-scenarios');
+ $('reporting-currency-control').hidden=$('reporting-fx-table-control').hidden=!converts||!can('ReadMarketData');
+}
+const headerReporting=setupHeaderReporting({currency:$('reporting-currency-control'),table:$('reporting-fx-table-control')},{api,
+ view:()=>{const snapshotId=select('snapshot').value;return snapshotId?{snapshotId,knownAt:historicalContext()?.knownAt??null}:null;},
+ changed:()=>reportingChanged()});
+// Entering Risk reads the header's FX tables again, so a table recorded since is offered; otherwise each view is read once.
+async function loadHeaderReporting(again=false){if(reportsInCurrency(page))await headerReporting.load(can('ReadMarketData'),again);}
+function reportingChanged(){if(page==='risk')riskJobs.reportingChanged();}
 const preferenceIdentity=()=>administrationScope+':'+exampleId+':'+currentProfile;
 async function persist(confirmZone=false):Promise<boolean>{
  try{await savedPreferences.save(prefs,confirmZone);return true;}
@@ -468,7 +483,8 @@ async function setPage(next:string){
   // Curve builder has the title for its curve.
   $('page-title').classList.toggle('sr-only',next==='custom-curves');$('page-heading-slot').hidden=next!=='custom-curves';
 
-  $('market-close-controls').hidden=$('close-session-control').hidden=usesBusinessDate(next);$('as-of-context').closest<HTMLElement>('.as-of-widget')!.hidden=usesBusinessDate(next)&&!showsContext(next);
+  $('market-close-controls').hidden=$('close-session-control').hidden=usesBusinessDate(next);
+  showHeaderReporting();$('as-of-context').closest<HTMLElement>('.as-of-widget')!.hidden=usesBusinessDate(next)&&!showsContext(next);
   renderBlotterViews();
   text('status',pageStatus());syncControls();
   // The menu lists reference tables from the catalog this account reads. Curve builder reads no catalog of its own.
@@ -1343,7 +1359,7 @@ $('preferences-form').onsubmit=event=>{event.preventDefault();void (async()=>{if
 if(reportingDefaultFailure)throw reportingDefaultFailure;
 $<HTMLDialogElement>('profile-dialog').close();
 // The pages that start on the default read it again where one is on screen; the others read it when they are opened.
-if(reportingDefaultChanged){if(page==='fx-markets')await fxWorkspace.load();else if(page==='risk')await riskJobs.reportingDefaultChanged();}});})();};
+if(reportingDefaultChanged){headerReporting.defaultChanged();if(page==='fx-markets')await fxWorkspace.load();else if(reportsInCurrency(page)){await loadHeaderReporting();reportingChanged();}}});})();};
 function setHostMode(mode:string){
   if(mode!=='hosted-pilot'&&mode!=='local-synthetic-preview')throw Error('The workspace mode could not be verified. Please refresh.');
   hostedPilot=mode==='hosted-pilot';
@@ -1480,7 +1496,7 @@ select('close-session').onchange=()=>{
   clearPrices();renderFrames('');await openNewestClose();
  },'closes');
 };
-$('open').onclick=()=>void (async()=>{if(!await mayLeaveForDialog('The user was not switched'))return;await profileAction($('open'),async()=>{text('environment-context-note','Current workspace · exact selected inputs');const next=select('profile').value;futures.ended('account_changed');savedPreferences.invalidate();try{await api('profile',{profile:next});}catch(error){await blotterBack();throw error;}currentProfile=next;try{await loadIdentity();}finally{renderProfileIdentity();}await profileChoices();$<HTMLDialogElement>('profile-dialog').close();});})();
+$('open').onclick=()=>void (async()=>{if(!await mayLeaveForDialog('The user was not switched'))return;await profileAction($('open'),async()=>{text('environment-context-note','Current workspace · exact selected inputs');const next=select('profile').value;futures.ended('account_changed');savedPreferences.invalidate();try{await api('profile',{profile:next});}catch(error){await blotterBack();throw error;}currentProfile=next;headerReporting.forget();try{await loadIdentity();}finally{renderProfileIdentity();}await profileChoices();$<HTMLDialogElement>('profile-dialog').close();});})();
 // A newly selected As of close replaces what the previous one showed, and the badge takes its basis afresh.
 function closeChanged(){
   appModules.closeChanged();settlementStatements.reset();settlementDocuments.reset();exchangeIntake.reset();fxWorkspace.reset();marginWorkbench.reset();
@@ -1507,7 +1523,7 @@ async function loadSelectedClose(){
   if(await appModules.loadSelectedClose(page,false))return;
   if(!select('snapshot').value)return;
   if(await appModules.loadSelectedClose(page,true))return;
-  if(page==='exchange-intake')await exchangeIntake.load();else if(page==='fx-markets')await fxWorkspace.load();else if(page==='margin')await marginWorkbench.load();else if(page==='facilities')await facilities.load();else if(page==='risk')await riskJobs.load();else if(page==='crude')await crude.load();else if(page==='parties')await parties.load();else if(page==='futures')await futures.load();else if(page==='custom-curves')await customCurves.load();else if(page==='interval-curves')await intervalCurves.load();else if(page==='market'){if(curve)await build();await loadBoard();}else if(page==='dashboard')await dashboard.load();else if(page==='vol-surfaces')await volSurfaces.refresh();else if(page==='options')await optionChains.refresh();
+  if(page==='exchange-intake')await exchangeIntake.load();else if(page==='fx-markets')await fxWorkspace.load();else if(page==='margin')await marginWorkbench.load();else if(page==='facilities')await facilities.load();else if(page==='risk'){await loadHeaderReporting();await riskJobs.load();}else if(page==='crude')await crude.load();else if(page==='parties')await parties.load();else if(page==='futures')await futures.load();else if(page==='custom-curves')await customCurves.load();else if(page==='interval-curves')await intervalCurves.load();else if(page==='market'){if(curve)await build();await loadBoard();}else if(page==='dashboard')await dashboard.load();else if(page==='vol-surfaces')await volSurfaces.refresh();else if(page==='options')await optionChains.refresh();
 }
 // A close the person chooses waits for them to agree to what choosing it gives up. The hidden select that every read and command takes its close from
 // stays on the close the page shows until they do, so that nothing made while the question is open uses a close they have not confirmed, and keeping
@@ -1770,7 +1786,7 @@ function dashboardMarket():DashboardMarket{
 }
 const dashboard=setupDashboard({api,act,busy:()=>busy,historical:()=>contextDirty||!!historicalContext(),market:dashboardMarket,
  available:target=>pageAvailable(target,permissions),open:target=>navigate(target)(),curve:(code,contract)=>void act(()=>openCurve(code,contract))});
-const riskJobs=setupRiskWorkspace({api,act,instant,failed:showFailure,failureCleared:clearFailure,busy:()=>busy,zone:()=>prefs.timeZone,identity:()=>exampleId+':'+administrationScope+':'+currentProfile,canRun:()=>can('RunScenario'),canRecordShockDefaults:()=>can('WriteMarketDefinitions')&&!historicalContext(),
+const riskJobs=setupRiskWorkspace({api,act,reporting:()=>headerReporting.current(),instant,failed:showFailure,failureCleared:clearFailure,busy:()=>busy,zone:()=>prefs.timeZone,identity:()=>exampleId+':'+administrationScope+':'+currentProfile,canRun:()=>can('RunScenario'),canRecordShockDefaults:()=>can('WriteMarketDefinitions')&&!historicalContext(),
   // What P&L explain compares: the header's close convention, named once, and its dates. They are read with the header, not with
   // the market catalog, which Risk does not load.
   convention:closeSessionName,frames:()=>comparableDates(navigation?.frames??[],closeSession,displayDate,instant),
@@ -1894,7 +1910,7 @@ window.addEventListener('hashchange',()=>{
  const displayed=page==='risk'?riskJobs.address():'';
  window.history.replaceState(window.history.state,'',location.pathname+location.search+displayed);
  if(busy)return;
- void (async()=>{if(!await mayLeave())return;await act(async()=>{if(page!=='risk'){await setPage('risk');await riskJobs.load(id);}else await riskJobs.openJob(id);});})();
+ void (async()=>{if(!await mayLeave())return;await act(async()=>{if(page!=='risk'){await setPage('risk');await loadHeaderReporting(true);await riskJobs.load(id);}else await riskJobs.openJob(id);});})();
 });
 $('reference-search-form').onsubmit=event=>{event.preventDefault();void act(()=>loadReference(0,$<HTMLInputElement>('reference-search').value));};
 $('reference-previous').onclick=()=>void act(()=>loadReference(Math.max(0,referencePage!.offset-referencePage!.pageSize),referencePage!.search));
@@ -1933,7 +1949,7 @@ async function showPage(next:string){
     case 'fx-markets':await setPage('fx-markets');await fxWorkspace.load();return;
     case 'margin':await setPage('margin');await marginWorkbench.load();return;
     case 'facilities':await setPage('facilities');await facilities.load();return;
-    case 'risk':await setPage('risk');readPage('risk',()=>riskJobs.load());return;
+    case 'risk':await setPage('risk');readPage('risk',async()=>{await loadHeaderReporting(true);await riskJobs.load();});return;
     case 'end-of-day':await setPage('end-of-day');await endOfDay.load();return;
     case 'jobs':await setPage('jobs');await jobs.load();return;
     case 'reference':await setPage('reference');$<HTMLInputElement>('reference-search').value='';await loadReference();return;
@@ -1967,7 +1983,7 @@ $('nav-new-trade').onclick=()=>{
 const readsContext=['settlement-statements','settlement-documents','exchange-intake','fx-markets','margin','lifecycle','physical-operations','crude-setup','gas-setup','gas','crude','dashboard','market','curve-definitions','vol-surface-definitions','custom-curves','vol-surfaces','curve-marks','options','interval-curves','reference','configuration','schedules','parties','futures',...appModules.allReadsContextPages()];
 // `arrive` runs as the move begins, after its leave question is answered: a view or desk chosen with the move is set there.
 const navigate=(next:string,arrive?:()=>void)=>()=>leaving(async()=>{if(contextDirty&&readsContext.includes(next))await applyContext();arrive?.();await showPage(next);},contextDirty&&readsContext.includes(next)?'discards':'page');
-const riskViewsNav=setupRiskViews({show:view=>{riskJobs.showView(view);text('page-title',riskViewNames[view]);$('page-title').title=riskViewNames[view];syncControls();},open:()=>navigate('risk')(),onPage:()=>page==='risk',busy:()=>busy,available:()=>pageAvailable('risk',permissions)});
+const riskViewsNav=setupRiskViews({show:view=>{riskJobs.showView(view);text('page-title',riskViewNames[view]);$('page-title').title=riskViewNames[view];showHeaderReporting();syncControls();},open:()=>navigate('risk')(),onPage:()=>page==='risk',busy:()=>busy,available:()=>pageAvailable('risk',permissions)});
 const facilityViewsNav=setupFacilityViews({view:()=>facilities.view(),choose:view=>facilities.chooseView(view),prepare:view=>facilities.prepareView(view),open:arrive=>navigate('facilities',arrive)(),onPage:()=>page==='facilities',busy:()=>busy,
  available:view=>pageAvailable(view,permissions)&&facilities.viewAvailable(view),
  // Arriving without a chosen entry, such as on reload: a view of the desk shown, when the shown section is not one of that desk's.

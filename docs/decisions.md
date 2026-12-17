@@ -16911,7 +16911,10 @@ decides what a form starts on, and nothing else.
   default already read the FX workspace for its tables, and the profile reads
   it for the same lists when it opens.
 - In the application the profile has "Default reporting currency" and "Default
-  FX table". Trading P&L starts its reporting currency and FX table on the
+  FX table". (Amended by [D590](#d590--the-reporting-currency-in-the-header):
+  the header's reporting currency now starts on the default, and Trading P&L
+  reads the header instead of fields of its own. What follows describes the
+  form as this decision built it.) Trading P&L starts its reporting currency and FX table on the
   default, and the closed Advanced settings line names them and says they are
   the person's default. A choice made on the page stands until the person
   restores the offered values, changes the Risk scope or the header date, or
@@ -16980,3 +16983,98 @@ workspace or tenant, or a default save that fails after the display
 preferences were saved. FX operations are not among the page assistant's
 operations; were the workspace read added to them it would state the owner's
 default, and each request would still have to name its own selection.
+
+## D590 — The reporting currency in the header
+
+Decided by the owner on 2026-12-17; implemented on branch
+`claude/clever-thompson-ezc3r0`, stacked on D589 and pending review and merge.
+It moves where a reporting currency is chosen, changes no calculation and adds
+no stored data.
+
+**Problem.** The reporting currency is market context, like the close and the
+knowledge cutoff, but it was chosen inside one form: Trading P&L had its own
+reporting currency and FX table under Advanced settings, and Portfolio Risk
+took a reporting selection through its API only. The owner asked for the
+currency in the header beside the date and close, starting on the person's
+default (D589), with a choice made in the header standing over it.
+
+**Decision.** The header shows "Reporting currency" beside As of, and "FX
+table" under As of details. Pages read the header's choice. Nothing stores it
+and no calculation reads it: each request still sends the currency and exact
+table revision it converts with.
+
+- The header starts on the person's default as the header's view offers it, at
+  the header's close and knowledge cutoff (D589's `reportingDefault`). A choice
+  made in the header stands until the person presses "Use my default", reloads
+  the page or another person signs in, as the header's date does. Saving a
+  different default, from any page, moves the fields the person has not chosen.
+  Entering Risk reads the header's FX tables again, so a table recorded since is
+  offered. A choice the header's view does not list stays selected under its own
+  name, for example "USD · not defined in this view"; nothing is substituted.
+  Choosing a currency with no table chosen opens As of details, where the table
+  is asked for.
+- A default the header's view cannot offer preselects nothing, as in D589. The
+  field then reads "Native currencies · default unavailable", Trading P&L's
+  closed line ends "native currencies: <why>" and a Scenarios & Greeks run's
+  setup line says the same.
+- The header names a table, not a revision. Each page resolves it in its own
+  view to the newest revision of that table listed there, shows that revision
+  and sends it: Trading P&L at its current date as known at the Risk scope's
+  cutoff (a cutoff typed on the form does not read the list again, as in D589),
+  a Scenarios & Greeks run at the Risk scope's close and cutoff, at which the
+  backend requires the revision to be known. A run reads the scope in the same
+  step as its form, and while its reporting currency is resolved it says so and
+  neither the run nor another retained job can be started or opened. Native
+  currencies need no FX table, so Trading P&L runs them without reading its
+  date's FX tables. A page whose view cannot use the
+  choice (no table chosen, currency not defined, table not known there) says
+  why and refuses to run; it never falls back to native currencies or another
+  table.
+- When the header's FX tables could not be read, a choice made in the header
+  still stands, since each page checks it in its own view. Only the default the
+  header would start on is unknown: the field reads "Default not known", a
+  "Read the FX tables again" button reads them again, and until the person
+  chooses a currency or Native currencies there, runs that would convert stop
+  and say so. Only a refusal of access (HTTP
+  403) means the FX tables are refused to the person; then the header offers no
+  reporting currency, a choice made there ends, and reports are in native
+  currencies, as the pages say. Any other failed read is unknown, never native.
+  Trading P&L's own read of its date follows the same rule; D589 had taken any
+  status below 500 as a refusal.
+- Risk shows the header fields on P&L explain and Scenarios & Greeks, whose
+  next run converts with them. Reports and Run history show retained runs, each
+  of which names its own reporting currency or none, and VaR / ES does not
+  convert, so the header does not offer it there. A joint run (named scenarios
+  or derivatives) is refused a reporting selection by the backend
+  (`fx_risk_mode_unsupported`), so it is sent native and its setup line says
+  "native currencies: joint runs are not converted to the reporting currency"
+  where a currency is chosen.
+- Trading P&L's own reporting currency and FX table fields are removed (D541):
+  one place chooses the reporting currency. Its closed Advanced settings line
+  still names what a run will send, and a note under it says it is the header's.
+  A changed header choice clears a P&L result run under another one, as any
+  changed input does.
+- The dated cash FX calculator keeps its own reporting currency field, which
+  starts on the default (D589): it is that calculator's input, not a report's
+  reporting currency, and the FX markets page does not show the header field.
+
+**Transition (D541).** No migration, stored data or request changes. Trading
+P&L no longer has reporting fields of its own; a person chooses in the header.
+Saved P&L reports keep the reporting selection they were run with. Any starting
+release is supported, with no intermediate stop and no recovery step.
+
+**Rejected alternatives.** Storing the header choice per person, which is a
+second default beside D589's. A header that resolves one revision for every
+page, which sends a revision a page's own view may not know. Keeping Trading
+P&L's fields beside the header's, two places for one choice. Showing the
+header field on views that do not convert, which says a currency the figures
+are not in.
+
+**Remaining.** The trade blotter does not read the header yet: its streamed
+rows are written before a reporting selection could be applied, and the
+application does not display its converted figures, so it needs a change of its
+own. VaR / ES, joint and economic runs stay in native currencies, as the
+backend requires. The header choice does not survive a reload. A currency with
+several triangulation paths in the chosen table is refused rather than one path
+chosen. Trading P&L does not read its FX tables again when a cutoff is typed on
+the form.

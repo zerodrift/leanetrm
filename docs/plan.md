@@ -430,12 +430,16 @@ Trading P&L report and reads its reporting-currency section.
 [D589](decisions.md#d589--a-persons-default-reporting-currency-and-fx-table)
 (implemented on branch `claude/reporting-fx-default`, stacked on D588, pending
 review and merge) lets a person save a default reporting currency and FX table
-in their profile, with migration 0546; Trading P&L and the dated cash FX
-calculator start on it and every report still sends its own selection. Open
-after it: reporting-currency forms on the trade blotter and on Portfolio Risk,
-which take a selection through their APIs only and will start on the same
-default; reading the FX tables again when a knowledge cutoff is typed on the
-Trading P&L form; triangulation paths, which the default does not hold; and
+in their profile, with migration 0546; the dated cash FX calculator starts on
+it and every report still sends its own selection.
+[D590](decisions.md#d590--the-reporting-currency-in-the-header) (implemented on
+branch `claude/clever-thompson-ezc3r0`, stacked on D589, pending review and
+merge) puts the reporting currency and FX table in the header, starting on that
+default; Trading P&L and Scenarios & Greeks runs convert with them and Trading
+P&L's own fields are removed. Open after it: the trade blotter, which takes a
+selection through its API only and whose streamed rows need a backend change
+before they can read the header's; reading the FX tables again when a knowledge
+cutoff is typed on the Trading P&L form; triangulation paths, which the default does not hold; and
 the FX markets page's own table form, which is not offered because the
 workspace read asks for its write permissions outside a write, so the D589
 browser flow records its FX table through the API; the fixing and discount
