@@ -115,7 +115,8 @@ test('FX workspace renders human labels, backend CSV save, triangulation path ch
     items:[{id:'Cash-1',paymentDate:'2026-12-05',nativeAmount:'1000',nativeCurrency:'eur',forwardNominalAmount:'1130',spotCurrentAmount:'1100',reportingCurrency:'usd',forwardRate:'1.13',spotRate:'1.1',unavailableReason:null}]};
    return {};
   };
-  const ui=setupFxWorkspace(host,{api,zone:()=>'America/New_York',busy:()=>false,act:async fn=>{await fn();},snapshotId:()=>null});
+  window.__refusals=[];
+  const ui=setupFxWorkspace(host,{api,zone:()=>'America/New_York',busy:()=>false,act:async fn=>{try{await fn();}catch(error){window.__refusals.push(error.message);}},snapshotId:()=>null});
   await ui.load();
  })()`);
 
@@ -167,8 +168,15 @@ test('FX workspace renders human labels, backend CSV save, triangulation path ch
  // Verify Dated Cash FX tab queries backend fx/tables/paths and separates forward nominal from spot current
  await evaluate(`document.querySelector('[data-fx-tab="dated-cash"]').click()`);
  await waitFor(evaluate,"!!document.querySelector('[data-fx=\"cash-run\"]')");
+ // Nothing is preselected for a person with no saved default: a projection without both choices is refused in words.
+ assert.deepEqual(await evaluate(`['cash-table','cash-rep-ccy'].map(name=>document.querySelector('[data-fx="'+name+'"]').selectedOptions[0].textContent)`),['Choose an FX table…','Choose a reporting currency…']);
+ assert.equal(await evaluate(`document.querySelector('[data-fx="cash-default"]').hidden`),true);
+ assert.equal(await evaluate(`(async()=>{document.querySelector('.fx-rate-row input[inputmode="decimal"]').value='1000';
+  document.querySelector('[data-fx="cash-run"]').click();await new Promise(r=>setTimeout(r,50));return window.__refusals.at(-1);})()`),'Choose an FX table and a reporting currency first.');
+ assert.equal(await evaluate("window.__calls.some(c=>c.path==='fx/dated-cash')"),false);
  await evaluate(`(()=>{
-  document.querySelector('.fx-rate-row input[inputmode="decimal"]').value='1000';
+  const pick=(name,value)=>{const control=document.querySelector('[data-fx="'+name+'"]');control.value=value;control.dispatchEvent(new Event('change'));};
+  pick('cash-table','40000000-0000-4000-8000-000000000001:1');pick('cash-rep-ccy','usd');
   document.querySelector('[data-fx="cash-run"]').click();
  })()`);
  await waitFor(evaluate,"document.querySelector('[data-fx=\"cash-output\"]').textContent.includes('Forward nominal total: 1130 USD')");
@@ -406,3 +414,35 @@ test('Reporting currency P&L and Risk FX Delta/Gamma render alongside native fig
  for(const text of[res.reported,res.partial.text,res.settled])assert.doesNotMatch(text,/earlier method/);
 }));
 
+
+// The saved default as the FX workspace read states it: resolved by the backend to the newest revision of its table known in this view.
+const datedCashStart=reportingDefault=>`(async()=>{
+ const {setupFxWorkspace}=await import('/fx-workspace.js');
+ const ws=${JSON.stringify({...fxWorkspaceFixture(),reportingDefault})};
+ ws.fxTables.unshift({...ws.fxTables[0],id:'40000000-0000-4000-8000-000000000012',revision:2,previousId:ws.fxTables[0].id});
+ const ui=setupFxWorkspace(document.querySelector('#host'),{api:async path=>path.startsWith('fx/workspace')?structuredClone(ws):{},zone:()=>'UTC',busy:()=>false,act:async fn=>{await fn();},snapshotId:()=>null});
+ await ui.load();document.querySelector('[data-fx-tab="dated-cash"]').click();
+ const shown=name=>document.querySelector('[data-fx="'+name+'"]').selectedOptions[0].textContent,note=document.querySelector('[data-fx="cash-default"]');
+ const state=()=>({table:shown('cash-table'),currency:shown('cash-rep-ccy'),note:note.hidden?'':note.textContent});
+ const start=state(),currency=document.querySelector('[data-fx="cash-rep-ccy"]');
+ currency.value=[...currency.options].find(option=>option.value&&option.value!==currency.value).value;currency.dispatchEvent(new Event('change'));
+ return {...start,chosen:state()};
+})()`;
+
+test('the dated-cash calculator starts on a saved default and says so, and says why a default it cannot offer is not preselected',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage('<div id="host"></div>',async evaluate=>{
+ const tableId='40000000-0000-4000-8000-000000000001';
+ const started=await evaluate(datedCashStart({currency:'eur',tableId,revision:2,unavailable:null}));
+ assert.equal(started.table,'Desk FX EOD (Rev 2)');assert.equal(started.currency,'EUR · Euro');
+ assert.match(started.note,/^Starts on your default reporting currency and FX table\./);
+ assert.notEqual(started.chosen.currency,'EUR · Euro');assert.equal(started.chosen.table,'Desk FX EOD (Rev 2)');
+ assert.equal(started.chosen.note,'','a currency chosen on the page is no longer described as the default');
+ const unknown=await evaluate(datedCashStart({currency:'eur',tableId:'40000000-0000-4000-8000-000000000009',revision:null,unavailable:'table'}));
+ assert.equal(unknown.table,'Choose an FX table…');assert.equal(unknown.currency,'Choose a reporting currency…');
+ assert.match(unknown.note,/^Your default FX table is not known in this view, so nothing is preselected\./);
+ assert.equal(unknown.chosen.note,unknown.note,'why the default is not offered stays while the person chooses');
+ const undefinedCurrency=await evaluate(datedCashStart({currency:'jpy',tableId,revision:2,unavailable:'currency'}));
+ assert.equal(undefinedCurrency.table,'Choose an FX table…','a default whose currency is not defined preselects neither field');
+ assert.match(undefinedCurrency.note,/^Your default reporting currency is not defined in this view, so nothing is preselected\./);
+ const none=await evaluate(datedCashStart(null));
+ assert.deepEqual({table:none.table,currency:none.currency,note:none.note},{table:'Choose an FX table…',currency:'Choose a reporting currency…',note:''});
+}));

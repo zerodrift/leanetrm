@@ -24,8 +24,16 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (545 contiguous migrations on this branch):
+Recent schema groups and their contracts (546 contiguous migrations on this branch):
 
+- [0546](migrations/0546_reporting_fx_default.sql) adds
+  `presentation.reporting_fx_choices`: one default reporting currency and FX
+  table per person and catalog, with foreign keys to the person's workspace
+  membership and to the FX table's identity. `security.choose_reporting_fx`
+  saves, replaces or clears it for a person acting for themselves with
+  `ReadMarketData`, and `security.reporting_fx_choice` reads it for the FX
+  workspace read. No report reads it: a form starts on it and sends its own
+  selection (D589, `-- module: core`).
 - [0545](migrations/0545_fx_cash_fixing_at_anchor.sql) admits a second scheduled
   FX cash fixing policy on `market_data.fx_curves`: `fx_scheduled_final_mid_v2`
   converts cash with the bundle of the latest scheduled anchor at or before the

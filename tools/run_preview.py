@@ -452,10 +452,6 @@ def main():
             parser.error('--desk-fields-check has no browser scenarios; omit --browser-check')
         if args.iso_topology_check and args.browser_check:
             parser.error('--iso-topology-check has no browser scenarios; omit --browser-check')
-        if args.fx_workspace_check and args.browser_check:
-            parser.error(
-                "--fx-workspace-check has no browser scenarios; omit --browser-check"
-            )
         if args.vol_surface_svi_check and args.browser_check:
             parser.error(
                 "--vol-surface-svi-check has no browser scenarios; omit --browser-check"
@@ -2602,6 +2598,34 @@ def main():
                 check_fx_workspace(
                     url, query, manifest, run_worker=risk_worker_runner()
                 )
+                if args.browser_check:
+                    # The flow starts from a desk FX table with two revisions.
+                    from reporting_default_fixture import record_desk_table
+
+                    record_desk_table(url, manifest)
+                    target = temporary / "browser-target.json"
+                    target.write_text(
+                        json.dumps(
+                            {
+                                "suite": "business_browser_v1",
+                                "url": url,
+                                "runId": run_id,
+                            }
+                        )
+                    )
+                    subprocess.run(
+                        [
+                            "node",
+                            str(ROOT / "tests/browser/run.mjs"),
+                            str(target),
+                            str(args.browser.resolve()),
+                            "--reporting-default",
+                        ],
+                        cwd=ROOT,
+                        env=env,
+                        check=True,
+                        timeout=300,
+                    )
             elif args.execution_commissions_check:
                 from check_execution_brokers import run_checks as check_execution_brokers
                 check_execution_brokers(url,query,manifest)
