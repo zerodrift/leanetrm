@@ -897,6 +897,19 @@ the fit inside the risk worker took 15.9 to 20.9 s across runs. These are local
 observations, not a performance qualification; see
 [verification](verification.md#volatility-surfaces-d304).
 
+A bulk load is read before autovacuum analyzes it, and a large table's
+statistics can omit a small new catalog until a later analysis. When the market
+data statistics listed other catalogs' values but not the requested catalog's,
+the `inputsRevised` probe, planned for that catalog, estimated every join at one
+row and scanned the whole catalog for each row. On the preview the probe's query
+took 25.4 s, and the read answered 503 `request_cancelled` at its 15 s deadline.
+Migration 0546 plans that probe generically, estimating a catalog from the
+table's catalog count. For its first surface read, the valuation check recreates
+the row counts, pages and catalog frequencies those statistics held before the
+catalog's rows existed. The read's other statements are still planned for the
+requested catalog; see
+[verification](verification.md#volatility-surface-reads-under-statistics-that-predate-the-catalog).
+
 ## Scheduled close-triggered fitting (D521)
 
 Merged on `master` via PR #462 / PR #466 (not yet

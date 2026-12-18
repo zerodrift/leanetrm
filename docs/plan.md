@@ -3039,6 +3039,15 @@ reads and actual curve/pricer execution counts. Agree measurable budgets after
 collecting the first representative results. Measure core CPU work separately
 from database, serialization and end-to-end latency.
 
+Catalog-scoped reads must also answer when table statistics list other catalogs'
+values but not a catalog's own: after a bulk load into analyzed tables until
+autovacuum analyzes them again, and for a small catalog in a large table. A
+volatility surface read failed that way in hosted CI. Migration 0546, pending on `claude/exciting-curie-dd5mfl`, plans its
+probe generically
+([verification](verification.md#volatility-surface-reads-under-statistics-that-predate-the-catalog)).
+Other catalog-scoped readers that plan for the requested catalog have not been
+audited for the same exposure.
+
 Business-page readiness has a less-than-one-second target (D142), including the
 authorized data a person can use. The owned `tools/benchmark_pages.py` workload
 measures startup, all navigation views and curve pricing with explicit network
