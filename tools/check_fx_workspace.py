@@ -285,6 +285,72 @@ def check_fixing_release(
     )
 
 
+def check_dated_cash_policy(viewer: PreviewClient, body: dict[str, Any]) -> None:
+    """Check dated cash refuses a request that selects no supported numerical policy, before projecting anything.
+
+    The policy is a required field, so leaving it out or sending null is refused as a malformed request, as for the
+    request's other required fields; any other policy, blank included, is refused as an unsupported numerical policy.
+
+    Args:
+        viewer: A demo person who may read market data.
+        body: A dated cash request, with an item it can translate, that names the numerical policy the workspace
+            read states.
+    """
+    supported = body["numericalPolicy"]
+    # Without paths no item is translated, so only the request itself can refuse the policy.
+    untranslated = {**body, "paths": []}
+    accepted = viewer.call("fx/dated-cash", untranslated)
+    assert accepted["numericalPolicy"] == supported, accepted
+    assert all(item["unavailableReason"] for item in accepted["items"]), accepted
+    refused = [
+        (
+            "names no policy",
+            {k: v for k, v in body.items() if k != "numericalPolicy"},
+            400,
+            "request_format",
+        ),
+        (
+            "names a null policy",
+            {**body, "numericalPolicy": None},
+            400,
+            "request_format",
+        ),
+        (
+            "names an unsupported policy",
+            {**body, "numericalPolicy": "fx_reporting_unsupported_v1"},
+            422,
+            "fx_numeric_policy",
+        ),
+        (
+            "names the policy in capitals",
+            {**body, "numericalPolicy": supported.upper()},
+            422,
+            "fx_numeric_policy",
+        ),
+        (
+            "names a blank policy, translating nothing",
+            {**untranslated, "numericalPolicy": " "},
+            422,
+            "fx_numeric_policy",
+        ),
+        (
+            "names an unsupported policy, translating nothing",
+            {**untranslated, "numericalPolicy": "fx_reporting_unsupported_v1"},
+            422,
+            "fx_numeric_policy",
+        ),
+    ]
+    for case, request, status, code in refused:
+        refusal = viewer.call("fx/dated-cash", request, expected=status)
+        assert refusal["code"] == code, (case, refusal)
+    print(
+        "PASS FX dated cash HTTP: a request that names no numerical policy or a null one is refused as malformed (400); "
+        "any other policy, blank or in other letter case, is refused with fx_numeric_policy (422), whether or not an "
+        "item would be translated; the supported policy is answered and stated",
+        flush=True,
+    )
+
+
 def run_checks(
     url: str,
     query: Callable[[str], str],
@@ -703,41 +769,40 @@ def run_checks(
 
     # 4. Dated cash projection: forward nominal != spot current, missing path fails closed.
     ref_obj = {"catalogId": ref_cat, "revisionId": ref_rev}
-    dated = viewer.call(
-        "fx/dated-cash",
-        {
-            "tableId": table_id,
-            "revision": 2,
-            "effectiveOn": "2020-12-18",
-            "reportingCurrency": "usd",
-            "paths": [
-                {
-                    "currency": {"revision": ref_obj, "code": "eur"},
-                    "legs": [
-                        {
-                            "baseCurrency": "eur",
-                            "quoteCurrency": "usd",
-                            "inverse": False,
-                        }
-                    ],
-                }
-            ],
-            "items": [
-                {
-                    "id": "eur-future",
-                    "amount": "1000",
-                    "currencyCode": "eur",
-                    "paymentDate": "2021-06-18",
-                },
-                {
-                    "id": "gbp-unmapped",
-                    "amount": "500",
-                    "currencyCode": "gbp",
-                    "paymentDate": "2021-06-18",
-                },
-            ],
-        },
-    )
+    dated_body = {
+        "tableId": table_id,
+        "revision": 2,
+        "effectiveOn": "2020-12-18",
+        "reportingCurrency": "usd",
+        "numericalPolicy": v_ws["policies"]["numerical"],
+        "paths": [
+            {
+                "currency": {"revision": ref_obj, "code": "eur"},
+                "legs": [
+                    {
+                        "baseCurrency": "eur",
+                        "quoteCurrency": "usd",
+                        "inverse": False,
+                    }
+                ],
+            }
+        ],
+        "items": [
+            {
+                "id": "eur-future",
+                "amount": "1000",
+                "currencyCode": "eur",
+                "paymentDate": "2021-06-18",
+            },
+            {
+                "id": "gbp-unmapped",
+                "amount": "500",
+                "currencyCode": "gbp",
+                "paymentDate": "2021-06-18",
+            },
+        ],
+    }
+    dated = viewer.call("fx/dated-cash", dated_body)
     eur_item = next(i for i in dated["items"] if i["id"] == "eur-future")
     gbp_item = next(i for i in dated["items"] if i["id"] == "gbp-unmapped")
     assert Fraction(eur_item["forwardNominalAmount"]) == Fraction(1220), eur_item
@@ -750,6 +815,7 @@ def run_checks(
         "PASS FX dated cash HTTP: separates future forward nominal (1220) from spot current (1250) and fails closed on missing path",
         flush=True,
     )
+    check_dated_cash_policy(viewer, dated_body)
 
     # 5. Currency discount default governance over HTTP.
     dd_body = write_requests["canSealDefaults"]

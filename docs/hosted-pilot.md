@@ -340,6 +340,18 @@ the backup taken before the upgrade.
   responses for `POST /api/market-data/curve-grids` and
   `POST /api/market-data/curve-grid-slabs`; re-render the gateway configuration
   when deploying curve-grid write routes.
+- **Dated cash FX requests that select no supported numerical policy (D552).**
+  `POST /api/fx/dated-cash` requires `numericalPolicy`: a request that leaves it
+  out or names it null is refused as malformed (`request_format`, HTTP 400), and
+  before projecting anything a request that names any other policy than
+  `fx_reporting_leaf_half_even_18_v1`, blank included, is refused with
+  `fx_numeric_policy` (HTTP 422). It no longer projects a request that names
+  none under that policy. A request that names an unsupported policy was
+  answered with HTTP 200, each translated item unavailable, or in full when no
+  item needed translating; it is now refused. Name the policy the FX workspace
+  read states (`policies.numerical`), as the **Markets → FX markets** page does.
+  No migration and nothing stored: dated cash is a read. Every version of the
+  page names the policy, so no open page is refused. Prerequisite: none.
 
 ### ISO FTR / CRR / TCR / TCC obligations (D561, migration 0527)
 

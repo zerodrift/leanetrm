@@ -14014,6 +14014,28 @@ column, and PL/pgSQL refused the lookup as ambiguous, so every correction
 failed. Migration 0545 replaces only that exact function with the variable
 renamed; inputs, outcomes, replay, authorization and stored data are unchanged.
 
+Amended 2026-12-18 under D541 (branch `claude/keen-cray-tr78ky`, pending review
+and merge). `POST /api/fx/dated-cash` substituted
+`fx_reporting_leaf_half_even_18_v1` when a request named no `numericalPolicy`.
+It checked a named policy only on translating an item, and reported that
+refusal as each translated item's unavailable reason, so a request naming an
+unsupported policy was answered (HTTP 200) with those items unavailable, or in
+full when no item was translated. A numerical policy is a calculation input the
+caller selects, never a default. `numericalPolicy` is now a required field of
+the request: a request that leaves it out or names it null is refused as
+malformed (`request_format`, HTTP 400), as for the request's other required
+fields. Before projecting anything, the endpoint refuses with
+`fx_numeric_policy` (HTTP 422) a request that names any other policy than
+`fx_reporting_leaf_half_even_18_v1`, blank or in other letter case included.
+Money conversion through `POST /api/fx/tables/convert` still applies that policy
+without the caller naming it and is listed as open in the
+[plan](plan.md#lifecycle-pl-and-fx-qualification). Every version of the
+**Markets → FX markets** page names the policy the workspace read states, so no
+page is refused. Dated cash is a read: nothing is stored, so there is no
+migration and no replay or retained result to convert. The transition is
+recorded in the
+[pilot operations guide](hosted-pilot.md#removed-compatibility-entry-points).
+
 
 ## D553 — Positive quote multipliers across regional commodity modules, captured IANA DST gas-day clocks and multi-currency display hygiene
 

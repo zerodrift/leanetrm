@@ -299,6 +299,14 @@ Select `fx_reporting_leaf_half_even_18_v1`:
   more coarsely. Native results are unaffected. No unbounded portfolio-wide sum
   of rational values or rational rounding errors is required.
 
+A dated cash request names this policy; nothing selects it for the caller.
+`POST /api/fx/dated-cash` refuses a request that leaves `numericalPolicy` out or
+names it null as malformed (`request_format`), and, before projecting anything,
+one that names another policy with `fx_numeric_policy` (D552, amended 2026-12-18
+on branch `claude/keen-cray-tr78ky`, pending review and merge). Money conversion
+through `POST /api/fx/tables/convert` still applies the policy without the
+caller naming it, and its result does not state it; that remains open.
+
 The translation quantization bound is 0.5 × 10^-18 per rounding operation,
 counting both endpoint/version evaluations; a matched difference can contribute
 10^-18. This does not bound the rate engine's own approximation error.
