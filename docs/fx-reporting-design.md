@@ -15,7 +15,7 @@ scope; [D511](decisions.md#d511--fx-first-delivery-contracts) selects the CIP
 curve and P&L contracts; and
 [D510](decisions.md#d510--original-and-restated-native-pl-contexts) covers
 independent endpoint cutoffs.
-[D585](decisions.md#d585--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates)
+[D608](decisions.md#d608--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates)
 (implemented on branch `claude/beautiful-ritchie-dy3i05`, pending review and
 merge) measures every line of the translated fee bridge, reads no rate for cash
 that cancels between the two endpoints, and states a corrected opening rate
@@ -62,13 +62,13 @@ cross-currency correlation marks / `CorrelationShift`, Black-76 quanto/compo and
 cross-currency HRCO payoffs (Phase 4A), FX maturity cash-settlement lifecycle
 (`fx_delivery_due`), and hosted deployment qualification.
 
-Known gaps in reporting-currency P&L, recorded with D585:
+Known gaps in reporting-currency P&L, recorded with D608:
 - **One instant, two rates.** Under `fx_scheduled_final_mid_v1` a holding valued
   at an endpoint converts with the bundle anchored at that instant, while cash
   effective at the same instant converts with the latest bundle released by
   then, which is the previous anchor's until the release time. Cash received
   exactly at the closing instant therefore translates at a different rate than
-  the same amount still held. `fx_scheduled_final_mid_v2` (D587, implemented on
+  the same amount still held. `fx_scheduled_final_mid_v2` (D610, implemented on
   branch `claude/fx-cash-anchor-v2`, pending review and merge) converts cash
   with the bundle of the latest scheduled anchor at or before the cash instant,
   so one instant has one rate. A definition that still names version 1 keeps the
@@ -76,7 +76,7 @@ Known gaps in reporting-currency P&L, recorded with D585:
   either policy; see [fixing selection](#fixing-selection-and-carry).
 - **Date-discounted values.** Swaps and FX forwards and swaps discount by UTC
   date, with a factor of one on the close's date, while the endpoint rate of
-  D511 is measured from the close instant. D588 (implemented on branch
+  D511 is measured from the close instant. D611 (implemented on branch
   `claude/fx-date-basis-rate`, pending review and merge) converts each endpoint
   value under a scheduled bundle with the rate on that value's own
   [discount timing](#discount-timing-of-an-endpoint-value). A holding with
@@ -144,7 +144,7 @@ a covered receivable sold at the bundle's own dated forward, worth nothing in
 either currency, would translate to an amount that is not zero.
 
 Under a scheduled bundle, translated Trading P&L (`fx_gross_pnl_translation_v2`,
-D588) converts each endpoint value on the timing its own valuation used. The
+D611) converts each endpoint value on the timing its own valuation used. The
 timing is read from the discount factors resolved by the exact prepared source
 that valued the holding, never from the instrument type:
 
@@ -221,7 +221,7 @@ with. Under both, the schedule decides which bundle is expected: a missing
 expected bundle cannot be skipped in favour of an older one, and corrections
 resolve under the knowledge cutoff without replacing source dates.
 
-- `fx_scheduled_final_mid_v2` (D587): cash consumes the bundle of the latest
+- `fx_scheduled_final_mid_v2` (D610): cash consumes the bundle of the latest
   **scheduled anchor** at or before payment time u, with a final revision
   visible at the selected cutoff. The payment time no longer limits what can be
   read, as it does not for an endpoint: the bundle may have been published
@@ -392,7 +392,7 @@ Unavailable optional Greeks affect explanation only, not a complete actual P&L.
 ## P&L, revisions and fees
 
 Use original endpoint PVs and event-effective cash conversions
-(`fx_gross_pnl_translation_v2`, stated on each result; D585, D588). Each endpoint
+(`fx_gross_pnl_translation_v2`, stated on each result; D608, D611). Each endpoint
 PV converts on its own
 [discount timing](#discount-timing-of-an-endpoint-value):
 
@@ -474,7 +474,7 @@ intentional.
 
 Commission balances remain nominal and separate. Native signed unpaid U=A-P,
 where A is recognized determinations/reversals and P is payments. The fee
-balance bridge (`fx_commission_unpaid_paid_bridge_v2`, D585) is calculated under
+balance bridge (`fx_commission_unpaid_paid_bridge_v2`, D608) is calculated under
 closing knowledge and has no residual line:
 
 ```text

@@ -397,22 +397,22 @@ persisted `fx_convert` nodes (`0529`), regional intake (`0530`) and bookable
 FX hedges (`0531`). Full population replay and FX maturity cash-settlement
 lifecycle (`fx_delivery_due`) remain open; component checks are not installation
 qualification.
-[D585](decisions.md#d585--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates)
+[D608](decisions.md#d608--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates)
 (implemented on branch `claude/beautiful-ritchie-dy3i05`, pending review and
 merge) measures every translated fee-bridge line, reads no rate for cash both
 endpoints recognize unchanged, lists earlier cash with no readable rate on stated
 evidence and states a corrected opening rate within gross P&L.
-[D587](decisions.md#d587--scheduled-fx-cash-fixing-at-the-anchor) (implemented
-on branch `claude/fx-cash-anchor-v2`, stacked on D585, pending review and merge)
+[D610](decisions.md#d610--scheduled-fx-cash-fixing-at-the-anchor) (implemented
+on branch `claude/fx-cash-anchor-v2`, stacked on D608, pending review and merge)
 adds the cash fixing `fx_scheduled_final_mid_v2`, so that cash and a holding at
-one instant read one rate, with migration 0545 and its upgrade check; version 1
+one instant read one rate, with migration 0556 and its upgrade check; version 1
 stays a supported earlier version. Open after it: an interface that authors FX
 curve definitions, whether a new definition revision may still name version 1,
 a way to carry an FX history across the definition revision that adopts version
 2 (a report spanning the adoption has no consolidated total), and stating the
 cash fixing policy on the P&L report itself.
-[D588](decisions.md#d588--endpoint-fx-rate-on-the-discount-timing-of-the-value)
-(implemented on branch `claude/fx-date-basis-rate`, stacked on D587, pending
+[D611](decisions.md#d611--endpoint-fx-rate-on-the-discount-timing-of-the-value)
+(implemented on branch `claude/fx-date-basis-rate`, stacked on D610, pending
 review and merge) converts each endpoint value under a scheduled bundle with the
 rate on its own discount timing, read from the factors its valuation resolved,
 and withholds a value whose timing is mixed or unstated. Open after it:

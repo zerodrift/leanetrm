@@ -474,7 +474,7 @@ artifacts.
   isolation and Chrome UI flows. Returning to a pre-0538 release requires
   restoring the backup taken before the upgrade.
 
-### Translated P&L result shape (D585)
+### Translated P&L result shape (D608)
 
 Implemented on branch `claude/beautiful-ritchie-dy3i05`, pending review and
 merge. No migration, no stored business-data change and no required stop.
@@ -504,12 +504,12 @@ merge. No migration, no stored business-data change and no required stop.
 - **Recovery.** Nothing beyond the ordinary release backup; the change writes no
   business data.
 
-### Scheduled FX cash fixing at the anchor (D587, migration 0545)
+### Scheduled FX cash fixing at the anchor (D610, migration 0556)
 
 Implemented on branch `claude/fx-cash-anchor-v2`, stacked on the change above
 and pending review and merge.
 
-- **Migration.** `0545_fx_cash_fixing_at_anchor.sql` replaces the check on
+- **Migration.** `0556_fx_cash_fixing_at_anchor.sql` replaces the check on
   `market_data.fx_curves.fixing_policy` so that it admits
   `fx_scheduled_final_mid_v2` beside `fx_scheduled_final_mid_v1`. It rewrites no
   row. It supports any starting release that has migration 0462, with no
@@ -544,7 +544,7 @@ and pending review and merge.
   latest anchor". A P&L report does not state the policy; read it from the FX
   workspace for the definition revision the report names.
 - **Recovery.** Nothing beyond the ordinary release backup. Returning to a
-  release before 0545 with a definition recorded under version 2 requires
+  release before 0556 with a definition recorded under version 2 requires
   restoring the backup taken before the upgrade, since earlier releases refuse
   that policy.
 - **Verification.** `tools/check_fx_cash_fixing_upgrade.py` on a disposable
@@ -555,7 +555,7 @@ and pending review and merge.
   other value, and a locally changed constraint, are refused. The check holds no
   saved report.
 
-### Endpoint FX rate on the discount timing of the value (D588)
+### Endpoint FX rate on the discount timing of the value (D611)
 
 Implemented on branch `claude/fx-date-basis-rate`, stacked on the change above
 and pending review and merge. No migration, no stored business-data change and
