@@ -24,7 +24,7 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (546 contiguous migrations on this branch):
+Recent schema groups and their contracts (557 contiguous migrations on this branch):
 
 - [0557](migrations/0557_reporting_fx_default.sql) adds
   `presentation.reporting_fx_choices`: one default reporting currency and FX
@@ -42,11 +42,40 @@ Recent schema groups and their contracts (546 contiguous migrations on this bran
   it was sealed with. The migration takes the write epoch, the shared advisory
   lock and then the table, the order the FX operations use (D610,
   `-- module: core`).
-- [0544](migrations/0544_iso_component_collection.sql) lets the fenced power
+- [0555](migrations/0555_document_register.sql) adds the document register,
+  per-kind document authority, recorded downloads, and transaction-bound
+  malware-scan receipts over the agreement file store (D607, `-- module: core`).
+- [0550](migrations/0550_gas_storage_actuals_and_settlements.sql) through
+  [0554](migrations/0554_gas_storage_owned_holdings_bridge.sql) add
+  [commercial gas storage](../docs/gas-storage-contract.md) actuals, settlement,
+  in-term plans, facility allocations and working-gas transfers. The opt-in
+  settlement role has the standard human trade reads and can post settlements.
+  It cannot record actuals or transfer working gas.
+- [0549](migrations/0549_gas_monthly_following_payment.sql) supports the
+  [AECO monthly payment convention](../docs/aeco-7a.md) on explicitly
+  selected indexed gas terms.
+- [0547](migrations/0547_settlement_remittance_instructions.sql)–[0548](migrations/0548_gas_document_remittance.sql)
+  add remittance instructions per legal entity and currency, proposed by one
+  person and approved by another, and the opt-in `remittance_administrator` role.
+  New counterparty documents are layout v2 and pin the approved revision they
+  print; documents issued earlier keep layout v1 (D603). 0548 is the gas module's
+  document assembly, issue, conservation check and view.
+- [0546](migrations/0546_iso_component_collection.sql) lets the fenced power
   collector record PJM total/energy/congestion/loss components and ERCOT
   settlement point prices for operator-linked ISO component sources, through
   collector-only `power_data.component_source_config` and
   `power_data.finish_component_attempt` (D581, `-- module: power`).
+- [0545](migrations/0545_vol_surface_inputs_revised_plan.sql) replaces
+  `security.vol_surface_inputs_revised`: it runs under a generic plan, so its
+  joins do not depend on whether planner statistics have seen the catalog, and
+  it finds the later revisions of a stored surface's pinned observations before
+  asking for knowledge visibility, once for each. Answers, refusals, authority
+  checks, ownership and grants are unchanged; the migration refuses a database
+  whose function is not the reviewed one (`-- module: core`).
+- [0544](migrations/0544_local_model_providers.sql) adds the DeepSeek and
+  self-hosted (`local`) chat-completions vendors, their confirmed usage
+  mappings, and the administrator-only, versioned local endpoint setting that
+  each local call pins (`-- module: core`).
 - [0543](migrations/0543_battery_extrinsic_valuation.sql) adds versioned
   battery valuation and cycling policies. Existing trades keep their supplied
   dispatch plan until an explicit policy change (D579).
@@ -2168,6 +2197,18 @@ and `security.read_counterparty_documents` assemble, issue and read documents;
 `desk.save_document_series` and `desk.save_billing_details` record setup. The
 migration adds `IssueSettlementDocuments` to `settlement_officer` and the opt-in
 `settlement_administrator` role.
+
+Migration 0547 (D603) adds `desk.remittance_instructions`, effective-dated
+revisions per legal entity, reference catalog and currency code that pin the
+currency revision they were proposed under, and
+`desk.remittance_instruction_decisions`, one decision per proposal whose trigger
+refuses a self-approval or a non-human decider. `desk.propose_remittance_instruction`,
+`desk.decide_remittance_instruction` and `desk.remittance_instructions_directory`
+serve the operations. `settlement_data.counterparty_documents` gains
+`remittance_id`. Migration 0548 (gas module) replaces the document assembly, issue,
+conservation trigger and view, which read gas bills only, so new documents are `counterparty_document_layout_v2`, print the
+approved revision in force and bind it in their digest, and earlier documents keep
+layout v1 with no remittance.
 
 See [counterparty documents](../docs/settlement-documents.md).
 

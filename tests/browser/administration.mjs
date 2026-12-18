@@ -1,23 +1,39 @@
-import {sideSession} from './side-session.mjs';
+import {adminSession,sideSession} from './side-session.mjs';
 
 export async function run({command,evaluate,wait,click,set,submit,persona,check,shot,idle,fitsWidth,errors,url}){
   await command('Runtime.enable');await command('Page.enable');await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1050,deviceScaleFactor:1,mobile:false});
   await command('Page.navigate',{url:url+'/'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);
   await evaluate(`window.__requests=[];window.__responses=[];window.__originalFetch=window.fetch;window.fetch=async(...args)=>{const path=String(args[0]),body=args[1]?.body?JSON.parse(args[1].body):null;window.__requests.push({path,body});const response=await window.__originalFetch(...args);window.__responses.push({path,status:response.status,data:await response.clone().json()});return response;};window.__api=async(path,body)=>{const boot=await(await window.workspaceFetch('/api/bootstrap',undefined,window.__originalFetch)).json();const r=await window.workspaceFetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'Content-Type':'application/json','X-Preview-CSRF':boot.csrfToken},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,data:await r.json()};};`);
   // An agent of this scenario's own, created as agent administration creates one.
-  const agentName='Browser listed agent '+Date.now();await(await sideSession(url)).call('settings/ai/agents/create',{operationId:crypto.randomUUID(),name:agentName});
+  const agentName='Browser listed agent '+Date.now();await(await adminSession(url)).call('settings/ai/agents/create',{operationId:crypto.randomUUID(),name:agentName});
   await persona('admin');
   await check('administration-only identity opens users without business access',"!document.querySelector('#admin-page').hidden&&document.querySelector('#market-page').hidden&&document.querySelector('#nav-market').hidden&&document.querySelector('#page-title').textContent==='Users & access'&&document.querySelector('#error').hidden");
   await check("Users & access shows the workspace's agent grants in force and their recent changes, read-only, and none are made here","!document.querySelector('#admin-grants-card').hidden&&!document.querySelector('#admin-grant-history-card').hidden&&document.querySelectorAll('#admin-grants tbody tr,#admin-grant-history tbody tr').length===0");
   const humanRoles=['access_administrator','accounting_policy_approver','accounting_policy_editor','assistant_prompt_editor','contracts_officer','credit_officer','facility_limits_admin',
-    'facility_operator','gas_operator','gas_service_admin','market_data_approver','market_data_editor','netting_agreement_admin','netting_operator','parcel_cost_operator','parcel_cost_recorder','risk_analyst','settlement_administrator','settlement_officer','trade_confirmations','trade_supervisor','trader','viewer'];
+    'facility_operator','gas_operator','gas_service_admin','gas_storage_settler','market_data_approver','market_data_editor','netting_agreement_admin','netting_operator','parcel_cost_operator','parcel_cost_recorder','remittance_administrator','risk_analyst','settlement_administrator','settlement_officer','term_sheet_desk','trade_confirmations','trade_supervisor','trader','viewer'];
   await check('each assignable role has a choice and a column of the permissions it grants',
     `[...document.querySelectorAll('#admin-roles input')].map(input=>input.value).sort().join(',')==='${humanRoles.join(',')}'&&document.querySelectorAll('#admin-role-permissions thead tr:first-child th').length===${humanRoles.length+1}&&`+
     `document.querySelectorAll('#admin-role-permissions tbody tr').length>0&&[...document.querySelectorAll('#admin-role-permissions tbody tr')].every(tr=>[...tr.cells].slice(1).some(cell=>cell.textContent==='Granted'))`);
-  await check('accounts are created as humans or services, and agents are listed as agent readers without Edit',
+  const agentRow=`[...document.querySelectorAll('#admin-members tbody tr')].find(r=>r.cells[1].textContent==='Agent'&&r.cells[0].textContent===${JSON.stringify(agentName)})`;
+  // No agent's account opens the Accounts form: each either opens its agent where agents are edited or is only listed.
+  await check('accounts are created as humans or services, and every agent is listed with the agent editor’s link or as managed, this one as an agent reader with Edit',
     "JSON.stringify([...document.querySelector('#admin-kind').options].map(o=>o.value))==='[\"\",\"human\",\"service\"]'"
-    +`&&(rows=>rows.every(r=>!r.querySelector('button'))&&rows.some(r=>r.cells[0].textContent===${JSON.stringify(agentName)}&&r.cells[3].textContent==='Agent reader'&&r.cells[4].textContent==='Managed as an agent'))`
-    +"([...document.querySelectorAll('#admin-members tbody tr')].filter(r=>r.cells[1].textContent==='Agent'))");
+    +"&&[...document.querySelectorAll('#admin-members tbody tr')].filter(r=>r.cells[1].textContent==='Agent').every(r=>{const b=r.cells[4].querySelector('button');"
+    +"return b?['Edit this agent in AI settings','Open this retired agent in AI settings'].includes(b.title)&&['Edit','Open'].includes(b.textContent):r.cells[4].textContent==='Managed as an agent';})"
+    +`&&(row=>row?.cells[3].textContent==='Agent reader'&&row.cells[4].textContent==='Edit'&&row.cells[4].querySelector('button').title==='Edit this agent in AI settings')(${agentRow})`,
+    "[...document.querySelectorAll('#admin-members tbody tr')].filter(r=>r.cells[1].textContent==='Agent').map(r=>[r.cells[0].textContent,r.cells[4].textContent,r.cells[4].querySelector('button')?.title])");
+  // Users & access and the agent editor open each other.
+  await evaluate(`${agentRow}.cells[4].querySelector('button').click()`);await wait(`!document.querySelector('#ai-page').hidden&&!document.querySelector('#ai-agent-card').hidden&&${idle}`);
+  await check('Edit on an agent’s account opens that agent on the Agents tab and leaves Users & access, its Accounts form unopened',
+    `document.querySelector('#admin-page').hidden&&document.querySelector('#admin-form-title').textContent==='Create account'&&document.querySelector('#ai-tab-agents').getAttribute('aria-selected')==='true'&&!document.querySelector('#ai-agents').hidden&&document.querySelector('#ai-agent-title').textContent===${JSON.stringify(agentName)}&&document.querySelector('#page-title').textContent==='AI'&&document.querySelector('#error').hidden`,
+    "[document.querySelector('#ai-agent-title').textContent,document.querySelector('#error').textContent]");
+  const needed=await evaluate("document.querySelector('#ai-agent-tools .field-help button').textContent");
+  await click('#ai-agent-tools .field-help button');await wait(`!document.querySelector('#admin-page').hidden&&document.querySelectorAll('#admin-role-permissions tbody tr').length>0&&${idle}`);
+  await check('a permission a tool needs opens Users & access on the roles that grant it, through the roles table’s own filter',
+    `(rows=>rows.length===1&&rows[0].cells[0].textContent===${JSON.stringify(needed)}&&[...rows[0].cells].slice(1).some(cell=>cell.textContent==='Granted'))([...document.querySelectorAll('#admin-role-permissions tbody tr')].filter(r=>!r.hidden))`
+    +`&&document.querySelector('#admin-role-permissions [aria-label="Filter Permission"]').selectedOptions[0].textContent===${JSON.stringify(needed)}&&document.querySelector('#admin-role-permissions-note').hidden&&document.querySelector('#page-title').textContent==='Users & access'&&document.querySelector('#error').hidden`,
+    "[...document.querySelectorAll('#admin-role-permissions tbody tr')].filter(r=>!r.hidden).map(r=>r.cells[0].textContent)");
+  await click('#admin-role-permissions .table-filter-clear');
   const login='browser_human_'+Date.now(),name='Browser test human';
   await set('#admin-name',name);await set('#admin-login',login);await set('#admin-kind','human');
   await evaluate("document.querySelector('#admin-roles input[value=viewer]').checked=true");

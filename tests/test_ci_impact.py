@@ -21,6 +21,15 @@ from ci_impact import (changed_paths, plan, successful_master_pushes,
                        successful_merge_group_commits, verified_push_paths)
 
 
+def expected_matrix(groups: list[str]) -> str:
+    """Replace the aggregate in place, preserving every other selected job."""
+    jobs = groups.copy()
+    if "lifecycle" in jobs:
+        index = jobs.index("lifecycle")
+        jobs[index : index + 1] = ["lifecycle-actions", "lifecycle-delivery"]
+    return "groups=" + json.dumps(jobs, separators=(",", ":")) + "\n"
+
+
 class ImpactTests(unittest.TestCase):
     def groups(self, *paths, event='pull_request'):
         return plan(paths, event=event)['groups']
@@ -155,6 +164,49 @@ class ImpactTests(unittest.TestCase):
         ):
             with self.subTest(event=event, path=path):
                 self.assertTrue(gas_jobs.issubset(self.groups(path, event=event)))
+
+    def test_crude_parcel_cost_changes_route_to_required_ci_groups(self) -> None:
+        """Verify crude parcel cost migrations, backend, browser, and tool edits require the full gate and web edits cover physical/assistant/frontend."""
+        for path in (
+            "db/migrations/0492_crude_parcel_cost_scopes.sql",
+            "db/migrations/0522_crude_parcel_cost_sources.sql",
+            "db/migrations/0532_crude_parcel_freight_corrections.sql",
+            "db/migrations/0536_crude_parcel_cost_workspace.sql",
+            "db/migrations/0537_crude_parcels_assistant_page.sql",
+            "src/OpenEtrm.MarketData/Crude/CrudeParcelCosts.cs",
+            "src/OpenEtrm.Api/CrudeParcelCostSources.cs",
+            "src/OpenEtrm.Api/CrudeParcelCostStore.cs",
+            "tests/OpenEtrm.MarketData.Checks/CrudeParcelCostChecks.cs",
+            "tests/OpenEtrm.Api.Checks/CrudeParcelCostApiChecks.cs",
+            "tools/check_crude_parcel_costs.py",
+            "tools/check_crude_parcel_cost_f6.py",
+            "tools/check_crude_parcel_cost_upgrade.py",
+            "tools/check_crude_parcel_cost_assistant.py",
+            "tools/crude_parcel_cost_f6_qualification.py",
+            "tools/crude_parcel_cost_f6_upgrade.py",
+            "tests/browser/crude-parcel-costs.mjs",
+            "tests/browser/crude-parcel-costs-ui.mjs",
+            "tests/browser/crude-parcel-costs-flow.mjs",
+            "tests/browser/record-crude-parcel-costs.mjs",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.groups(path), list(ALL_GROUPS))
+        for path in (
+            "web/src/crude-parcel-costs-model.ts",
+            "web/src/crude-parcel-costs-view.ts",
+        ):
+            with self.subTest(path=path):
+                selected = self.groups(path)
+                self.assertEqual(
+                    selected, ["repository", "frontend", "database", *GROUPS]
+                )
+                self.assertTrue(
+                    {"frontend", "physical", "assistant"}.issubset(selected)
+                )
+        self.assertEqual(
+            self.groups("web/tests/crude-parcel-costs-browser.test.mjs"),
+            ["repository", "frontend"],
+        )
 
     def test_missing_or_empty_diff_runs_everything(self):
         for paths in (None, []):
@@ -455,52 +507,96 @@ class GitChangesTests(DisposableRepository):
                                                {'before': revision, 'after': self.base}))
         self.assertIsNone(changed_paths(self.repo, 'pull_request', {}))
 
-    def test_cli_emits_nonempty_matrix_and_release_admission(self):
-        self.write('docs/only.md', 'synthetic')
-        after = self.commit()
-        head = self.topic('docs/topic.md')
+    def test_web_source_runs_both_lifecycle_jobs_in_a_partial_matrix(self) -> None:
+        head = self.topic("web/src/synthetic.ts")
         self.merge_topic()
-        event_file = self.repo / 'event.json'
+        event = self.repo / "event.json"
+        output = self.repo / "matrix"
+        event.write_text(json.dumps(self.pull(self.base, head)))
+        with (
+            mock.patch.dict(
+                os.environ,
+                GITHUB_EVENT_NAME="pull_request",
+                GITHUB_EVENT_PATH=str(event),
+                GITHUB_OUTPUT=str(output),
+            ),
+            mock.patch("pathlib.Path.cwd", return_value=self.repo),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            ci_impact.main()
+        written = output.read_text()
+        self.assertIn(
+            expected_matrix(["repository", "frontend", "database", *GROUPS]), written
+        )
+        self.assertIn("full=false\n", written)
+
+    def test_cli_emits_nonempty_matrix_and_release_admission(self) -> None:
+        self.write("docs/only.md", "synthetic")
+        after = self.commit()
+        head = self.topic("docs/topic.md")
+        self.merge_topic()
+        event_file = self.repo / "event.json"
         for event, payload, groups, full in (
-            ('push', {'before': self.base, 'after': after}, list(ALL_GROUPS), 'true'),
-            ('push', self.pushed(self.base, after), list(ALL_GROUPS), 'true'),
-            ('pull_request', self.pull(after, head), ['repository'], 'false'),
+            ("push", {"before": self.base, "after": after}, list(ALL_GROUPS), "true"),
+            ("push", self.pushed(self.base, after), list(ALL_GROUPS), "true"),
+            ("pull_request", self.pull(after, head), ["repository"], "false"),
         ):
             with self.subTest(event=event):
                 event_file.write_text(json.dumps(payload))
-                output = self.repo / (event + '-output')
-                result = subprocess.run([sys.executable, str(ROOT / 'tools/ci_impact.py')],
-                                        cwd=self.repo, text=True, capture_output=True, check=True,
-                                        env={**{key: value for key, value in os.environ.items()
-                                                if key not in ('GH_TOKEN', 'GITHUB_TOKEN')},
-                                             'GITHUB_EVENT_NAME': event,
-                                             'GITHUB_EVENT_PATH': str(event_file), 'GITHUB_OUTPUT': str(output)})
-                self.assertEqual(json.loads(result.stdout)['groups'], groups)
-                self.assertIn('groups=' + json.dumps(groups, separators=(',', ':')) + '\n', output.read_text())
-                self.assertIn('full=' + full + '\n', output.read_text())
+                output = self.repo / (event + "-output")
+                result = subprocess.run(
+                    [sys.executable, str(ROOT / "tools/ci_impact.py")],
+                    cwd=self.repo,
+                    text=True,
+                    capture_output=True,
+                    check=True,
+                    env={
+                        **{
+                            key: value
+                            for key, value in os.environ.items()
+                            if key not in ("GH_TOKEN", "GITHUB_TOKEN")
+                        },
+                        "GITHUB_EVENT_NAME": event,
+                        "GITHUB_EVENT_PATH": str(event_file),
+                        "GITHUB_OUTPUT": str(output),
+                    },
+                )
+                self.assertEqual(json.loads(result.stdout)["groups"], groups)
+                self.assertIn(expected_matrix(groups), output.read_text())
+                self.assertIn("full=" + full + "\n", output.read_text())
                 # Without a token no verified push is known, so a push is never narrowed.
-                self.assertIn('publish=' + full + '\n', output.read_text())
+                self.assertIn("publish=" + full + "\n", output.read_text())
 
-    def test_cli_narrows_a_documentation_push_after_a_verified_push(self):
-        self.write('docs/only.md', 'synthetic')
+    def test_cli_narrows_a_documentation_push_after_a_verified_push(self) -> None:
+        self.write("docs/only.md", "synthetic")
         after = self.commit()
-        event_file = self.repo / 'event.json'
+        event_file = self.repo / "event.json"
         event_file.write_text(json.dumps(self.pushed(self.base, after)))
-        output = self.repo / 'output'
-        environment = {'GITHUB_EVENT_NAME': 'push', 'GITHUB_EVENT_PATH': str(event_file), 'GITHUB_OUTPUT': str(output)}
-        for candidates, groups, full, publish in (([self.base], ['repository'], 'false', 'true'),
-                                                  ([], list(ALL_GROUPS), 'true', 'true')):
+        output = self.repo / "output"
+        environment = {
+            "GITHUB_EVENT_NAME": "push",
+            "GITHUB_EVENT_PATH": str(event_file),
+            "GITHUB_OUTPUT": str(output),
+        }
+        for candidates, groups, full, publish in (
+            ([self.base], ["repository"], "false", "true"),
+            ([], list(ALL_GROUPS), "true", "true"),
+        ):
             with self.subTest(candidates=candidates):
-                output.write_text('')
-                with mock.patch.dict(os.environ, environment), \
-                        mock.patch.object(ci_impact, 'successful_master_pushes', return_value=candidates), \
-                        mock.patch('pathlib.Path.cwd', return_value=self.repo), \
-                        contextlib.redirect_stdout(io.StringIO()):
+                output.write_text("")
+                with (
+                    mock.patch.dict(os.environ, environment),
+                    mock.patch.object(
+                        ci_impact, "successful_master_pushes", return_value=candidates
+                    ),
+                    mock.patch("pathlib.Path.cwd", return_value=self.repo),
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
                     ci_impact.main()
                 written = output.read_text()
-                self.assertIn('groups=' + json.dumps(groups, separators=(',', ':')) + '\n', written)
-                self.assertIn('full=' + full + '\n', written)
-                self.assertIn('publish=' + publish + '\n', written)
+                self.assertIn(expected_matrix(groups), written)
+                self.assertIn("full=" + full + "\n", written)
+                self.assertIn("publish=" + publish + "\n", written)
 
     def test_cli_skips_a_push_whose_commit_the_merge_queue_verified(self):
         self.write('src/queued.cs', 'synthetic queued commit')
@@ -653,21 +749,28 @@ class LoopbackApiTests(DisposableRepository):
         self.assertIn('publish=true\n', written)
         self.assertEqual(seen[0][1], 'Bearer synthetic-token')
 
-    def test_cut_short_or_malformed_answers_select_everything_and_do_not_fail_the_job(self):
-        self.write('docs/only.md', 'synthetic')
+    def test_cut_short_or_malformed_answers_select_everything_and_do_not_fail_the_job(
+        self,
+    ) -> None:
+        self.write("docs/only.md", "synthetic")
         after = self.commit()
         body = self.runs(self.base)
-        def garbage(handler):
-            handler.wfile.write(b'synthetic garbage\r\n\r\n')
-        for name, respond in (('cut short', self.answer(body[:19], declared=5000)), ('not http', garbage),
-                              ('not json', self.answer(b'<html>synthetic</html>')),
-                              ('server error', lambda handler: handler.send_error(500))):
+
+        def garbage(handler: http.server.BaseHTTPRequestHandler) -> None:
+            handler.wfile.write(b"synthetic garbage\r\n\r\n")
+
+        for name, respond in (
+            ("cut short", self.answer(body[:19], declared=5000)),
+            ("not http", garbage),
+            ("not json", self.answer(b"<html>synthetic</html>")),
+            ("server error", lambda handler: handler.send_error(500)),
+        ):
             with self.subTest(answer=name):
                 api, _ = self.serve(respond)
                 result, written = self.cli(api, self.pushed(self.base, after))
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn('groups=' + json.dumps(list(ALL_GROUPS), separators=(',', ':')) + '\n', written)
-                self.assertIn('publish=true\n', written)
+                self.assertIn(expected_matrix(list(ALL_GROUPS)), written)
+                self.assertIn("publish=true\n", written)
 
     def test_a_redirect_is_refused_and_the_token_goes_nowhere_else(self):
         elsewhere, received = self.serve(self.answer(self.runs(self.base)))

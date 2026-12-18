@@ -200,7 +200,9 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
  function renderTablesTab(ws:FxWorkspacePayload){
   const wrap=el('div',undefined,'fx-tab-stack');
   const latest=latestTables(ws.fxTables);
-  if(!selectedTableKey&&latest.length)selectedTableKey=`${latest[0].tableId}:${latest[0].revision}`;
+  if(!latest.length)selectedTableKey=null;
+  else if(!selectedTableKey||!ws.fxTables.some(t=>`${t.tableId}:${t.revision}`===selectedTableKey))
+   selectedTableKey=`${latest[0].tableId}:${latest[0].revision}`;
 
   // 1. FX Tables Grid
   const listCard=el('section',undefined,'card');
@@ -265,7 +267,8 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
   convCard.append(el('h3','Currency and unit price converter'));
   const convForm=el('div',undefined,'fx-form-grid');
   const tblSel=el('select'); tblSel.dataset.fx='convert-table';
-  for(const t of ws.fxTables)tblSel.add(new Option(`${t.name} (Rev ${t.revision} · spot ${displayDate(t.spotDate)})`,`${t.tableId}:${t.revision}`,false,`${t.tableId}:${t.revision}`===selectedTableKey));
+  if(!ws.fxTables.length)tblSel.add(new Option('No FX tables available',''));
+  else for(const t of ws.fxTables)tblSel.add(new Option(`${t.name} (Rev ${t.revision} · spot ${displayDate(t.spotDate)})`,`${t.tableId}:${t.revision}`,false,`${t.tableId}:${t.revision}`===selectedTableKey));
   const modeSel=el('select'); modeSel.dataset.fx='convert-mode';
   modeSel.add(new Option('Money amount','money'));
   modeSel.add(new Option('Unit price (currency + unit + multiplier)','price'));
@@ -434,7 +437,9 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
 
  function renderCurvesTab(ws:FxWorkspacePayload){
   const wrap=el('div',undefined,'fx-tab-stack');
-  if(!selectedCurveKey&&ws.fxCurves.length)selectedCurveKey=`${ws.fxCurves[0].definitionRevisionId}:${ws.fxCurves[0].code}`;
+  if(!ws.fxCurves.length)selectedCurveKey=null;
+  else if(!selectedCurveKey||!ws.fxCurves.some(c=>`${c.definitionRevisionId}:${c.code}`===selectedCurveKey))
+   selectedCurveKey=`${ws.fxCurves[0].definitionRevisionId}:${ws.fxCurves[0].code}`;
   const card=el('section',undefined,'card');
   card.append(el('h3','Covered interest parity FX curves'));
   const hostGrid=el('div');
@@ -597,7 +602,7 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
   const controls=el('div',undefined,'fx-form-grid');
   // Both start on the person's saved default where this view offers it, and otherwise on nothing: the projection asks for them.
   const start=reportingDefaultStart(ws.reportingDefault);
-  const tblSel=el('select'); tblSel.dataset.fx='cash-table'; tblSel.add(new Option('Choose an FX table…',''));
+  const tblSel=el('select'); tblSel.dataset.fx='cash-table'; tblSel.add(new Option(ws.fxTables.length?'Choose an FX table…':'No FX tables available',''));
   for(const t of ws.fxTables)tblSel.add(new Option(`${t.name} (Rev ${t.revision})`,`${t.tableId}:${t.revision}`));
   tblSel.value=start?.table??'';
   const repCcy=el('select'); repCcy.dataset.fx='cash-rep-ccy'; fillCurrencySelect(repCcy); repCcy.add(new Option('Choose a reporting currency…',''),0);
