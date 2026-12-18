@@ -121,7 +121,7 @@ def check_reporting_default(
     contexts: Contexts,
     catalog: str,
 ) -> None:
-    """Verify each person's default reporting currency and FX table (D589).
+    """Verify each person's default reporting currency and FX table (D612).
 
     The default is the person's own, names a currency and an FX table of the catalog, and is replaced or cleared by a
     later choice. The FX workspace read states it with the newest revision of the table known in that read's context.
@@ -227,7 +227,7 @@ def check_reporting_default(
     assert shown(viewer) is None, "A default is each person's own."
     assert save(editor, cleared) == {"default": None}
     print(
-        "PASS reporting FX default HTTP (D589): each person saves, replaces and clears their own default reporting "
+        "PASS reporting FX default HTTP (D612): each person saves, replaces and clears their own default reporting "
         "currency and FX table; the FX workspace states it with the newest table revision known at its cutoff, or "
         "that the table is not known there; the saved choice saved again changes nothing; an unknown table, an "
         "undefined currency, a half-stated choice, a request that omits a member or adds one, a person without "
@@ -246,7 +246,7 @@ def check_translated_pnl(
     table_request: dict[str, Any],
     reporting_fx: dict[str, Any],
 ) -> None:
-    """Run Trading P&L with a table FX selection against the database (D585).
+    """Run Trading P&L with a table FX selection against the database (D608).
 
     A USD swap held over two closes is reported in EUR from a table holding one EUR/USD rate for each close's day. Each
     expected amount is the native amount divided by that day's rate and rounded once, independently of the application.
@@ -532,7 +532,7 @@ def check_translated_pnl(
     # A table with no rate on the opening day.
     unavailable(run(reporting_fx), None)
     print(
-        f"PASS Trading P&L reportingFx HTTP (D585): native {values['openingValue']['amount']} -> {values['closingValue']['amount']} USD "
+        f"PASS Trading P&L reportingFx HTTP (D608): native {values['openingValue']['amount']} -> {values['closingValue']['amount']} USD "
         f"translated at 1.25 and 1.28 to {opening} -> {closing} EUR under one and two cutoffs; an opening cutoff before the table "
         "and a table without the opening day leave native totals and withhold the translated total",
         flush=True,
@@ -1090,7 +1090,7 @@ def run_checks(
     assert Fraction(blotter["reportingTotals"]["executionPnl"]) == expected_eur_pv, (
         blotter["reportingTotals"]
     )
-    # A saved default reporting currency (D589) is not an input: the same read without a selection stays native.
+    # A saved default reporting currency (D612) is not an input: the same read without a selection stays native.
     saved_default = {"currency": "eur", "tableId": reporting_fx["table"]["tableId"]}
     assert trader.call("fx/reporting-default", saved_default) == {
         "default": saved_default

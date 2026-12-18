@@ -85,7 +85,7 @@ public sealed record FxDatedCashRequest(
     string? KnownAt = null,
     string? KnowledgeMode = null);
 
-// A person's default reporting currency and FX table (D589): both stated, or both null to clear it.
+// A person's default reporting currency and FX table (D612): both stated, or both null to clear it.
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ReportingFxDefaultRequest([property: JsonRequired] string? Currency, [property: JsonRequired] Guid? TableId);
 
@@ -226,7 +226,7 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
 
     private static string FormatRatio(SignedRatio r) => r.Format(12, MidpointRounding.ToEven);
 
-    // The acting person's default reporting currency and FX table (D589) as this context can offer it: the newest
+    // The acting person's default reporting currency and FX table (D612) as this context can offer it: the newest
     // revision of the table known here, or what keeps it from being offered. Null when none is saved. No report reads
     // it: a form starts on it and each report request still states its own selection.
     private async Task<object?> ReportingDefault(NpgsqlConnection connection, ImmutableArray<JsonElement> tables,

@@ -1,5 +1,5 @@
 -- module: core
--- Each person's default reporting currency and FX table (D589), remembered so a
+-- Each person's default reporting currency and FX table (D612), remembered so a
 -- reporting form starts on it and says so. Nothing chooses a default for a
 -- person who has saved none, and no report reads it: every report request still
 -- names its own reporting currency and FX table revision. The default names the

@@ -56,7 +56,7 @@ ledger facts recognized under the two cutoffs. A fee balance bridge may restate
 its opening to explain changes in unpaid balances, but labels that adjustment
 separately and does not substitute this shape for gross economic P&L.
 
-Under a scheduled FX bundle (D588, implemented on branch
+Under a scheduled FX bundle (D611, implemented on branch
 `claude/fx-date-basis-rate`, pending review and merge), each holding's value
 converts with the rate on its own discount timing: the rate measured from the
 report instant, or the same bundle's dated rate for a value discounted by UTC
@@ -71,7 +71,7 @@ report translated under an earlier policy says so. See
 
 The reporting currency and FX table are chosen under Advanced settings and sent
 with each run; left on "Native currencies only", a run is not translated. A
-person may save a default for both in their profile (D589, implemented on branch
+person may save a default for both in their profile (D612, implemented on branch
 `claude/reporting-fx-default`, pending review and merge). The form then starts
 on that currency and on the newest revision of that table known in the view, and
 the closed Advanced settings line reads, for example, "reporting currency EUR
@@ -92,7 +92,7 @@ native currencies and the line says so. The run sends what the form shows and
 never reads the saved default. See
 [a person's default reporting selection](fx-reporting-design.md#a-persons-default-reporting-selection).
 
-In a reporting currency (D585, implemented on branch
+In a reporting currency (D608, implemented on branch
 `claude/beautiful-ritchie-dy3i05`, pending review and merge), a corrected opening
 FX rate still reaches an as-known result through cash settled after the opening
 and through the closing value. The result states that part of gross P&L as the

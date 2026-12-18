@@ -1,4 +1,4 @@
-"""Synthetic FX data for the reporting-default browser flow (D589).
+"""Synthetic FX data for the reporting-default browser flow (D612).
 
 The flow shows a person's default reporting currency and FX table on the real
 pages, so it needs a second currency and an FX table with two revisions.
