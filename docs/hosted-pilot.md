@@ -1101,6 +1101,28 @@ investigate the change before applying `0545`. Apply it with the matching API
 release image; to revert before accepting post-upgrade writes, restore the
 pre-upgrade backup rather than editing schema objects in place.
 
+### Volatility surface input-revision planning release (0546, D304)
+
+Migration `0546_vol_surface_revision_generic_plan.sql` (`-- module: core`)
+upgrades directly from migration `0545` with no intermediate stop and no stored
+business-data conversion. It sets `plan_cache_mode=force_generic_plan` on
+`security.vol_surface_inputs_revised(uuid, uuid)`, which `POST
+/api/vol-surfaces/read` calls to report `inputsRevised`. Planned for the
+requested catalog, that probe estimated every join at one row when the market
+data statistics listed other catalogs' values but not this catalog's. That
+happens after a bulk load into analyzed tables until autovacuum analyzes them
+again, and in a large table that a small new catalog does not change enough to
+trigger an analysis. The read then exceeded its deadline and answered 503
+`request_cancelled`. Before changing the function, the migration refuses unless
+it is exactly the one `0235` installed (body digest, language, owner, `SECURITY
+DEFINER`, volatility, parallel safety, strictness, configuration, argument names
+and locale-independent `COLLATE "C"` ACLs). The function body, its answers,
+refusals and authority checks are unchanged. If the guard refuses, the
+installation has a changed function: restore it from the `0235` definition or
+investigate the change before applying `0546`. The migration needs no API
+change. To revert before accepting post-upgrade writes,
+restore the pre-upgrade backup rather than editing schema objects in place.
+
 Before promotion, a disposable candidate uses the same private configuration and
 database with a separate explicit loopback proxy admission. Anonymous sign-in and
 protected-API checks perform no booking or account claim. A failed candidate leaves

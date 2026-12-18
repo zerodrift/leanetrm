@@ -670,6 +670,18 @@ def main():
                     guard="fx_fixing_upgrade",
                     signatures=("security.record_fx_fixing(uuid,jsonb)",),
                 )
+            if args.vol_surface_valuation_check and migration.name.startswith("0546_"):
+                from check_fact_anchor_upgrade import (
+                    run_checks as check_vol_surface_plan_upgrade,
+                )
+
+                check_vol_surface_plan_upgrade(
+                    query,
+                    migration,
+                    number="0546",
+                    guard="vol_surface_revision_plan_upgrade",
+                    signatures=("security.vol_surface_inputs_revised(uuid,uuid)",),
+                )
             if args.gas_swing_check and migration.name[:4] in ('0403','0404','0405'):
                 swing_chain.append(migration)
                 continue
