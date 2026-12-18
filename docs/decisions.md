@@ -1,5 +1,17 @@
 # Decisions and unresolved choices
 
+## AB-NIT scenarios and monthly gas payment calendars
+
+The [7A convention](aeco-7a.md) separates caller-supplied reconstruction
+from published-index billing and listed expiry. A USD publication contains
+its own currency conversion. A reconstruction resolves the WMR publication
+calendar separately from the physical payment calendar. The application
+never infers a second conversion,
+a correlation input or a tradeable series from a profile. Monthly indexed
+gas may explicitly select the following business day on the payment Side's
+calendar for a next-month anchor of 25. The existing integer day retains
+its unadjusted meaning. Historical selections keep their original schedules.
+
 ## Parcel F0 review corrections — merged in PR #514, 2026-12-06
 
 PR #511 integrated the F0 design from #499, whose five review findings remained
@@ -31,8 +43,10 @@ The synthetic F0 scope and 56 acceptance cases are retained with explicit edge
 cases. This design correction is merged and grants no live financial authority.
 D544 records merged F1–F2 (PR #518); D554 records merged F3 (PR #531,
 deployment qualification remains separate); D566 records merged F4 (PR #554,
-migration `0532`; deployment qualification remains separate); D573 records F5 implemented on branch
-`crude-parcel-cost-f5`, pending integration. F6–F11 remain planned.
+migration `0532`; deployment qualification remains separate); D573 records merged
+F5 (PR #565, migrations `0536`–`0537`; deployment qualification remains separate);
+D599 records F6 operational cost-phase qualification implemented on branch
+`codex/parcel-f6-20261214`, pending integration. F7–F11 remain planned.
 The older F0 record below remains history where this correction supersedes it.
 
 ## Parcel and shared accounting F0 — selections approved, 2026-12-05
@@ -166,16 +180,16 @@ around shared native operating facts and controls. These remain proposals;
 no cost method, accounting treatment, first market/method, live terms, data license
 or new runtime framework is selected by this scope record.
 
-## Delivery status update — 2026-11-30
+## Delivery status update — 2026-11-30 (revised 2026-12-14)
 
-Browser and Python-terminal tools for assistants/agents are in progress as a
-separate execution workstream. This supersedes the deferral stated in the P45
-status and D468's dated delivery notes, without changing their implemented
-reporting behavior or granting a runtime capability. The
-[tools design](assistant-tools-design.md) retains the proposed execution contracts.
-Storage extrinsic, heat-rate/toll extrinsic and Swarm mini-grid refinement are
-also in progress; the [plan](plan.md#active-modeling-and-compute-workstreams)
-distinguishes those workstreams from implemented pricing and worker behavior.
+Sandboxed browser and Python-terminal execution tools for assistants/agents are
+outside this repository's plan (revised 2026-12-14; the
+[tools design](assistant-tools-design.md) retains the historical proposed
+boundaries without granting a runtime capability). Storage extrinsic (D576, PR
+#564), heat-rate/toll extrinsic (D577, PR #572) and battery extrinsic (D579, PR
+#573) are merged on `master` (deployment qualification remains separate);
+further ultra-scale compute-grid acceleration beyond the merged worker pool and
+kernels is outside this repository's plan.
 No financial model or installation activation is selected by this status update.
 
 Status: design record, not implementation evidence.
@@ -473,7 +487,7 @@ remaining bounds are recorded with the executable consumers in the linked contra
 | D147 | Aggregate exact book/unit quantities before summary scenario arithmetic | Book-only risk compiles external quantities and execution costs once per book/unit, retains `ExactQuantity`/`ExactMoney`, and applies shared unit values to those groups. Detailed reports retain separate holdings. Numerical policy `exact_18_fractional_book_repricing_v2` projects only the selected output boundary, allowing exact offsets before bounded output. Futures convention `unprocessed_futures_execution_pnl_risk_v2` validates holdings without precomputing bounded P&L and rejects conflicting pricing bindings for a shared instrument/context. Streaming factor pairs share one base without retaining the full scenario matrix |
 | D148 | Instruments report their own market factors through a common method | `Instrument.MarketFactors(UnitValuationContext)` returns an immutable typed `QuoteFactor` list with exact series/use, contract, quote/unit, selected observation and source metadata. Implementers own the declaration; curve consumers may use the context's shared dependency resolver. Books ask each unique instrument once, validate complete pinned factors, then union/deduplicate by factor identity. The risk engine does not inspect product fields or infer exposure. Discovery retains hedged and locally zero-sensitivity dependencies, omits unrelated inputs and gives independent all-in marks no inferred upstream factors. Selected books/portfolios scope the API's suggested list; bump size/convention remain explicit. Current factor discovery covers live commodity quote inputs; rate/volatility/parameter shock families require explicit future contracts |
 | D149 | Ship the page assistant in three phases, starting with a local-preview core | Phase 1 ([ai-assistant.md](ai-assistant.md)) runs only under `--local-preview` and is inert under `--hosted-pilot`; phase 2 adds agent notes and phase 3 the hosted baseline. This brings a bounded Milestone 5 slice forward without meeting its acceptance criteria. Phase 3 waits on four undecided gates: retention, approval to enable a provider, per-catalog data scope and API egress control; D192 decides them and runs phase 1 hosted |
-| D150 | Allow model-provider vendor names as an exception to the AGENTS.md company-name rule | Anthropic, OpenAI, Google, xAI and Meta and their public API identifiers may appear in source, documentation, fixtures and commit messages. No real token prices ship. Meta is shown but cannot be enabled until its usage fields are confirmed from published documentation |
+| D150 | Allow model-provider vendor names as an exception to the AGENTS.md company-name rule | Anthropic, OpenAI, Google, xAI, Meta and DeepSeek (amended 2026-12-16, plus self-hosted chat-completions servers such as llama.cpp and vLLM) and their public API identifiers may appear in source, documentation, fixtures and commit messages. No real token prices ship. Meta is shown but cannot be enabled until its usage fields are confirmed from published documentation |
 | D151 | A docked assistant answers page questions and navigates | Agents use the fixed read tools, Navigate and Show card; more tools come later. No tool reads delivery-price data. Cards are application-drawn tables, bar charts, line charts and value tiles; no embedded page views and no agent-written code. Server-sent events, not SignalR, carry the stream |
 | D152 | Administer models and agents in Settings › AI; only agent managers create agents | Usage, Models & prices, Providers and Agents tabs. The Agents form follows the mock, with saved drafts and Publish replacing "Test in pop-up"; an unsaved definition never runs. Only `ManageAgents` holders create agents; users pick among agents allowed for their role, and trader, risk analyst and market data editor get `UseAgents`. Model administrators price models through an operator-assigned role holding `ReadMarketData` |
 | D153 | Bound phase 1 cost per turn and report the cost of every call | Per-turn limits plus usage and cost by model, user and agent. Answers are completed turns; other turns' cost is a separate line. Usage days use a viewer-picked zone, prefilled from Profile, over half-open ranges (D25). Day-over-day and period P&L comparison is the next slice and monthly spending caps a later one; until caps exist this deviates from the architecture §9 provider budgets and Milestone 5 resource budgets |
@@ -536,7 +550,7 @@ remaining bounds are recorded with the executable consumers in the linked contra
 | D219 | The Blotter is the default trading page and opens on the newest close under the rules recorded here | Decided by the owner ([blotter-desk.md](blotter-desk.md), Opening on the newest close); builds on D162 and takes D217's latest instant. Accounts that can read trades open on the Blotter, others on Curves & prices. Pages that read As of start from the authorized availability calendar (`market/dates`), read for the whole workspace in the person's display zone; its newest date (`maxDate`) holds its latest close. The uniquely latest close is selected and the As-of control shows **Latest close**. Several closes at that instant, such as a close and its corrected version, open the calendar on their date and select nothing (D162). Choosing another close replaces the badge with **Selected close**; any close at the latest instant reads **Latest close**, whoever chose it, and an earlier close of the same date does not. A reload, a switch of demo user and a return to working data start from the newest close again, and the page that is showing reads it; a session does not remember a chosen close, so the badge always says which applies. Knowledge mode is unchanged: working data at current knowledge, and a historical or live view selects no close by itself. When the calendar's latest close becomes later than it was when the close shown was selected, the control shows **Newer close available**, whoever selected that close: a button that selects the newer close, or asks when several closes share its instant. A close selected with no later close since stays **Selected close**. Availability is read again when a page opens, after a correction is saved or the display time zone changes, and when the window regains focus, never on a timer, and the close never changes without a click. The As of control and its badge sit in the shared page header, beside a collapsed knowledge-cutoff control whose summary names the knowledge in use and whose expanded content holds its explanation and live corrections (D217). No schema, API or permission change . Refined by D334: a session business day offers one close in force; other closes are history |
 | D220 | Trading reads report positions that cannot be valued at the selected close, with structured reasons; totals exclude them and say so | Decided by the owner ([blotter-desk.md](blotter-desk.md), Positions the close cannot value). Trading workspace, Blotter and pivot reads, with the futures holdings and futures Blotter reads they share, return every position in scope. A position whose valuation at the selected close fails with exactly `source_expired` or `missing_observation` stays in the read with that code as `unavailableReason`; its mark, execution P&L and PV are null, never zero, and its booked facts are unchanged. The backend owns this list; every other failure, including authorization, context, scope and catalog consistency, still fails the read. PV, execution P&L and curve-price statistics add valued positions only and are null where none is valued; trade counts, lots, quantity and execution- and fixed-price statistics count every position, because they are booked facts. Each pivot group, futures book total and report states `unvaluedPositions`, the distinct trades it leaves out. The Blotter shows **Not valued** with the reason in plain words in a position's value cells. Every valuation total excludes such positions and says so: summary tiles, group subtotals, pivots, charts and exports. A portfolio risk run, its catalog and its queued jobs leave out each position whose valuation at the run's base (unshocked) close fails with one of those codes, the same positions and reasons the Blotter reports, and list them as `excludedPositions`, each with the book it is held in; no holding row or total includes them. A queued run leaves out exactly what its submission left out. Any other failure, including one under a shock or stress, still fails the run, and generated pilot close reports still fail whole. The desk's batched curve read follows the same rule per contract: a contract the pinned inputs cannot price with exactly one of those codes has no price and states the code as its `unavailableReason`, while the curve's other contracts keep their prices. A curve the pinned data cannot read at all states, as the curve's `unavailableReason` with no unit or points, the code its own price read raises (`missing_curve` for a rate curve, which has no contract prices), and does not fail the other curves of the request; authorization, pin, context, request-format and catalog-consistency failures still fail the whole request. The pivot conventions keep their meaning for fully valued scopes. Response fields and a retained job-frame entry only; no schema or permission change |
 | D221 | Trade entry and amendment move from modal dialogs into the Blotter's side panel. Refines D191: the page report names the panel's position and mode, and the risk lens state | Decided by the owner ([blotter-desk.md](blotter-desk.md), Side panel). Amend puts the position's form in the panel's Terms tab in place of its read view, with the amendment reason and effective time as before, for the position's own binding or instrument. An earlier revision of the trade can be of another binding, which an amendment of the instrument gives a trade: it is read as it is, names its instrument, and cannot be amended from the position. The amend dialogs are gone, and so is D191's rule that nothing can be asked of the assistant while a trade is open. New trades are entered in the same panel: New trade opens it on a Future | Swap switch with neither chosen, and reads nothing until the person chooses a product, whose form then takes the panel's form part with its Price before booking, the draft valuation with the curve of each market the draft is for and its delivery period marked, drawn from the desk's own read of its curves when the desk holds the curve and from one read of it otherwise. New trade follows the backend: it is offered only where the backend's `canBook` allows booking, a historical view, a live view (which says it is live) and an account without Book Trade permission are told why in words under the toolbar, and no field opens there. A new trade starts empty. A product whose read fails leaves the panel on the Future | Swap choice with the failure said. A booked trade, or one Check status finds committed, appears selected in the grid with the panel on its position, and when a row search or column filter hides its row the table says so and offers to clear the filter; a booking whose outcome is not known is kept in the retained card and its form is not offered again, and a booking or an amendment the backend refused keeps its form and the edits in it, with the reason, to be corrected. What a person types or chooses in the form is an edit, a date chosen in a calendar or applied from the date lookup included, and every way out of the form inside the page asks first, in the panel and before the page is busy: switching to another position or mode, closing the panel or the form, replacing the form's revision, a new read of the Blotter (Save preferences included), a move to another page (the sidebar, Open curve, New trade for a PPA), another As of date, another context, user or live selection, signing out, another market example, and changes in the header's time controls. Revealing those controls alone does not discard edits (D217). A close that is chosen is applied only once the person agrees: the As of select, which every read and command takes its close from, stays on the close the Blotter shows while the question is open, and so do the calendar and the offer of a newer close. Keeping the form puts back what the person had changed, the time controls' inputs exactly and the example select, and over a route of the profile dialog says what was not done. A reload, closing the tab and going back are asked about by the browser while the panel holds the form of an amendment or of a new trade with edits, and the assistant's own moves ask through its Go anyway, after which the forms are given up with the page. A chart's image export that fails reports the error and leaves the Blotter as it is, unless the failure is a denial of access, which clears it as it does for every read. When an amendment is sent or reconciled the panel follows the trade by its id to the binding the amendment produced, which its receipt names, on its Terms, and says so when that is another binding, or that the trade is not in the read at it. A live correction (D188) reads an open panel again unless it holds edits, which it leaves alone, and clears a risk run with the note "Risk results cleared · live corrections changed the inputs"; the note stays if the read then fails. The risk report is the panel's Risk report mode, whose setup's choices and sizes are edits like a form's: a correction, and a settlement record, read it again at the new inputs, so that a run is always made at the inputs on screen, carrying a setup's choices over and naming what the new catalog no longer offers; no live view can book, so no new-trade form is held while corrections arrive. Amend is offered to an account that may amend, and the panel says why when it is not; for a revision that cannot be amended it says why once the editor has been read, and before that Amend opens the form read-only. Every retained trade request, a booking or an amendment of a future or a swap, is shown in a card that names the request, and the trade of an amendment, with its Check status and Retry: in the panel, on whatever tab or form it shows, and on the page while the panel is closed. A swap's read-only Terms show its valuation and schedules. Looking at and the ask's page report name the trade the panel shows, at the revision the Blotter holds or, while its form is open, the one the form shows, or the new trade it holds, by its product, or by none while no product is chosen (`blotter_new_trade`, `blotter_new_future`, `blotter_new_swap`: three more ids of the assistant's closed set of page reports, none of which the assistant reads); a target for a trade is refused in a pivot, the view the Blotter has applied, in words that name the Individual trades view, and a target for another revision than the Blotter holds says which way it differs. History lists every revision with its instrument and facts, each price in the unit of its own contract (the position's contract in the position's unit, whether or not the editor's catalog holds it) and each quantity in the unit of its own index, said to be unavailable when the catalog does not hold it. The page report states the risk lens as D222 records. Presentation and page-report change only; the assistant's closed set of page reports gains three ids for a new trade, and there is no schema or permission change |
-| D222 | Risk reports come back inline: run bar, Values/Risk lens, risk tile and panel detail. Shock sizes are explicit per price unit | Decided by the owner ([blotter-desk.md](blotter-desk.md), Risk report inline). A run's results are shown in the desk and no longer in the side panel, whose Risk report mode keeps the setup, Run now, Queue as job, the retained job history and the work each part's calculation did. A run bar above the tiles states what ran: the report and its size for each price unit, which held prices or curves it does not shock, how many factors it shocked, the close, the knowledge it was read at and when it ran, or how its queued jobs stand; Edit shocks opens the Risk report mode on the run's choices, Export downloads every part's report read again under current authority, and Clear takes the run off the desk. The trade rows get a Values \| Risk lens, which turns to Risk when a run's results first arrive: Risk shows each position's shock, size and unit, its up and down changes with small diverging bars on one scale per currency, and its delta in its unit. A factor moves a position when its up or down change is not zero; a position several factors move shows **n shocks**, and its panel's Risk tab, which says its results come from the risk run on the desk and points to the Risk report, lists each factor with its base, up and down values, changes, delta and gamma, each with its exact amount. Nothing is added across factors, parts or positions: the risk tile shows the largest move in each currency, picked by exact comparison of magnitudes, which position and factor it is, the number of factors, and each position's own largest move as a small bar; the long and short chart becomes **Change if each contract moves up**, a bar for each position one factor moves at its up change, naming the positions several factors move and those none moves. Missing results are never facts: while a part of the run has no results, as it failed or was refused, its submission has no known outcome or the job history no longer lists it, a position no shock with results moves is **Not known**, with the part and why, in the lens, the chart and the tile, never not moved, the chart and the tile say "No known move" when no shock with results moves a position, the tile calls its largest move the largest known one, the run bar and the tile state how many shocks are known, of how many the run ran when that is stated, and a part the job history no longer lists is said to be missing from it. The tile and a position's Risk tab state a run whose results are refused, with why, and one no part of which has results, and the tile says when a run moves no position. The run bar, the tile, the chart and the lens's book headers say what the run leaves out (D220), by the run's own list and the book it names for each position; a row the run leaves out says so with its own reason. Pivot views have no lens: the run bar points to Export, and to the trade rows and a position's Risk tab, which show a run made on trade rows. Results are drawn against the positions only for the read they were run at: the same market context, the same close, by its time and by the frame each part's report names, as every close of one date in a historical view shares the view's context, and the same books and portfolios, which every queued job states; anything else, or a run that does not state its books, is made elsewhere, stated by the run bar with its captured coordinates and exported. A queued run is shown once none of its parts is under way, and its positions, valued and left out, must be those of the read. Every new read of the Blotter clears a run, each read at current knowledge being made at a context of its own: a change of close, context or book scope with the note "Risk results cleared · the close or books changed", any other new read (Refresh, another Display or pivot, the Blotter opened again) with "Risk results cleared · the Blotter was read again", and a change of account with none, whether or not the run has results; a live correction and a settlement record keep their own notes (D221). The parts of a queued run made in parts state the run with each part: the job's retained frame holds the run's identity, the part and the part count, and every queued job's frame the books and portfolios its run was asked for, as chosen; the job store admits each part once, every part of a run at one retained context and one close, for one scope, with one part count, serializing a run's parts sent at once, and every job read states its job's run, or none, its scope and how many shocks it asked for; the job history lists a run as one entry, also after a reload. The page report names the lens: trade rows under the Risk lens are `blotter_risk_lens`, one more id of the assistant's closed set of page reports, which the assistant does not read; the panel's risk report, a new trade and a position it shows are reported first. Shock sizes are entered per price unit and none is built in (blotter-desk.md, Risk report inline). A run for one position alone is not built: the portfolio risk request, its catalog and retained jobs scope a run by books only. Migration 0113 adds an index, a trigger and the run, scope and shock count of each job read, with no table change; the closed set gains one page id; no permission change |
+| D222 | Risk reports come back inline: run bar, Values/Risk lens, risk tile and panel detail. Shock sizes are explicit per price unit | Decided by the owner ([blotter-desk.md](blotter-desk.md), Risk report inline). A run's results are shown in the desk and no longer in the side panel, whose Risk report mode keeps the setup, Run now, Queue as job, the retained job history and the work each part's calculation did. A run bar above the tiles states what ran: the report and its size for each price unit, which held prices or curves it does not shock, how many factors it shocked, the close, the knowledge it was read at and when it ran, or how its queued jobs stand; Edit shocks opens the Risk report mode on the run's choices, Export downloads every part's report read again under current authority, and Clear takes the run off the desk. The trade rows get a Values \| Risk lens, which turns to Risk when a run's results first arrive: Risk shows each position's shock, size and unit, its up and down changes with small diverging bars on one scale per currency, and its delta in its unit. A factor moves a position when its up or down change is not zero; a position several factors move shows **n shocks**, and its panel's Risk tab, which says its results come from the risk run on the desk and points to the Risk report, lists each factor with its base, up and down values, changes, delta and gamma, each with its exact amount. Nothing is added across factors, parts or positions: the risk tile shows the largest move in each currency, picked by exact comparison of magnitudes, which position and factor it is, the number of factors, and each position's own largest move as a small bar; the long and short chart becomes **Change if each contract moves up**, a bar for each position one factor moves at its up change, naming the positions several factors move and those none moves. Missing results are never facts: while a part of the run has no results, as it failed or was refused, its submission has no known outcome or the job history no longer lists it, a position no shock with results moves is **Not known**, with the part and why, in the lens, the chart and the tile, never not moved, the chart and the tile say "No known move" when no shock with results moves a position, the tile calls its largest move the largest known one, the run bar and the tile state how many shocks are known, of how many the run ran when that is stated, and a part the job history no longer lists is said to be missing from it. The tile and a position's Risk tab state a run whose results are refused, with why, and one no part of which has results, and the tile says when a run moves no position. The run bar, the tile, the chart and the lens's book headers say what the run leaves out (D220), by the run's own list and the book it names for each position; a row the run leaves out says so with its own reason. Pivot views have no lens: the run bar points to Export, and to the trade rows and a position's Risk tab, which show a run made on trade rows. Results are drawn against the positions only for the read they were run at: the same market context, the same close, by its time and by the frame each part's report names, as every close of one date in a historical view shares the view's context, and the same books and portfolios, which every queued job states; anything else, or a run that does not state its books, is made elsewhere, stated by the run bar with its captured coordinates and exported. A queued run is shown once none of its parts is under way, and its positions, valued and left out, must be those of the read. Every new read of the Blotter clears a run, each read at current knowledge being made at a context of its own: a change of close, context or book scope with the note "Risk results cleared · the close or books changed", any other new read (Refresh, another Display or pivot, the Blotter opened again) with "Risk results cleared · the Blotter was read again", and a change of account with none, whether or not the run has results; a live correction and a settlement record keep their own notes (D221). A run made now that is still being calculated is cleared by the same reads, and the note says that it stopped before it finished; after a server update (D317), a live correction or a settlement record an open report gives that run's setup back, and the page does not repeat the run itself. A server update leaves the page's last note on screen. The parts of a queued run made in parts state the run with each part: the job's retained frame holds the run's identity, the part and the part count, and every queued job's frame the books and portfolios its run was asked for, as chosen; the job store admits each part once, every part of a run at one retained context and one close, for one scope, with one part count, serializing a run's parts sent at once, and every job read states its job's run, or none, its scope and how many shocks it asked for; the job history lists a run as one entry, also after a reload. The page report names the lens: trade rows under the Risk lens are `blotter_risk_lens`, one more id of the assistant's closed set of page reports, which the assistant does not read; the panel's risk report, a new trade and a position it shows are reported first. Shock sizes are entered per price unit and none is built in (blotter-desk.md, Risk report inline). A run for one position alone is not built: the portfolio risk request, its catalog and retained jobs scope a run by books only. Migration 0113 adds an index, a trigger and the run, scope and shock count of each job read, with no table change; the closed set gains one page id; no permission change |
 | D223 | Desk money totals add present value and execution P&L across quantity units within one exact currency and instrument type; measures, instrument types and currencies are never added together; quantity measures stay partitioned by quantity specification (D98) | Decided by the owner ([blotter-desk.md](blotter-desk.md), Desk layout, Summary tiles: one row per currency inside a tile, never added across currencies); refines D98 and D206 for money measures. A pivot that also partitions by quantity specification never states one Swap PV or one futures execution P&L for a currency held in several quantity units, and the browser may not add amounts. A second pivot convention, `trading_blotter_money_totals_v1`, partitions by the view's dimensions, the exact instrument type and the exact currency reference only, not by quantity specification or price multiplier, and still by definition revision when a dimension names a market or contract; under either convention such a group states its `definitionRevisionId`, so two groups of one market are never indistinguishable. It accepts only `presentValue`, `executionPnl` and `tradeCount`; quantity, lots and every price statistic are refused with `blotter_view`. A group states `instrumentType`, `currency`, `currencyReference`, its dimension fields, its measures and `unvaluedPositions`, and no unit, quantity specification or price unit. PV and execution P&L add the valued positions of the group as exact money of its one currency (D220) and are null, never zero, where none is valued or the measure does not apply to the instrument type; `tradeCount` counts every distinct trade of the group. `trading_blotter_totals_v1` is unchanged and keeps D98's partitions. `trading/blotter`, the workspace view and each of its summaries accept either convention, with the summary limits unchanged. Response contract only; no schema or permission change |
 | D231 | Prices over time use KLineChart; cross-sections by delivery period stay on ECharts | Decided by the owner (2026-10-26), who asked for it; the design is [markets-desk.md](markets-desk.md). `klinecharts` 10.0.3 (Apache-2.0, no runtime dependencies) draws a contract's price history on Curves & prices and interval prices on Delivery prices through one module, `time-chart.ts`. Forward curves and custom-curve previews are cross-sections by delivery period, not time, and keep the shared ECharts component, which preserves gaps. A point without a price is a gap: no line, bridge or zero is drawn across it, and an isolated priced point is a dot. The application draws adjacent server values through the library’s custom indicator renderer, including a single two-point segment that the library’s native indicator renderer omits. Resizing retains user zoom; Fit chart explicitly restores the full extent. Hover shows the exact backend decimal string. Colors, fonts and grid come from the CSS tokens. Drawing tools (horizontal line, trend line, ray, text note) are unsaved presentation state and the toolbar says so |
 | D232 | Chart overlays are computed by the server from a versioned catalog under an exact rational policy | Decided in the markets desk design ([markets-desk.md](markets-desk.md)), under the owner's delegation (2026-10-26). `GET analytics/overlays` lists the catalog: `simple_moving_average_v1`, `exponential_moving_average_v1` (the recurrence uses the previously reported rounded value and is seeded by the rounded simple mean of the first window; it restarts its seed after a gap) and `rolling_range_v1` (highest and lowest). The window is required, 2 to 250; a request carries at most 4 overlays; a missing, out-of-range or unknown parameter is an `overlay_parameter` refusal, never a default. Arithmetic is exact signed rational, rounded half to even at 18 decimal places under `exact_rational_half_even_18_v1`, which each response names with the definition version. A window holding a missing point has no value and the reason `window_incomplete`; nothing is bridged. The series holds at most 35,136 points (one year of half-hour intervals) in plain ASCII decimals at ordered instants, else an `overlay_input` refusal. The history read states the series charted as `chart`, one point per instant under D237; samples at one instant that differ make it a conflict, returned with status 200 and no `overlays`, and the browser draws only `chart`. Bollinger bands and any overlay needing a square root wait for an explicit irrational-number policy |
@@ -608,7 +622,7 @@ remaining bounds are recorded with the executable consumers in the linked contra
 
 | D418 | Publish ordinary final point TraderMarks independently of trade adoption | Exact source/point, business and knowledge coordinates, explicit signed values and predecessor controls. Genuine observations and native receipts implement D238; optional input reconstruction cannot prevent or undo publication. [Contract](point-trader-marks.md). The combined facility, certificate and financial Transport baseline passes native, managed, populated-upgrade and actual browser checks. Subsequent Side alignment and release remain open. |
 | D541 | One current implementation, explicit upgrade paths and preserved business meaning | Owner requirement, 2026-12-05. `master` keeps one current implementation: a change removes what it replaces, in the same change by default or in a release it names, and an earlier financial contract version or implementation stays only as a listed supported version; earlier versions that predate D541 stay on the plan's list until a change of their own deals with them. Each breaking change ships its transition, or its release declares the transition unsupported and says what an installation does instead. A migration or one-time upgrade tool converts stored data where the old contract establishes the answer, preserving terms, identities, effective times and knowledge history, and otherwise refuses with a path to resolve it. Evidence stays as recorded. Supported transitions that affect stored business data are checked on populated disposable databases. Only the latest release receives fixes today, and a tag preserves source, not maintenance. Retained results stay unchanged. [Details](#d541--one-current-implementation-explicit-upgrade-paths-and-preserved-business-meaning) |
-| D570 | Structure products as compile-time modules behind one core contract, one schema and one release; enforce Stage 0 boundary guards and Stage 1 Power module extraction | Owner direction, 2026-12-07; Stage 0 merged on `master` in PR #543 / #554, Stage 1 Power pilot implemented on branch `feat/core-product-modules-stage1-power` (Stages 2–6 remain pending). Adopts Approach B of [core and product modules](superpowers/specs/2026-12-05-core-and-product-modules-design.md): four compile-time modules (`lng`, `crude`, `power` including RECs and ISO topology/LMP/auctions/FTR/ARR, `gas`) built into one host, one version, one schema and one release; two activation states only (an inactive module registers no readers and refuses startup if it holds booked trades); delivery order updated by owner on 2026-12-07 to Stage 0 guard -> Stage 1 Power pilot (ahead of remaining ISO slices) -> Stage 2 LNG -> Stage 3 Crude (before F5–F11) -> Stage 4 Activation -> Stage 5 Gas -> Stage 6 project split only when an outside-repo module is needed. Stage 0 checks in `docs/module-ownership.json`, `tools/check_module_boundaries.py` and `tests/test_module_boundaries.py` enforce `OpenEtrm.Shared` isolation, host composition boundaries, migration `-- module:` headers (`> 0534`), SQL direction rules, and non-rising coupling baselines; Stage 1 extracts all 10 Power families behind the Core backend and web `ProductModuleRegistry` contracts with `power` baselines ratcheted to `0 / 0 / 0 / 0`. [Details](#d570--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards) |
+| D570 | Structure products as compile-time modules behind one core contract, one schema and one release; enforce Stage 0 boundary guards and Stage 1 Power module extraction | Owner direction, 2026-12-07; Stage 0 merged on `master` in PR #543 / #554, Stage 1 Power pilot merged on `master` in PR #557 (Stages 2–6 remain pending). Adopts Approach B of [core and product modules](superpowers/specs/2026-12-05-core-and-product-modules-design.md): four compile-time modules (`lng`, `crude`, `power` including RECs and ISO topology/LMP/auctions/FTR/ARR, `gas`) built into one host, one version, one schema and one release; two activation states only (an inactive module registers no readers and refuses startup if it holds booked trades); delivery order updated by owner on 2026-12-07 to Stage 0 guard -> Stage 1 Power pilot (ahead of remaining ISO slices) -> Stage 2 LNG -> Stage 3 Crude (before F5–F11) -> Stage 4 Activation -> Stage 5 Gas -> Stage 6 project split only when an outside-repo module is needed. Stage 0 checks in `docs/module-ownership.json`, `tools/check_module_boundaries.py` and `tests/test_module_boundaries.py` enforce `OpenEtrm.Shared` isolation, host composition boundaries, migration `-- module:` headers (`> 0534`), SQL direction rules, and non-rising coupling baselines; Stage 1 extracts all 10 Power families behind the Core backend and web `ProductModuleRegistry` contracts with `power` baselines ratcheted to `0 / 0 / 0 / 0`. [Details](#d570--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards) |
 
 ### Nested custom-curve previews (D193 and D302)
 
@@ -686,10 +700,11 @@ through the evidence and acceptance criteria in the plan.
 | P42 | Move operational limits out of code into explicit, versioned configuration | [operational-limits.md](operational-limits.md): each limit keeps a fixed ceiling in code and the database, and its operating value moves to the agent version, installation settings (revisioned, under `ManageAgents` or `ManageAccess`) or hosted configuration, by owner. No value is filled in by code; a missing or out-of-range value is refused. Every operation records the revision or configuration digest it applied. Contract constants, calculation limits and pre-authorization guards stay fixed. Proposed 2026-10-27 after D251; awaiting the owner's review |
 | P43 | Execute D253's booked schedules directly with dynamic inputs under one resolved context | [side-plans.md](side-plans.md): answers D253's row-node question for D258's retained schedules. Rows are retained relationally but are not individual calculation-graph nodes. The owner's 2026-10-29 amendment supersedes compilation per calculation: booking retains the complete executable schedule, and valuation directly reads its price, quantity and discount inputs under one context with explicit per-role cutoffs. Independent authorized source reads run concurrently in bounded batches; source selection and evaluated row states vary with context while the stored instructions do not. Scenarios recompute affected terms and report no per-node amount. No cross-calculation value cache. Accepted for the local implementation trial on 2026-10-28, amended 2026-10-29; direct-execution implementation and qualification remain pending |
 | P44 | Compose typed physical lifecycle and cash objects around trade bindings | Proposed implementation of D303: [ownership, capabilities, lineage, valuation and staged consumers](physical-lifecycle-design.md). Preserve existing crude/swap behavior, prove a selected gas consumer and a distinct power geometry, and extract only matching mechanisms. Proposed ledger/schedule, constraint-assessment and lifecycle types are not current APIs. Qualify native-interval conservation, measured-breach preservation, enforced-plan races and scoped idempotent notifications for the facility consumer; no universal invoice/finality/rounding/title/operating-limit rule or LNG/NGL model is selected. |
-| P45 | Improve page control and application knowledge | Scope narrowed 2026-11-28 to [page feedback and installed-release help](assistant-tools-design.md). D468 implements reporting corrections; live observations, typed action completion receipts, full physical reader composition and application-help retrieval remain proposed. Browser/Python-terminal execution is a separate in-progress workstream as of 2026-11-30; see the delivery status update above. D284's business approval, D407's configured guidance and O29's browser authority boundary remain in force. The proposal grants no runtime capability or installation enablement. |
+| P45 | Improve page control and application knowledge | Scope narrowed 2026-11-28 to [page feedback and installed-release help](assistant-tools-design.md). D468 implements reporting corrections; live observations, typed action completion receipts, full physical reader composition and application-help retrieval remain proposed. Browser/Python-terminal execution is outside this repository's plan (revised 2026-12-14). D284's business approval, D407's configured guidance and O29's browser authority boundary remain in force. The proposal grants no runtime capability or installation enablement. |
 | P46 | Add counterparty settlement statements and documents above the native cash ledgers | [Counterparty statements design](superpowers/specs/2026-12-02-counterparty-statements-design.md), proposed 2026-12-02 and revised after independent review: effective-dated settlement terms keyed by agreement code; statements per agreement, delivery month and exact currency over existing native documents; numbered, gapless invoices, net statements and set-based adjustment documents; then a statement of account, cash application, received-invoice matching and further products. No second payable, no new rounding, no inferred netting, terms or due dates, and no FX. Gas is the first consumer. On 2026-12-02 the owner selected the maintainer's recommendation for all eight policies: all three procedures elected per agreement, due grouping by local date or instant, gapless chronological series per legal entity, a printable page with optional stored dispatch PDF, a single digest-bound reviewed issue, second-person approval of remittance changes, a full credit note with replacement, and gas first. Phase A (settlement terms, the statement read and its screens) is implemented under D515 and merged (PR #455), not deployed. Phase B's first slice (document series, billing details, issuing invoices and net statements, the Documents page) is implemented under D523 and merged (PR #463), not deployed; remittance instructions, the full credit note and dispatch remain |
 | P47 | Add one cross-product read of determined obligations and recorded cash to the Settlements group | Proposed implementation of D507 beside P46: [line contract, counting rules, source inventory, phases and acceptance cases](plan.md#settlements-view-d507). It shares P46 Phase C's typed product adapters and adds the sources that design does not list: futures variation margin, listed-option premium, commissions, owned gas and net-settlement cash. External cash and its gross applications are separate measures; superseding payment revisions count once at the knowledge cutoff; each response states its coverage. It adds no table, role or document store of its own. Validate with the plan's independent examples and a stated read workload before widening beyond the first sources |
-| P48 | Scale valuation, risk and market storage to FTR-grade nodal curve grids (20k–50k curves, 50k+ location spreads) | Proposed 2026-12-05 ([FTR-scale architecture design](ftr-scale-architecture-design.md)); Phase 0, managed P48A (`Int128` + opt-in `deterministic_binary64_v1`), Slice 1B storage (`0504_curve_grid_slabs_and_partitioning.sql`), and sparse graph/risk dispatch are merged on `master` via PR #531; the `.NET 10` P48D SoA curve DAG & FTR compute kernel (`FtrSoaEngine`, `CurveDagSoa`, `PortfolioSoa`, `MarketSlabView`) is merged via PR #536; P48C Side-level CSR, intra-hub cancellation skipping, `DeterministicCounterRng` and `LowRankFactorMonteCarlo` are merged via PR #537; persisted `deterministic_binary64_v1` risk receipts (`0524`), `SealedCurveModelCache` and `CurveGridSlabRoutes` are merged via PR #538; and persisted FTR obligation/option/ARR `Instrument`/`Side` booking and UI (D561, D567) are merged via PR #554 (deployment qualification remains separate). After Phase 0 measurement on 2026-12-05, the owner selected optimized `.NET 10` behind the P48D SoA boundary for Phase 1/2 first (keeping a lean Rust kernel as a drop-in Phase 2 option if multi-GB GC tail latency or cross-arch CORE-MATH becomes binding); wiring `RiskEngine.CalculateBinary64` and `FtrSoaEngine` to persisted FTR/FX trades and slabs, persisted P48C low-rank MC job storage/API wiring, reverse-mode AAD, distributed sharding and arm64 CI remain planned |
+| P48 | Scale valuation, risk and market storage to FTR-grade nodal curve grids (20k–50k curves, 50k+ location spreads) | Proposed 2026-12-05 ([FTR-scale architecture design](ftr-scale-architecture-design.md)); Phase 0, managed P48A (`Int128` + opt-in `deterministic_binary64_v1`), Slice 1B storage (`0504_curve_grid_slabs_and_partitioning.sql`), and sparse graph/risk dispatch are merged on `master` via PR #531; the `.NET 10` P48D SoA curve DAG & FTR compute kernel (`FtrSoaEngine`, `CurveDagSoa`, `PortfolioSoa`, `MarketSlabView`) is merged via PR #536; P48C Side-level CSR, intra-hub cancellation skipping, `DeterministicCounterRng` and `LowRankFactorMonteCarlo` are merged via PR #537; persisted `deterministic_binary64_v1` risk receipts (`0524`), `SealedCurveModelCache` and `CurveGridSlabRoutes` are merged via PR #538; and persisted FTR obligation/option/ARR `Instrument`/`Side` booking and UI (D561, D567) are merged via PR #554 (deployment qualification remains separate). Revised 2026-12-14: further ultra-scale acceleration beyond the merged worker pool and C# kernels (wiring `RiskEngine.CalculateBinary64` and `FtrSoaEngine` to persisted FTR/FX trades and slabs, persisted P48C low-rank MC job wiring, multi-node throughput tuning, reverse-mode AAD, distributed sharding and native/Rust kernels) is outside this repository's plan |
+| P49 | Add a document register over the existing content store | Proposed in the [design](superpowers/specs/2026-12-16-document-repository-design.md) and selected by the owner on 2026-12-16 (D607). R1a, the scan gate and the register for agreement supporting documents, term sheets and confirmation files (PDF), is implemented on its pull request branch; R1b office formats, R2 received invoices (P46 Phase E) and R3 dispatched copies remain. Adds no store and no storage setting |
 
 ### Local proposal — structured power products
 
@@ -3563,8 +3578,12 @@ New implementers supply their native values and normal storage integration;
 they do not implement a separate schedule API or UI. Instrument/Side pricing and
 generic immutable-scenario risk remain unchanged. Unsupported native profiles
 show retained dates, null values and an explicit reason. Recorded swap binding
-cash remains plan-only in this inspector; its existing settlement/P&L operation
-remains authoritative. No universal ledger or new lifecycle admission is implied.
+cash originally remained plan-only in this inspector (superseded on branch
+`fix/swap-lifecycle-schedule-inspection`, which inspects through the native
+`SwapSettlementInputs` lifecycle evaluator and frozen determination evidence
+without substituting ordinary reusable Side PV); its existing settlement/P&L
+operation remains authoritative for cash movements and reversals. No universal
+ledger or new lifecycle admission is implied.
 
 Local qualification includes a new synthetic instrument with no product dispatch,
 repeated Side memberships, exact signed scaling, base-scenario fencing, native
@@ -4629,7 +4648,18 @@ reviewed gateway operation of D163.
 
 ## D383 · One dark theme, stated as tokens
 
-Decided by the owner (2026-11-12): the application takes a dark look and the
+**Amended 2026-12-15.** The owner selected three free workbench themes,
+Daybreak Grid (default, dark), Foundry Daybreak (initially light) and Energy
+Grid (initially dark). This replaces the single-theme restriction and the
+absence of a stored choice below. Keep one component tree and one set of
+screen behaviours. The base palette and named root overrides provide the
+same semantic tokens in all six combinations. Repaint mounted charts from
+their existing data. Preserve the original contrast, sign and print rules.
+Only the theme and per-theme modes are stored in this browser. Other same-origin
+windows follow the selection. Pre-authentication sign-in keeps its separate
+base palette.
+
+**Original decision (2026-11-12).** The application takes a dark look and the
 light theme is removed, not kept as a choice. There is no theme switch and no
 saved theme preference. This supersedes the notes in D259
 and [markets-desk.md](markets-desk.md) that a dark scheme would follow later.
@@ -11852,7 +11882,7 @@ predecessor. A bill direction is on at most one document.
   the lock.
 - **Document dates** follow the working business time the document is issued at,
   as the design states. Only series chronology and clock coverage bound an earlier
-  selected business time; a further bound is an open policy question.
+  selected business time; the 2026-12-16 amendment below keeps that rule.
 - **States.** A statement with documents is `documented` when nothing remains
   and `adjustment_due` otherwise. A view older than one of the month's documents
   is refused (`settlement_statement_later_document`), as are terms whose election
@@ -11896,6 +11926,15 @@ Rejected:
   changes it.
 - Allowing a historical preview. Its digest could not be issued, and a review of
   data that is not the issue's would be misleading.
+
+The 2026-12-16 amendment, owner-directed, settles the question this record left
+open on document dates. A document's effective time, document date and late flag
+stay those of the working business time it is issued at. Issue adds no comparison
+with the wall clock or the actual issue day, so series chronology and the clock
+capture's coverage remain the only bounds on an earlier selected business time.
+Dating documents by the actual issue day was considered and not adopted: every
+other business operation takes its time from the explicit working context, never
+from the current clock.
 
 ## D524 — Fair lifecycle dispatch and observed permission waits
 
@@ -13829,8 +13868,8 @@ Decision.
 
 Consequences. Opening a page in code (D550) no longer forces it on every
 installation: each may close it, or any of its operations, without a code
-change. The private codebase search tool registers as an agent tool, so these
-settings govern it page by page with no wiring of its own.
+change. Any registered agent tool is governed by these settings page by page
+with no wiring of its own.
 
 Verification. The .NET checks cover precedence and validation; the assistant
 workspace integration check saves, retries and conflicts settings, denies a page,
@@ -14310,7 +14349,7 @@ compo payoffs, and market-data vendor interfaces.
 - This decision designs and implements none of them. Each needs its design, a
   named consumer and independent oracles before implementation.
 
-## D558 — Short synthetic feature evidence and bounded remote PR follow-up
+## D558 — Short synthetic feature evidence and local PR follow-up
 
 New or materially changed frontend business workflows link a short recording
 under the PR's Feature evidence heading, or state there on a line beginning
@@ -14318,28 +14357,27 @@ under the PR's Feature evidence heading, or state there on a line beginning
 statement for changes under `web/src/` and reruns when the description is
 edited, without repeating CI. It confirms with GitHub that a linked run is a
 successful Feature video run of the PR's branch that still keeps its video.
-Related actions share one
-clip; backend-only changes use behavioral checks. Record actual UI operations
-against owned synthetic resources, reusing acceptance flows across assets and
-markets. Use factual captions and preserve elapsed time, saved outcomes and
-source identity. Keep generated media out of Git. Video supplements required
-tests and never proves deployment or financial qualification on its own.
+Related actions share one clip. Backend-only changes use behavioral checks.
+Record actual UI operations against owned synthetic resources, reusing
+acceptance flows across assets and markets. Use factual captions and preserve
+elapsed time, saved outcomes and source identity. Keep generated media out
+of Git. Video supplements required tests and never proves deployment or
+financial qualification on its own.
 
-Merged on `master` (PR #554); the initial recordings cover party name revisions
-and retained history, dashboard widgets and issue reports. Each flow has its own
-recording script; the
-Feature video workflow records the flows a pull request adds or edits, and
+PR #535 introduced the party revision recording. Subsequent flows include
+dashboard widgets and issue reports. Each flow has its own recording script.
+The Feature video workflow records the flows a pull request adds or edits, and
 every flow when the GUI under `web/src/` or the recorder changes, and keeps an
 unzipped copy of each video. Recording stays supplemental, not a required
 gate. Recording existing workflows that no change touches remains planned, not
 implemented. The guide defines retention and regeneration.
 
-Remote PR follow-up uses a separate Cloud checkout only after repository, branch
-and Actions access are verified. One writer owns the PR branch, with bounded
-scope, relevant checks, signed commits and ordinary pushes. Merging, deployment,
-force-pushes, weakening checks and changing branch protections are excluded.
-Cloud follow-up reduces local waiting without changing the required CI gate.
-See [the operational contract](feature-evidence.md).
+The Cloud pilot concluded. Keep one local writer per branch so the checkout,
+reviewed revision and fixes stay together. Hosted CI continues to run against
+pushed revisions. Check the head before acting on feedback, sign off verified
+changes and keep them local until publication is authorized. Follow-up grants
+no authority to merge or deploy. See
+[local PR follow-up](feature-evidence.md#local-pr-follow-up).
 
 ## D559 — Raw SVI volatility smile model and explicit static-arbitrage check policies (Increment 6)
 
@@ -14448,12 +14486,17 @@ underlyings; floating-point `double` calibration or third-party numerical
 solvers; marking Raw SVI `a` collinear with parallel `absolute` volatility
 bumps; silently picking one root when Quick Delta is non-monotonic.
 
-Remaining limitations: Increment 8 Slices 8B–8C (extrinsic gas storage and
-thermal tolling `Side` pricers), SABR/local/stochastic volatility models, and
-hosted production deployment remain separate work; Increment 7 (off-anchor /
-OTC volatility surface coordinates) is implemented on branch
-`vol-surface-otc-coordinates` under
-[D575](#d575--off-anchor--otc-volatility-surface-coordinates-increment-7).
+Remaining limitations: SABR/local/stochastic volatility models and hosted
+production deployment remain separate work. Subsequent increments merged on
+`master` (deployment qualification separate): Increment 7 (off-anchor / OTC
+volatility surface coordinates, PR #563) under
+[D575](#d575--off-anchor--otc-volatility-surface-coordinates-increment-7), and
+Increment 8 Slices 8B–8D (extrinsic gas storage, thermal tolling, and battery
+storage; PRs #564, #572, #573) under
+[D576](#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
+[D577](#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c)
+and
+[D579](#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d).
 
 ## D560 — Bounded trading and reference visibility, single-pass lifecycle authorization and per-trade futures margin discovery
 
@@ -15197,8 +15240,8 @@ custom renderers and headline collection remain future work. See
 ## D570 — Core and product modules: one host contract, one schema and Stage 0 boundary guards
 
 Status: owner direction, 2026-12-07; Stage 0 merged on `master` in PR #543 /
-#554, Stage 1 Power pilot implemented on branch
-`feat/core-product-modules-stage1-power`; Stages 2–6 remain pending and
+#554, Stage 1 Power pilot merged on `master` in PR #557 (2026-12-14; deployment
+qualification remains separate); Stages 2–6 remain pending and
 unimplemented. Supersedes the non-goal of separate assemblies at Stage 6 in
 [product scope and desks](superpowers/specs/2026-11-27-product-scope-and-desks-design.md).
 
@@ -15245,10 +15288,9 @@ Adopts Approach B of
   frozen in `docs/module-ownership.json`.
 - **Delivery order (updated by owner on 2026-12-07).** Stage 0 (Record and
   guard, merged on `master` in PR #543 / #554) -> Stage 1 (`power` pilot, moved
-  first ahead of remaining ISO slices; implemented on branch
-  `feat/core-product-modules-stage1-power`) -> Stage 2 (`lng`) -> Stage 3
-  (`crude`, ahead of remaining F5–F11 landed-cost work; F1–F4 already landed in
-  migrations `0492`, `0522` and `0532`) -> Stage 4 (Installation activation and
+  first ahead of remaining ISO slices; merged on `master` in PR #557) -> Stage 2 (`lng`) -> Stage 3
+  (`crude`, ahead of remaining F6–F11 landed-cost work; F1–F5 already landed in
+  migrations `0492`, `0522`, `0532`, `0536` and `0537`) -> Stage 4 (Installation activation and
   with-trades startup enforcement) -> Stage 5 (`gas`) -> Stage 6 (separate
   `.csproj` assemblies and outside-repo module support only when an external
   consumer needs one, amending D405).
@@ -15273,7 +15315,7 @@ Stage 0 checks in `docs/module-ownership.json`,
   new shared-table product columns/FKs or shared SQL function module branches
   are admitted.
 
-Stage 1 (`feat/core-product-modules-stage1-power`) introduces the Core backend
+Stage 1 (merged on `master` in PR #557) introduces the Core backend
 registry (`src/OpenEtrm.Api/Modules/`, `src/OpenEtrm.MarketData/HostMarketDataModules.cs`)
 and Core web registries (`web/src/product-modules.ts`, `web/src/host-*.ts`)
 with deterministic ordinal ordering and duplicate refusal, extracts all 10 Power
@@ -15405,7 +15447,7 @@ and attested bundle through `.github/workflows/ci.yml`, and installed
 
 ## D573 — Operational landed-cost workspace components and assistant parity (F5)
 
-Status: implemented on branch `crude-parcel-cost-f5`, pending integration (2026-12-08).
+Status: implemented 2026-12-08 on branch `crude-parcel-cost-f5`; merged to `master` in PR #565 (2026-12-09). Deployment qualification remains separate.
 Additive migrations `0536_crude_parcel_cost_workspace.sql` (`-- module: crude`) and
 `0537_crude_parcels_assistant_page.sql` (`-- module: core`).
 
@@ -15586,10 +15628,10 @@ Rejected:
 
 ## D575 — Off-anchor / OTC volatility surface coordinates (Increment 7)
 
-Implemented on branch `vol-surface-otc-coordinates` (Increment 7 of
+Status: merged on `master` in PR #563 (2026-12-10; Increment 7 of
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
-migration `0539_vol_surface_otc_coordinates.sql`; pending review, merge and
-deployment). Adds explicit, versioned off-anchor strike interpolation, strike
+migration `0539_vol_surface_otc_coordinates.sql`; deployment qualification
+remains separate). Adds explicit, versioned off-anchor strike interpolation, strike
 extrapolation and strictly same-underlying time interpolation policies on
 volatility surface definitions, pure 30-place `LatticeDecimal` coordinate
 resolution (`VolSurfaceCoordinates`), shared `ConnectedScenario` /
@@ -15708,16 +15750,20 @@ interpolation instead of smooth fitted-model transport.
 Remaining limitations: First-class bookable OTC option trades/instruments
 consuming `VolSurfaceCoordinates` directly on trade booking (currently OTC
 coordinates are exposed through `VolSurfaceCoordinates`, `ConnectedScenario`,
-`POST /api/vol-surfaces/coordinate`, and the Workbench inspector), Increment 8
-Slice 8C (thermal tolling `Side` pricers),
+`POST /api/vol-surfaces/coordinate`, and the Workbench inspector),
 SABR/local/stochastic volatility models, and hosted production deployment
-remain separate work. Increment 8 Slice 8B (extrinsic commercial gas storage) is
-recorded in [D576](#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b).
+remain separate work. Increment 8 Slices 8B–8D are merged on `master` in
+[D576](#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b)
+(PR #564),
+[D577](#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c)
+(PR #572) and
+[D579](#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d)
+(PR #573).
 
 ## D576 — Extrinsic commercial gas storage valuation and policy governance (Increment 8, Slice 8B)
 
 Date: 2026-12-08
-Status: Decided and implemented on branch `gas-storage-extrinsic-8b` (pending review, merge and deployment).
+Status: Decided 2026-12-08 and merged to `master` in PR #564 (2026-12-10). Deployment qualification remains separate.
 Context: D432/D433 established commercial gas storage booking, opening-band
 ratchets, in-kind fuel, terminal inventory bounds and exact deterministic
 intrinsic plan valuation (`GasStorageInstrument`, measure
@@ -15843,7 +15889,7 @@ thermal power tolling) is recorded in
 ## D577 — Extrinsic thermal power tolling valuation and policy governance (Increment 8, Slice 8C)
 
 Date: 2026-12-08
-Status: Decided and implemented on branch `power-tolling-extrinsic-8c` (pending review, merge and deployment).
+Status: Decided 2026-12-08 and merged to `master` in PR #572 (2026-12-14). Deployment qualification remains separate.
 Context: D412 and D417 established versioned thermal generation operating
 facilities (minimum/maximum output, ramp up/down rates, startup/shutdown output
 caps, minimum up/down times, startup lead notice, start budgets, guaranteed vs.
@@ -16005,13 +16051,15 @@ degradation / ancillary co-optimization, explicit correlation-shock axes in
 `RiskEngine`, multi-curve / smile-surface non-ATM tolling dynamics, and hosted
 production deployment remain separate work.
 The battery stochastic dispatch optimization and linear cycling degradation
-portion is now decided and implemented locally in
-[D579](#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d).
+portion is merged on `master` in PR #573 under
+[D579](#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d)
+(deployment qualification remains separate).
 
 
 ## D578 — Documentation statement check for application pull requests
 
-Implemented on this pull request's branch; not yet merged or a required check.
+Status: merged on `master` in PR #566 (2026-12-09); branch-protection
+enforcement remains a maintainer choice.
 The "Documentation in every pull request" rule in `AGENTS.md` was reviewed by
 hand only, and application changes merged without their documentation, which
 then needed a separate reconcile pull request. A fast Documentation workflow
@@ -16046,10 +16094,10 @@ adds it to branch protection.
 
 ## D579 — Extrinsic battery storage optimization, cycling degradation and policy governance (Increment 8, Slice 8D)
 
-Status: implemented on branch `battery-storage-extrinsic-8d` (builds on
-`power-tolling-extrinsic-8c` / D577; pending review, merge, and deployment).
-Migration `0543_battery_extrinsic_valuation.sql` (`-- module: power`, provisional
-until release numbering) is purely additive on top of `0542`.
+Status: merged on `master` in PR #573 (2026-12-14, building on D577 / PR #572;
+deployment qualification remains separate).
+Migration `0543_battery_extrinsic_valuation.sql` (`-- module: power`) is purely
+additive on top of `0542`.
 
 Context: D412 and D417 delivered booked battery operating rights
 (`BatteryOperatingPlans`, `OperatingRightInstrument`,
@@ -16263,8 +16311,8 @@ owner's request, extending D556 and D557.
 ## D581 — Scheduled ISO component LMP collection through the fenced power collector
 
 Date: 2026-12-10
-Status: implemented on branch `claude/project-thread-40gc6j` (migration
-`0544_iso_component_collection.sql`); pending review, merge and deployment.
+Status: implemented on branch `claude/iso-component-collection` (migration
+`0546_iso_component_collection.sql`); pending review, merge and deployment.
 Context: D548 stores multi-component LMPs (`power_data.component_prices`) for
 the ISO FTR, ARR and virtuals screens, but only through retained-file imports by
 a person with `ImportObservations`. The `--collect-power` worker already
@@ -16297,12 +16345,8 @@ Decision:
   and the SHA-256 digest of the submitted rows.
 Consequences:
 - No existing function, table or stored row changes; the migration is additive
-  (upgrade path D541: apply 0544; nothing to convert). No source, link or
+  (upgrade path D541: apply 0546; nothing to convert). No source, link or
   schedule is seeded.
-- The migration was written as `0541` and renumbered `0544`, content
-  unchanged, when this branch took in `0541`–`0543` from its parent
-  repository. It was never released as `0541`; a disposable database
-  that applied it under that number is recreated, not upgraded.
 - A job of component sources alone is not supported; it keeps at least one
   delivery-price source of its provider.
 - Auction clearing prices are not part of this decision and are still imported
@@ -16310,7 +16354,8 @@ Consequences:
 
 ## D582 — Ephemeral self-hosted VMs for trusted verification jobs
 
-Status: proposed on a pull request branch; not yet merged or operated.
+Status: merged on `master` in PR #584 (2026-12-10); operating self-hosted runners
+remains gated on repository variable `CI_SELF_HOSTED` and host provisioning.
 
 The verification matrix waits 40 to 100 minutes for GitHub-hosted runners while
 its checks take about 45 minutes. D582 lets the repository add capacity without
@@ -16329,10 +16374,8 @@ remaining risks are in [Self-hosted CI runners](ci-runners.md).
 
 ## D584 — Curves-load SQL and API latency optimizations (branch `perf/curves-load-optimization`)
 
-Status: implemented and locally verified on branch
-`perf/curves-load-optimization` (migration
-`0541_curves_load_performance.sql`); PR review, merge, full multi-group CI and
-deployment qualification remain separate gates.
+Status: merged on `master` in PR #562 (2026-12-13, migration
+`0541_curves_load_performance.sql`); deployment qualification remains separate.
 
 End-to-end curves-load requests (`/api/market/dates`, `/api/market/last-closes`,
 `/api/market/curve-shapes`, `/api/workspace/catalog`, `/api/market/evaluate`
@@ -16464,6 +16507,551 @@ round-trip reductions rather than a general production latency SLA. See
 [exact observation reads](exact-observation-reads.md#curves-load-batching-certification-and-operation-finalization-d584),
 [historical context](context.md#curves-load-batching-and-pure-read-finalization-d584)
 and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).
+
+## D585 — A model's tool request may leave out a null member, and refused arguments say what was wrong
+
+Status: implemented on a pull request branch; not yet merged.
+
+Refines the tool input contract of [ai-assistant.md](ai-assistant.md) §7.3 (D177,
+D190, D250). Each tool's schema still states every member as required, with the
+members a view does not take as null. Some providers' models do not keep to
+`required` and leave such members out. Each such request was refused
+`tool_arguments_invalid` with only the fixed text, which does not say which member
+was wrong, so a model repeated the request or gave up.
+
+- **Left-out members.** In a model's request, a member the schema states and the
+  request leaves out is read as that member named null, and an array left out or
+  null as an empty array. Nothing else is filled in: a member the chosen view takes
+  a value for (a view, a mode, a trade's id and instrument type, a curve code, a
+  search text) is still required, and a member the schema does not state is still
+  refused. What a left-out member means is therefore exactly what the schema
+  already says its null or empty value means: a trade's `revision` is the latest,
+  `panelId` the focused panel, a job history's `before` the newest page, a curve
+  draft's `curveId` a new draft, and an empty `bookIds` or `portfolioIds` in the
+  Blotter view no filter on books or portfolios. A request that names every member
+  reads as before.
+- **Scope.** Only the model's request reads this way. A page report's selection,
+  which the browser sends, a walkthrough step and every other input still state
+  each member, and are refused as before when one is missing.
+- **Refusal detail.** A `tool_arguments_invalid` refusal of a request's arguments
+  carries a `detail` beside its code and fixed text: which member was wrong and
+  what it takes, such as the values of a choice or the range of a number. The
+  Blotter view's refusal of `instrumentType` says which view takes it and how to
+  group by it. A detail is fixed wording about the tool's schema. It never repeats
+  a value the request held, and it names a member the schema does not state only
+  when that name is a plain identifier of at most 64 characters. The refused step
+  keeps no input, as before, and every other refusal carries only its code and
+  fixed text.
+
+No permission, operation, schema or financial behavior changes, and no stored
+record is converted: a stored step keeps the request as the model sent it.
+
+Remaining limits: a model that leaves out a member with a stated null meaning
+gets that meaning without having named it, where before it was asked again; the
+detail is English only; nested inputs (a walkthrough's steps, a page operation's
+`inputJson` body) are read as before.
+
+## D587 — A sensitivity report's values may be pivoted by two of their dimensions and are never added
+
+Status: implemented on a pull request branch; not yet merged.
+
+The shared risk report widget lists a sensitivity report's values one factor,
+book and measure to a row. Reading one curve across its delivery months, or one
+book across curves, meant scanning that list. The widget now also shows a pivot
+of the value on screen (delta, gamma, up or down P&L) arranged by two of five
+dimensions the report already states: curve, delivery period, book, measure and
+shocked factor.
+
+The pivot is presentation of server values under the widget's existing rule
+(D289, [Risk workspace](risk-workspace.md)): independent shocks overlap and
+have no browser-computed total. It therefore rearranges and never adds. A cell
+that several values fall in lists each with what tells it apart; there is no
+total row, column or cell; values in unlike units or currencies stay separate
+and state their own.
+
+Nothing is inferred to place a value:
+
+- a curve is the factor's one curve code; its name is taken from the factors'
+  labels only when they all give the same one, and the code is shown otherwise;
+- a delivery period is the contract's stated dates, or a delivery bucket's own
+  from and to; a whole-curve shock, a selection of points and a factor of an
+  unknown shape each have a heading of their own and are never placed in a
+  period;
+- books and measures are distinguished by identity.
+
+One dimension on both axes, a report whose shocks move no book measure, an
+unreadable delivery date, or a factor that names no single curve makes the
+pivot unavailable with that reason; the rest of the report is unaffected. The
+pivot covers curve shocks only. Volatility and FX shocks keep their own
+sections, and joint, statistical, running and unavailable reports have none.
+
+The pivot logic is `web/src/risk-pivot.ts` and its drawing
+`web/src/risk-pivot-view.ts`. It adds no backend operation, table, setting or
+stored state, and changes no report.
+
+## D595 — A forward-curve file publishes through the direct point producer
+
+Firms keep forward curves in spreadsheets and end-of-day files, and entering
+hundreds of points one at a time was the only way in. A file of curve code,
+delivery period and value (`forward_curve_marks_csv_v1`) now publishes many
+direct points of one exact source at one business instant.
+
+The file adds no market-data writer, table or migration. The backend parses it,
+resolves each row to exactly one publishable point through the existing point
+setup, and calls the ordinary producer (`manual_final_direct_point_trader_mark_v1`)
+for each row, so authority, predecessors, corrections, acknowledgements and
+receipts are unchanged. Review previews every row under rollback; record is
+atomic for the file, so a refused row publishes nothing. Row operations derive
+from the import operation and the point's key, so a retry returns first outcomes
+(D238) and a changed value under the same import is a conflict, not an overwrite.
+
+Every row is checked and every error is reported against its file line and
+column. Points must be live at the value instant. The format infers nothing: a
+missing value, ambiguous point, quoted or formatted number or repeated key is an
+error. Native .xlsx parsing is not added; spreadsheet rows are pasted as tab
+separated text, so no new dependency is needed. The [contract](point-trader-marks.md#forward-curve-file-import-d595)
+records the format and limits.
+
+## D597 — Reuse migrated databases within a verification job
+
+Implemented on this branch. D571 continues to give each lane a separate
+checkout because builds write to the source tree. One invocation of the runner
+can share a stopped PostgreSQL template across those checkouts. The first
+compatible check runs its complete migration sequence and upgrade probes,
+stops its server and publishes a copy before fixture loading. A per-template
+lock serializes preparation. Only a completed copy becomes visible. Consumers
+copy the files into their own private directories and start their own servers.
+
+Native and preview probes differ. Even standard previews exercise different
+retained inputs with and without fixing frames. Keep these templates separate
+and run customized upgrade chains independently after any proven common
+prefix. Lifecycle hooks need the live database starting at 0262. Enforce
+that boundary on every run and share a separate template through 0261.
+Each job owns its templates
+for its lifetime, avoiding cross-run provenance and PostgreSQL portability
+requirements. [The tools guide](../tools/README.md#migrated-database-copies)
+describes eligibility and cleanup.
+
+Schedule lifecycle actions and delivery as separate jobs so that each still
+uses at most two lanes on a runner. Keep the complete local group and require
+the two jobs to cover it exactly once.
+
+Managed verification invokes compiled checks without another build. Frontend
+test files use two workers after a single build. Release packaging waits for
+both the web build and the ordered API and worker builds. This preserves the
+existing verification groups, failure requirements and publication controls.
+
+## D599 — Operational landed-cost qualification and recovery (F6)
+
+Implemented on the F6 branch, pending integration (2026-12-14). No migration
+or accounting policy changes. [The cost contract](crude-parcel-cost.md#f6-operational-cost-phase-qualification-d599)
+covers CP01–CP26 for the operational phase through F5 (PR #565).
+
+- Reconcile an uncertain cost command with the owner, operation ID and working
+  date saved on the original request. Historical views disable status checks
+  and retries. Returning to current knowledge preserves the pending request.
+  Withdrawing book coverage stops new statement retention. Existing statements
+  remain readable under current authority.
+- Keep the parcel state version from migration 0485 independent of enrollment.
+  Changing its digest would invalidate existing determinations (D541).
+  Enrollment advances `costStructure.constraintRevision`. Migration 0492
+  rejects incompatible proposals, and an outdated parcel version still fails.
+  The unique index `crude_freight_revisions_actual_doc_key_uidx` prevents reuse
+  of an actual freight line across supplier and document revisions.
+- Run SQL, browser and populated upgrade checks in the physical group.
+  Use a separate clean fixture for concurrent requests and dated assistant
+  operations. Upgrade from 0491 through all later migrations, comparing the
+  trade ledger, parcel history, fixed and indexed balances, command outcomes
+  and earlier knowledge views. No parcel may enroll automatically.
+
+F7–F11 still own accruals, matching, journals, inventory measurement and
+financial close. Live book activation requires separate approval.
+
+## D602 — A recorded close reads a source it could not pin under the selected context
+
+Status: implemented on a pull request branch; not yet merged.
+
+A recorded close lists the definition revisions it pins observations or curve
+members from (`register_market_close`), and an inline read at the close refuses a
+source the close does not list (`market_inputs_missing`). A sealed definition
+revision that defines no series and no curve members has nothing a close could
+pin. ISO transmission rights valued by `mark_to_auction_nodal_v1`, and ISO
+virtuals, financial transmission right options and auction revenue rights booked
+against such a revision, read their marks from the ISO tables under the
+knowledge cutoff. No close ever lists that revision, so every risk report at a
+close refused the books that hold them.
+
+`MarketInputSelection.Resolve` now reads a source absent from the close's matrix
+when the sealed revision, as the reader sees it, applies on the close's business
+date and defines no series and no curve members. It reads that revision at the
+close's instant and business date under the selected context, with no pins and
+no curve members; the projected frame carries neither the close's attestation
+nor its source matrix. The selected context's cutoff, not the close's capture
+time, bounds what the ISO reads see, so the same close can value these holdings
+differently under later knowledge, as every working read does. Nothing is
+borrowed from another close, and no price is filled in.
+
+A revision that defines series or curve members, or does not apply on the
+close's day, and is absent from the close still refuses with
+`market_inputs_missing`. A retained execution (`requirePinned`) still refuses
+any source its close does not list, so background risk jobs over such holdings
+remain unsupported until their retained inputs record the source, and an inline
+report and a background run of the same close can differ in coverage.
+
+## D603 — Remittance instructions with second-person approval on counterparty documents
+
+Status: implemented and locally verified on branch `feat/remittance-instructions`
+(migrations `0547_settlement_remittance_instructions.sql` and
+`0548_gas_document_remittance.sql`), pending review in PR #625. They were
+renumbered from 0545–0546 after #626 took 0545 and #624 took 0546. The owner chose the key, legal
+entity and currency, on 2026-12-16.
+
+The second slice of P46 Phase B, over D523. The design's policy 6 requires that a
+change of remittance instructions take effect only after a different person
+approves it. The [contract](settlement-documents.md#remittance-instructions) states
+the operations, refusals and screens.
+
+**Record.** `desk.remittance_instructions` holds effective-dated revisions keyed by
+legal entity, reference catalog and currency code: 1 to 8 printed lines and evidence.
+Each pins, as evidence, the legal entity's current revision and the exact currency
+revision it was proposed under. `desk.remittance_instruction_decisions` holds at most
+one decision per proposal, `approved` or `rejected`, with its evidence. Both are
+immutable.
+
+**Two people.** A proposal is a new revision against the expected head, refused while
+the head awaits its decision. Only a person other than the proposer approves; the
+proposer may reject, which withdraws the proposal. The operation checks this and a
+trigger on the decisions table refuses a self-approval or a non-human decider
+however the row is written. Proposing and deciding are a human's own requests: an
+agent's delegated request and a scheduled run are refused, because an approval by
+the proposer's agent would be the proposer's.
+
+**Printing.** The assembly prints the approved revision of the document's legal
+entity and currency with the latest effective instant at or before the document's
+effective time, then the highest revision, among the revisions and approvals known to
+the issue's context. Nothing falls back to an unapproved revision or another
+currency: without one in force the issue is refused with
+`settlement_remittance_required`. A consequence: a correction backdated before the
+approved revision it corrects prints only on documents dated before that revision,
+so a correction must be effective at or after it. On the owner's direction
+(2026-12-16) the directory marks, per legal entity and currency, the approved revision
+in force now (latest effective at or before the current instant, then the highest
+revision), and the screen shows it, so a correction that does not print is visible.
+Such a proposal is not refused. The digest binds the printed revision, so an
+approval between preview and issue makes the review stale. The conservation trigger
+requires a new document to print approved instructions of its own entity and
+currency, in force at its effective time and approved before the document was
+published; a foreign key ties the document's entity and currency to the printed
+revision's.
+
+**Layout v2; layout v1 retained.** New documents are
+`counterparty_document_layout_v2`, with a `remittance_id` column. Documents issued
+before migration 0548 keep `counterparty_document_layout_v1`, their digest and no
+instructions: they are retained evidence (D541: an issued document keeps its recorded
+layout) and are not converted. The layout v1 digest function is removed with its
+last writer, and the conservation trigger admits only layout v2, so nothing issues
+layout v1 again. The one document read returns either layout as recorded, with
+`remittance` null for layout v1. Layout v1 is therefore not an earlier implementation
+D541 must list: no code path produces or prices it, and reading a retained document
+is the current reader's ordinary work.
+
+**Authority.** Migration 0547 adds `ManageRemittanceDetails` in a new opt-in
+`remittance_administrator` role with the D444/D460 human trade-reader prerequisites.
+No principal receives it and no other role holds the permission.
+
+**Module ownership.** The remittance records, operations, digest and document column
+are core (0547): instructions belong to a legal entity and currency, not a product.
+The four functions that assemble, issue, check and read gas documents read gas trade
+bills only, so 0548 declares them gas-owned (`docs/module-ownership.json`) and
+replaces them as a gas migration, as Power's PPA functions are declared. The core
+preview and read now call those gas functions, which replaces three recorded core
+exceptions with two in the D570 baseline. Moving them behind a core contribution
+interface is D570's Gas stage, not this change.
+
+**Transition.** Migrations 0547 and 0548 apply together, directly after 0546 (ISO component collection) with
+no intermediate stop, and convert no stored data. It is a breaking change for issuing: from it, issuing a
+counterparty document is refused with `settlement_remittance_required` until two
+people with the new role have proposed and approved instructions for the legal
+entity and currency. Documents already issued are unchanged and read as before, with
+`remittance` null. The [pilot operations guide](hosted-pilot.md#remittance-instructions-on-counterparty-documents-d603-migrations-05470548)
+records the steps. Returning to an earlier release needs the backup taken before the
+upgrade.
+
+Rejected:
+
+- Keying instructions by series, agreement or counterparty, or folding them into
+  the legal entity's billing details. The owner chose legal entity and currency: an
+  entity paid in several currencies prints a different account for each.
+- A single editor with an audit trail, and approval by the proposer's agent or a
+  scheduled run. The control exists because one person's change can redirect
+  payment.
+- Converting layout v1 documents or printing current instructions on them. They were
+  issued without instructions, and a printout must show what was issued.
+
+Remaining work: the refusal of agents' delegated requests and scheduled runs is
+checked in the database, not over HTTP, and the human-request rule's scheduled-run
+clause is not exercised apart from a run's permission scope, which denies it first; no populated upgrade check runs across 0547–0548 (they convert
+nothing); remittance instructions are not in the assistant catalog, and a document
+read added to it must omit them.
+
+## D600 — Measured commercial gas storage and reviewed monthly settlement
+
+The statement belongs to a booked storage entitlement. Persist each report
+against its exact D432 plan and gas days. A valid measured breach is evidence.
+Keep it visible and block settlement until the operator supplies a reconciled
+revision. A plan variance alone can reflect genuine operating decisions.
+
+Under `gas_storage_monthly_exact_v1` the caller confirms the signed, undiscounted
+amount in contract currency. Each posting binds a single statement revision and
+a delivery month. Correcting a statement leaves existing obligations in force
+until a separately authorized review posts the difference. This preserves both
+the known obligation at an earlier cutoff and the sum of subsequent adjustments.
+There is no inferred payment, accounting policy or shared facility allocation.
+See [the storage contract](gas-storage-contract.md#recorded-actuals-and-settlement).
+
+## D601 — Service-fee volumetric gas storage statements and Workbench activity UI
+
+Standard leased gas storage agreements settle monthly service fees (capacity,
+injection and withdrawal charges) with the storage operator while commodity gas
+cash settles separately on physical purchase and sale trades. Bundled or virtual
+storage contracts settle commodity cash and fees together on one statement.
+
+Migration `0551_gas_storage_service_fee_settlement.sql` adds the explicit
+volumetric statement convention `gas_storage_volume_statement_v1` (daily
+`injectionPrice` and `withdrawalPrice` must be `null`; supplied commodity prices
+are refused with `gas_storage_statement` rather than silently dropped) and the
+paired fee-only monthly settlement convention `gas_storage_monthly_service_fees_v1`
+(enforcing `commodity = 0` and `net = injection_charge + withdrawal_charge + capacity_charge`
+at both table CHECK and function level). Each convention pairs 1-to-1 with its
+statement basis and is locked contract-wide across all actuals revisions and
+delivery months (`gas_storage_settlement_convention`) to prevent mixed-basis
+contracts or settlement review deadlocks.
+
+API responses (`/gas-storage/reconcile` and `/gas-storage/activity`) retain exact
+decimal strings alongside backend-formatted money display strings via
+`DealAmountFormats`. The presentation-only Workbench panel
+(`web/src/gas-storage-activity.ts`, `web/src/gas-storage-activity-model.ts`)
+supports statement paste preview, immutable actuals recording, monthly settlement
+review with `requiresReview` alerts, signed prior-period adjustment history and
+`PendingCommand` remount recovery.
+
+## D606 — Started-term commercial gas storage valuation, rolling re-optimization and D603 capacity handoff
+
+Once a booked gas storage contract reaches its first gas day (`valuationAt >= days[0].starts_at`),
+`GasStorageInTerm.Slice` partitions the contract into four explicit regions:
+
+1. **Completed gas days** (`ends_at <= valuationAt`): reconciled strictly against
+   the latest D375-visible D600 operator actuals head (`security.read_gas_storage_actuals_heads`,
+   granted to `openetrm_runtime` and `openetrm_risk_worker` with volumetric fields
+   only). Missing coverage refuses with `gas_storage_actuals_missing`; any
+   opening, balance, fuel, direction, ratchet, capacity, terminal or trailing
+   future-day exception refuses fail-closed with `gas_storage_actuals_breach` —
+   never falling back to planned flows.
+2. **In-progress gas day** (`starts_at <= valuationAt < ends_at`): locked from
+   the active plan revision using exact rational movement (`GasStoragePlans.Movement`);
+   missing plans refuse with `gas_storage_plan` and flows rendered inadmissible
+   by actual closing inventory refuse with `gas_storage_in_term_plan_breach`.
+3. **Uncompleted payment months (D603 capacity handoff)**: remaining monthly
+   capacity charges derive from all uncompleted gas days (`days[completedCount..]`)
+   rather than strictly forward days, so a delivery month's capacity fee leaves
+   forward PV at the exact instant (`ends_at <= valuationAt`) that month becomes
+   settleable in D600 — preventing both 24-hour month-end drops and double-counting.
+   Posted monthly settlements remain separate from unrealized forward PV.
+4. **Strictly forward gas days** (`starts_at > valuationAt`): sliced into
+   `GasStorageInstrument` (plan mode) and `GasStorageExtrinsicInstrument` (all
+   three D576 stochastic models, projecting validated full-term `explicit_matrix_v1`
+   CSO correlation pairs onto the remaining delivery months' principal submatrix
+   via `GasStorageInTerm.ProjectPolicyForRemainingTerm`).
+
+Migration `0552_gas_storage_in_term_valuation_and_plans.sql` adds a nullable
+`actual_revision` foreign key on `trading.gas_storage_plans` and extends
+`security.record_gas_storage_plan` with explicit convention
+`gas_storage_in_term_plan_v1` (pinning `actualsId` and enforcing verbatim
+immutability of completed days while preserving `gas_storage_started` refusal on
+pre-term `gas_storage_plan_v1`). Both `/gas-storage/proposal` and
+`/gas-storage/propose` optimize remaining forward days from reconciled actual
+inventory and stitch actuals + locked in-progress day + optimal forward days
+for desk review and recording. In `PortfolioValuation`, started-term lifecycle
+unavailability (`gas_storage_matured`, `gas_storage_actuals_missing`,
+`gas_storage_actuals_breach`, `gas_storage_in_term_plan_breach`) participates in
+D220 per-position exclusions so one matured or pending-actuals storage deal never
+blocks portfolio valuation or risk for the rest of the book. Native margin
+continues to require complete futures holdings. A replayed storage exclusion
+must be unique and match the held identity and lifecycle reason at the pinned
+cutoff. Failure of a deterministic forward path does not prevent independent
+optimization of an active stochastic policy.
+
+Shared multi-asset seam: this four-stage operating-horizon partition (completed
+actuals reconciliation, locked in-progress interval, uncompleted fixed-fee
+periods and remaining-horizon state-carried valuation/re-optimization) is kept
+cleanly separated from gas-storage ratchet/fuel physics so future started-term
+consumers (thermal tolling, battery storage, LNG voyages) can extract a proven
+shared operating-horizon abstraction once a second consumer is built.
+
+## D604 — Physical storage facility activity allocations and statement provenance
+
+Shared physical gas storage facilities (`trading.storage_facility_activities`)
+can serve multiple commercial storage contracts (`trading.gas_storage_contracts`)
+explicitly linked to that facility through `desk.facility_trades` and
+`desk.facility_profiles`. Without an explicit multi-contract allocation bridge,
+commercial statements had to be entered manually with no conservation link back
+to metered cavern movements.
+
+Migration `0553_gas_storage_facility_allocations.sql` adds closed, immutable
+native allocation tables (`trading.gas_storage_facility_allocation_plans`,
+`trading.gas_storage_facility_allocations`,
+`trading.gas_storage_facility_allocation_requests`, and
+`trading.gas_storage_actual_facility_sources`) and four guarded functions:
+
+- `security.record_gas_storage_facility_allocations` (requires
+  `RecordFacilityQuantities` + `ReadFacilityQuantities` + `ReadTrades` +
+  `ReadMarketData`, current write context, advisory lock `730849102`, D238
+  replay and same-fact idempotency): allocates a measured physical facility
+  movement across one or more explicitly linked commercial storage contracts
+  matching the facility's exact quantity specification and reference revision,
+  requiring strict gas-day window containment (`d.starts_at <= a.from_at AND
+  a.through_at <= d.ends_at`) and exact multi-contract physical conservation
+  (`SUM(allocated) <= measured`, zero clipping).
+- `security.read_gas_storage_facility_allocations`: D375-visible facility pool
+  read surfacing exact `measured`, `allocated`, `unallocated`, `exceedsMeasured`
+  and `reconciliationRequired` facts when a physical activity is later corrected
+  downward, without ever mutating or clipping prior allocation plans.
+- `security.read_trade_storage_facility_allocations`: own-trade isolated
+  projection requiring only `ReadGasOperations` + `ReadTrades` + `ReadMarketData`
+  (no `ReadFacilityQuantities`) that returns only that trade's own slices and
+  boolean `reconciliationRequired` status — never facility pool totals,
+  unallocated capacity or other counterparties' allocations.
+- `trading.gas_storage_record_actuals` and `security.read_gas_storage_activity`
+  gain optional `facilityAllocationPlanIds` adoption on `statement.days[]` with
+  a composite foreign key to `gas_storage_facility_allocations`, verifying
+  non-superseded plans/activities and exact sum equality (`SUM(allocated) ==
+  reported injection/withdrawal`), while preserving full backward compatibility
+  for manual statements.
+
+Pure domain helper `GasStorageFacilityAllocation` enforces exact conservation
+(`Assess`, `RequireConserving`) and drafts completed-day statements without
+fabricating trailing unallocated days, silently netting simultaneous flows or
+silently rounding non-terminating rational closing balances. API store
+`GasStorageFacilityAllocationStore` exposes `/gas-storage/facility-allocations/{read,record,status,trade}`
+and the presentation-only Workbench panel (`web/src/gas-storage-activity.ts`)
+adds **Load facility allocations**, clearing provenance automatically on manual
+row edits.
+
+## D605 — Commercial gas storage working-gas title bridge to Owned Gas Holdings
+
+Leased or owned commercial gas storage contracts hold working gas whose title
+belongs to the trading book/legal entity and survives lease expiry or valuation
+exclusions. Recording a D600 operator statement alone does not manufacture
+independently owned gas inventory; title movement into and out of
+[Owned Gas Holdings](gas-owned-holdings.md) must remain an explicit, reviewed,
+conservation-enforcing business operation.
+
+Migration `0554_gas_storage_owned_holdings_bridge.sql` extends
+`trading.gas_owned_positions` `origin_policy` to admit
+`'gas_storage_injection_v1'`, adds immutable closed tables
+`trading.gas_storage_owned_transfers` (PK `(catalog_id, instrument_id, ordinal)`
+so one gas day can never double-mint or double-consume stock) and
+`trading.gas_storage_owned_transfer_requests`, and installs guarded functions
+`security.apply_gas_storage_owned_transfer`,
+`security.read_gas_storage_owned_transfers` and
+`security.gas_storage_owned_transfer_status` (requiring
+`ReadGasOwnedHoldings` / `RecordGasOwnedHoldings` alongside `ReadGasOperations`
+and excluding `openetrm_risk_worker`):
+
+- **Admission.** The current account binding for title receipt or dispatch
+  and the loss binding for positive fuel must authorize manual execution at
+  the effective instant. Each transfer retains its exact binding revisions.
+  A newer allocation plan, physical activity or linked quantity revision
+  blocks new transfers and settlements whose statement prefix includes the
+  affected day until the statement is reconciled. Earlier cutoffs and
+  accepted receipts are preserved.
+- **Exact zero-division fuel algebra (`GasStorageOwnedTransfer`):** every
+  transfer verifies a breach-free actuals prefix `0 .. ordinal` against the
+  contract's exact opening, ratchet, capacity, terminal and fuel laws and
+  refuses idle days (`gas_storage_owned_idle_day`). Injections create a
+  `title_receipt` evidence + `owned_stock` lot (`gas_storage_injection_v1`) for
+  exact `net = closing - opening` plus separate `physical_loss` evidence for
+  in-kind injection fuel (`injection - net`). Withdrawals consume a selected
+  compatible lot for exact `delivered = withdrawal` (`physical_delivery` +
+  `'delivery'` consumption) plus separate `physical_loss` evidence and `'loss'`
+  consumption for `fuel = (opening - closing) - withdrawal` — zero division,
+  zero rounding, exact conservation `delivered + fuel == opening - closing`,
+  and strict non-negative available-stock enforcement (`gas_storage_owned_stock_capacity`).
+- **Immutability, reconciled-quantity awareness, and survival:** created
+  working-gas lots use transfer-scoped `source_key`s (preventing manual evidence
+  collision), are immediately live in `security.read_gas_owned_holdings` and
+  survive past commercial storage maturity. Writes consult
+  `trading.gas_owned_positions_current` and `trading.gas_owned_consumptions_current`
+  and D375 reads resolve `trading.gas_owned_position_quantities` /
+  `trading.gas_owned_consumption_quantities` with availability-gated
+  `availableQuantity`. Per-day delta comparison flags `reconciliationRequired = true`
+  when a later statement changes the day's flows or balances or a source
+  in its prefix requires reconciliation. Extending an unchanged prefix leaves
+  existing transfers clear. Storage evidence and the native quantities it
+  established cannot be revised or reused independently. This prevents
+  consuming injection fuel twice. In-place title correction remains open.
+
+API store `GasStorageOwnedBridgeStore` exposes
+`/gas-storage/owned-holdings/{read,preview,apply,status}`, and the
+presentation-only Workbench panel (`web/src/gas-storage-owned-bridge.ts`,
+mounted in `web/src/gas-storage-view.ts`) lets operators inspect compatible
+working-gas accounts/lots, preview exact transfer quantities and record reviewed
+transfers with `PendingCommand` recovery.
+
+## D607 — Document register and a scan gate over the existing content store
+
+Status: R1a implemented on its pull request branch (migration
+`0555_document_register.sql`); pending review, not merged or deployed. The
+[contract](document-register.md) states the operations, refusals, screens and
+the checks actually run; the
+[design](superpowers/specs/2026-12-16-document-repository-design.md) holds the
+remaining increments.
+
+Owner request and selections, 2026-12-16. The application keeps legal papers:
+agreement supporting documents, term sheets and trade confirmation files first,
+received invoices after. Selected: PDF and macro-free packaged word-processor
+and spreadsheet files; a malware scan before anything is stored, by an
+open-source engine in its own container, with every upload refused when it does
+not answer; traders may file term sheets; every download is recorded.
+
+Decided.
+
+- `desk.documents` remains the one content store, extending D507's storage
+  selection from received documents to every kind. A revisioned document record
+  above it holds a closed kind, title, document date, status and typed
+  exact-version links to an agreement, admitted trades or a confirmation.
+  Agreement files are listed from their agreement revisions and are not copied.
+- A revision takes effect when it is recorded. No effective time is entered.
+- The same fact is the kind, the content and the set of things linked, compared
+  by identity among documents still filed against them (D238).
+- Every write to the store, the agreement upload included, needs a clean scan
+  receipt for the exact bytes in the same transaction. The database enforces the
+  binding and relies on the API process for the verdict. A later detection
+  warns and needs the reader's acknowledgement; it never withholds evidence.
+- Authority is per kind, every operation is a person's, and shared content is
+  reached only through an authorized record. The agreements directory no longer
+  gives a filename or digest to a reader who cannot download, and
+  `POST /api/desk/document` is removed in favour of one recorded download path.
+- D507's interim controls apply to every kind: documents are kept and no delete
+  operation is built.
+
+Delivered in parts. R1a is PDF only; office formats are R1b, with their own
+validator, cases and review.
+
+Transition (D541). The scanner service is a prerequisite: from the release that
+carries this change an agreement PDF cannot be uploaded until it answers. The
+affected interfaces and operator steps are in the
+[pilot operations guide](hosted-pilot.md). No stored data changes. Supported
+starting releases and recovery steps are not yet stated.
+
+Rejected: a second store or an object store now; a table per kind; untyped
+metadata; moving agreement files; an entered effective time; full-text search;
+email, macro-enabled and legacy office formats; storing a file before its scan;
+blocking a download on a later detection; a rendered copy of an issued document
+at issue.
+
+Remaining with the owner and counsel: retention periods, legal hold, disposal,
+redaction and backup retention.
 
 ## D608 — Translated P&L across knowledge cutoffs: measured fee lines, cash recognized at both endpoints and corrected opening rates
 

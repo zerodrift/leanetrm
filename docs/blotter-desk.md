@@ -158,7 +158,12 @@ unvaluable position failed the whole Blotter read, for example with
   inputs. Invalid source matrices and authorization failures still fail the read.
 - Sensitivity and stress runs can exclude supported position-specific price
   failures and list them in the run bar. A whole required source missing from
-  the selected close still refuses the risk scope. Historical, parametric and
+  the selected close still refuses the risk scope. A source that defines no
+  series and no curve members has nothing for a close to pin, so no close lists
+  it; an inline report reads it at the close's instant under the selected
+  context's knowledge cutoff instead, while a background run of the same close
+  still refuses it, so the two can differ in coverage (D602).
+  Historical, parametric and
   Monte Carlo portfolio figures also require complete portfolio coverage.
 - A PPA booked under other reference or definition versions than the close
   is listed as **Not valued** · "Booked under other reference data versions",
@@ -167,6 +172,11 @@ unvaluable position failed the whole Blotter read, for example with
 - A PPA whose delivery the selected market data has no price for is listed as **Not valued** ·
   "No price for part of its delivery at this close", and the other positions of the
   read are valued as without it (D252).
+- A PPA's terms name each side's delivery location, price curve and fixed-price
+  currency and unit, and state side and quantity kinds in words. The names come
+  with the trade's own read (`termNames` of `/api/ppa/editor`), from the terms'
+  exact reference and definition revisions, so opening the terms reads no
+  catalog. A code that read does not name is shown in words.
 
 ## Desk layout
 
@@ -256,7 +266,8 @@ project practice, there is no migration. Views saved in the earlier format show
 as unavailable and must be saved again (designer's call).
 
 Live corrections (D188) refresh the tiles, charts, sparklines and rows through
-the existing refresh path, and clear a risk run with a note, as today.
+the existing refresh path, and clear a risk run with a note, as today. Updates
+from the server (D317) do the same on the working Blotter.
 
 ## Side panel
 
@@ -313,7 +324,9 @@ Decided by the owner:
 - A position moved by more than one shocked factor shows **n shocks**, and the
   panel lists each factor's result. The table never sums across factors.
 - Changing the close, context or book scope clears the run with a note, as the
-  current generation checks do.
+  current generation checks do. A run still being calculated is stopped, and the
+  note says that it did not finish. After an update from the server or a live
+  correction an open report keeps that run's setup, so that it can be run again.
 - **Shock every held contract** selects the catalog's `contract` scenario
   targets for held contracts. With **Shock each target by its curve's default
   shock** selected, a target whose curves state a default at the read's close
@@ -356,25 +369,34 @@ read trades.
 
 ## Visual system
 
-- One dark theme (D383): a navy page, raised
-  surfaces, light text, a blue accent and the brand's light-blue and amber
-  pair. Every colour is a token in the `:root` block of `web/src/app.css`; no
-  other rule states one.
-- Charts take a fixed categorical order of blue, orange, green, violet,
-  magenta and yellow, validated on the card surface (each 3:1 or better on it;
-  worst adjacent pair normal-vision ΔE 16.3, CVD ΔE 10.1).
-- Commodity identity: power `#5893ee`, gas `#e26d28`, the first two of that
-  order. This pair passes the palette validator on the card surface
-  (normal-vision ΔE 30.2, CVD ΔE 26.9). Gas is the
+Use **Theme** beside the page heading to switch among three free themes.
+Daybreak Grid starts in dark mode. Foundry Daybreak starts in light mode and
+Energy Grid in dark mode. Choose **Light** or **Dark** to change the current
+theme’s mode. Changing appearance leaves the screen, filters and draft inputs
+in place. The Blotter and trade detail windows follow the parent workspace
+on the same origin.
+
+The theme and each mode are stored under `leanetrm.appearance.v1` in browser
+local storage. This choice is shared by users of that browser profile on the
+same site. It does not travel with the account. If storage is blocked, the
+current window keeps the choice until reload. No trade or account data goes
+in this preference.
+
+- Shared components use the base tokens in `web/src/app.css` and the palette
+  overrides in `web/src/appearance.css` (D383, amended).
+- Charts retain categorical order (blue, orange, green, violet, magenta,
+  yellow) with mode-specific contrast. The heatmap retains its calibrated
+  scale and label inks. Changing theme repaints charts from their existing data.
+- Power and gas use the first two series roles. Gas is the
   commodity codes `gas` and `test_gas`, power `electricity` and `test_power`:
   the explicit energy codes of the imported reference catalog and those of the
   synthetic one. Any other commodity takes the next palette color in code
   order, and marks always name the commodity too.
-- Polarity: gains `#00a17d`, losses `#f45a51` (CVD ΔE 9.6). Signs and bar
+- Polarity uses separate gain and loss roles. Signs and bar
   direction are always shown, and text that carries a gain or a loss uses the
-  lighter ink steps, above 6:1 on every surface.
+  corresponding ink steps, above 6:1 on every surface.
 - Tables use tabular figures; summary values are larger and semibold.
-- Full charts use the shared ECharts component with one shared theme.
+- Full charts use the shared ECharts component with shared theme tokens.
   Sparklines and small bars are inline SVG from a shared helper that preserves
   gaps and shows exact strings in tooltips.
 
