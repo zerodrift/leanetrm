@@ -16,6 +16,7 @@ import threading
 import time
 from urllib.request import urlopen
 from uuid import uuid4
+from check_schema import preview_kind, start_cluster
 from preview_fixture import fixture
 from owned_process import stop_owned_group
 from preview_diagnostics import print_failure_identifiers
@@ -125,6 +126,7 @@ def main():
     parser.add_argument('--gas-operations-check',action='store_true',help='Qualify manual gas requests, acknowledgments and imbalance transfers')
     parser.add_argument('--gas-billing-check',action='store_true',help='Qualify final daily gas cash and retained corrections')
     parser.add_argument('--settlement-statements-check',action='store_true',help='Qualify settlement terms and counterparty statements over issued gas bills')
+    parser.add_argument('--document-register-check',action='store_true',help='Qualify the document routes and the scan gate with the scanner stand-in')
     parser.add_argument('--gas-billing-benchmark',action='store_true',help='Measure 7,440 synthetic billing candidates and a separate four-child execution sample')
     parser.add_argument('--curve-marks-check',action='store_true',help='Qualify atomic curve mark batches and certified market history')
     parser.add_argument('--gas-swing-workload-check',action='store_true',help='Measure the marked seasonal and annual swing through booking and leased risk jobs')
@@ -383,7 +385,7 @@ def main():
     if args.gas_quantity_benchmark: args.gas_daily_quantity_check=True
     if args.with_gas_operations_demo: args.with_gas_basis_demo=True
     if args.gas_billing_benchmark: args.gas_billing_check=True
-    if args.gas_billing_check or args.gas_operations_check or args.settlement_statements_check: args.physical_gas_check=True
+    if args.gas_billing_check or args.gas_operations_check or args.settlement_statements_check or args.document_register_check: args.physical_gas_check=True
     if args.gas_in_term_check and args.gas_indexed_check: parser.error('--gas-in-term-check and --gas-indexed-check use different fixtures; run them separately')
     if args.gas_charges_check:
         compatible = {'gas_charges_check', 'gas_composition_check', 'gas_pricing_check', 'gas_exercise_check', 'browser_check'}
@@ -419,7 +421,7 @@ def main():
     if args.authoring_browser_suite and not(args.browser_check and args.custom_curves_check):
         parser.error('--authoring-browser-suite requires --custom-curves-check or --price-authoring-check, and --browser-check')
     if args.lifecycle_swap_browser_check and not args.browser_check: parser.error('--lifecycle-swap-browser-check requires --browser-check and --browser')
-    fixing_frames=args.lifecycle_swap_browser_check or args.price_authoring_check or args.gas_operations_check or args.gas_billing_check or args.settlement_statements_check or gas_demo or args.physical_crude_check or args.lng_cargo_check or args.crude_lifecycle_check or args.with_gas_quantity_dates or args.gas_amendments_check or args.gas_indexed_check or args.gas_daily_quantity_check or args.gas_delivery_quantity_check or args.gas_imbalance_check or args.gas_charges_check or args.gas_pricing_check or args.gas_exercise_check or args.gas_swing_check or args.gas_swing_workload_check or args.facility_quantity_check or args.factor_swap_check or args.scheduled_swap_check or args.index_fixing_check or args.swap_risk_holdings_check or args.side_observation_check or args.close_out_drafts_check
+    fixing_frames=args.lifecycle_swap_browser_check or args.price_authoring_check or args.gas_operations_check or args.gas_billing_check or args.settlement_statements_check or args.document_register_check or gas_demo or args.physical_crude_check or args.lng_cargo_check or args.crude_lifecycle_check or args.with_gas_quantity_dates or args.gas_amendments_check or args.gas_indexed_check or args.gas_daily_quantity_check or args.gas_delivery_quantity_check or args.gas_imbalance_check or args.gas_charges_check or args.gas_pricing_check or args.gas_exercise_check or args.gas_swing_check or args.gas_swing_workload_check or args.facility_quantity_check or args.factor_swap_check or args.scheduled_swap_check or args.index_fixing_check or args.swap_risk_holdings_check or args.side_observation_check or args.close_out_drafts_check
 
     if (args.blotter_stream_benchmark or args.blotter_stage_benchmark or args.blotter_option_benchmark) and (args.output is None or args.output.resolve().is_relative_to(ROOT)):
         parser.error('Blotter benchmarks require an --output file outside the repository')
@@ -548,18 +550,6 @@ def main():
             with os.fdopen(os.open(temporary/name,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'wb') as key_file:
                 key_file.write(secrets.token_bytes(32))
             credential_keys[variable]=str(temporary/name)
-        initialized=run([bins['initdb'],'-D',data,'--auth-local=trust','--auth-host=reject','--encoding=UTF8','--locale=C','--no-instructions','--username=preview_owner'])
-        if initialized.returncode:
-            raise RuntimeError(initialized.stderr)
-        startup_attempted=True
-        safe_to_remove=False
-        diagnostics=['-c','log_min_duration_statement=0','-c','log_line_prefix=%u %p '] if args.market_dates_reads_check or args.custom_curves_check else []
-        if args.scheduler_check:
-            diagnostics=['-c','log_min_duration_statement=1000','-c','log_line_prefix=%u %p %e ']
-        started_result=run([bins['pg_ctl'],'-D',data,'-w','-t','15','-l',temporary/'postgres.log','-o',shlex.join(['-k',str(temporary),'-h','','-p','55439','-c','track_commit_timestamp=on','-c','track_activity_query_size=16384',*diagnostics]),'start'])
-        if started_result.returncode:
-            raise RuntimeError(started_result.stderr)
-        started=True
         psql=[bins['psql'],'-X','-h',temporary,'-p','55439','-U','preview_owner','-d','postgres','-qAt','-v','ON_ERROR_STOP=1']
         transport=None
         def raw_query(sql):
@@ -570,8 +560,90 @@ def main():
             result=raw_query(transport.prepare(sql) if transport is not None else sql)
             return transport.receive(result) if transport is not None else result
         query.raw=raw_query
-        if Path(query('SHOW data_directory;')).resolve()!=data.resolve():
-            raise RuntimeError('Refusing to operate on a database outside the owned disposable cluster')
+
+        def start_database() -> None:
+            nonlocal started, startup_attempted, safe_to_remove
+            if not data.exists():
+                initialized = run(
+                    [
+                        bins["initdb"],
+                        "-D",
+                        data,
+                        "--auth-local=trust",
+                        "--auth-host=reject",
+                        "--encoding=UTF8",
+                        "--locale=C",
+                        "--no-instructions",
+                        "--username=preview_owner",
+                    ]
+                )
+                if initialized.returncode:
+                    raise RuntimeError(initialized.stderr)
+            startup_attempted = True
+            safe_to_remove = False
+            options = [
+                "-k",
+                str(temporary),
+                "-h",
+                "",
+                "-p",
+                "55439",
+                "-c",
+                "track_commit_timestamp=on",
+                "-c",
+                "track_activity_query_size=16384",
+            ]
+            if args.market_dates_reads_check or args.custom_curves_check:
+                options.extend(
+                    [
+                        "-c",
+                        "log_min_duration_statement=0",
+                        "-c",
+                        "log_line_prefix=%u %p ",
+                    ]
+                )
+            if args.scheduler_check:
+                options.extend(
+                    [
+                        "-c",
+                        "log_min_duration_statement=1000",
+                        "-c",
+                        "log_line_prefix=%u %p %e ",
+                    ]
+                )
+            result = run(
+                [
+                    bins["pg_ctl"],
+                    "-D",
+                    data,
+                    "-w",
+                    "-t",
+                    "15",
+                    "-l",
+                    temporary / "postgres.log",
+                    "-o",
+                    shlex.join(options),
+                    "start",
+                ]
+            )
+            if result.returncode:
+                raise RuntimeError(result.stderr)
+            started = True
+            if Path(query("SHOW data_directory;")).resolve() != data.resolve():
+                raise RuntimeError(
+                    "Refusing to operate on a database outside the owned disposable cluster"
+                )
+
+        def stop_for_copy() -> None:
+            nonlocal started, startup_attempted, safe_to_remove
+            result = run(
+                [bins["pg_ctl"], "-D", data, "-m", "fast", "-w", "-t", "15", "stop"]
+            )
+            if result.returncode:
+                raise RuntimeError(result.stderr)
+            started = startup_attempted = False
+            safe_to_remove = True
+
         if args.example=='mixed-gas':
             export=temporary/'mixed-inputs.json'
             subprocess.run([str(dotnet),'run','--project','tests/OpenEtrm.MarketData.Checks','--',
@@ -595,6 +667,10 @@ def main():
             if args.gas_imbalance_check or args.gas_charges_check or args.gas_pricing_check or args.gas_exercise_check or args.gas_swing_check or args.gas_swing_workload_check:
                 from gas_pricing_fixture import add_fixture as add_pricing_fixture
                 reference,market,security,manifest=add_pricing_fixture(reference,market,security,manifest,exercise_months=args.gas_exercise_check,imbalance_days=args.gas_imbalance_check)
+            if args.gas_pricing_check:
+                from gas_pricing_fixture import add_aeco_calendars
+
+                market = add_aeco_calendars(market)
             if args.vol_dynamics_http_check:
                 from gas_option_surface_fixture import add_fixture as add_options
 
@@ -629,9 +705,17 @@ def main():
         lng_cash_chain=[]
         swing_successors=[]
         operating_predecessors=None
-        query((ROOT/'db/bootstrap.sql').read_text())
-        curve_risk_chain=[]
-        for migration in sorted((ROOT/'db/migrations').glob('[0-9][0-9][0-9][0-9]_*.sql')):
+        curve_risk_chain = []
+        for migration in start_cluster(
+            data,
+            ROOT / "db/bootstrap.sql",
+            sorted((ROOT / "db/migrations").glob("[0-9][0-9][0-9][0-9]_*.sql")),
+            kind=preview_kind(args, fixing_frames=fixing_frames),
+            pg_bin=bins["pg_ctl"].parent,
+            start=start_database,
+            stop=stop_for_copy,
+            query=query,
+        ):
             if (
                 args.curve_risk_upgrade_check
                 and migration.name[:4] >= "0508"
@@ -786,6 +870,24 @@ def main():
                 from check_fact_anchor_upgrade import run_checks as check_exercise_upgrade
                 check_exercise_upgrade(query,migration,number='0392',guard='gas_exercise_upgrade',
                     signatures=('security.write_gas_composition(uuid,jsonb,timestamp with time zone,boolean)',))
+            if (
+                migration.name == "0549_gas_monthly_following_payment.sql"
+                and args.gas_pricing_check
+            ):
+                from check_fact_anchor_upgrade import (
+                    run_checks as check_gas_payment_upgrade,
+                )
+
+                check_gas_payment_upgrade(
+                    query,
+                    migration,
+                    number="0549",
+                    guard="gas_payment_upgrade",
+                    signatures=(
+                        "trading.require_gas_index_cash_shape(uuid,uuid,trading.gas_component_terms,market_data.gas_valuation_assignments,jsonb)",
+                        "security.swap_business_day(uuid,uuid,text,date)",
+                    ),
+                )
             if migration.name=='0391_gas_pricing_entries.sql':
                 from check_gas_pricing import upgrade_checks as check_gas_pricing_upgrade
                 check_gas_pricing_upgrade(query,migration)
@@ -1335,6 +1437,8 @@ def main():
             limits_file.write_text(json.dumps(limits))
         port,reservation=reserve_port(args.port)
         url=f'http://127.0.0.1:{port}'
+        from scanner_stand_in import ScannerStandIn
+        scanner_stand_in=ScannerStandIn()
         # Retained portfolio reads include exact schedules and current authority.
         # Give their SQL commands a bounded 30 s on shared CI runners; connection
         # establishment and authentication retain their separate 5 s limits.
@@ -1342,6 +1446,8 @@ def main():
                  'OPENETRM_PREVIEW_WEB':str(temporary/'web'),
                  'OPENETRM_PREVIEW_RUNTIME':f'Host={temporary};Port=55439;Database=postgres;Username=preview_runtime;SSL Mode=Disable;Timeout=5;Command Timeout=30;Maximum Pool Size=8',
                  'OPENETRM_PREVIEW_AUTHENTICATOR':f'Host={temporary};Port=55439;Database=postgres;Username=preview_authenticator;SSL Mode=Disable;Timeout=5;Command Timeout=5;Maximum Pool Size=8',
+                 # Checks and local preview use the deterministic stand-in; it is not a scanner (tools/scanner_stand_in.py).
+                 'OPENETRM_DOCUMENT_SCANNER':scanner_stand_in.endpoint,
                  **credential_keys}
         if args.benchmark_processors is not None:app_env['DOTNET_PROCESSOR_COUNT']=str(args.benchmark_processors)
         # Exercise transport independently of the launcher's UTC psql sessions.
@@ -1894,6 +2000,12 @@ def main():
                     gas_billing_fixture=check_gas_billing(url,query,manifest,dotnet=dotnet,benchmark=args.gas_billing_benchmark,api_pid=child.pid)
                     from check_gas_running_amendment import run_checks as check_gas_running_amendment
                     check_gas_running_amendment(url,query,manifest,dotnet=dotnet)
+                if args.document_register_check:
+                    from check_document_register_api import (
+                        run_checks as check_document_register_api,
+                    )
+
+                    check_document_register_api(url,query,manifest,scanner_stand_in)
                 if args.settlement_statements_check:
                     from check_settlement_statements import run_checks as check_settlement_statements
                     check_settlement_statements(url,query,manifest)
@@ -2792,6 +2904,8 @@ def main():
                                           'kind':'human','roles':['access_administrator','viewer']})
                 admin.call('profile',{'profile':'provider_adapters_admin'})
                 check_additional_providers(query,manifest,fake_provider,proxy_trap,admin)
+                from check_local_model_providers import run_checks as check_local_model_providers
+                check_local_model_providers(query,manifest,fake_provider,proxy_trap,admin)
             elif args.assistant_workspace_check:
                 from check_assistant_digest import run_checks as check_assistant_digest
                 check_assistant_digest(dotnet)
@@ -2850,6 +2964,8 @@ def main():
                                               'kind':'human','roles':['access_administrator','viewer']})
                     admin.call('profile',{'profile':provider_admin})
                 check_additional_providers(query,manifest,fake_provider,proxy_trap,admin)
+                from check_local_model_providers import run_checks as check_local_model_providers
+                check_local_model_providers(query,manifest,fake_provider,proxy_trap,admin)
                 # A scope keeps at most 64 sessions for their 30 minutes (Program.cs). The browser checks below open their
                 # own, as will later page-assistant suites, so the sessions this process has opened so far, in every suite
                 # before this point, leave a stated margin for them.
