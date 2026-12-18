@@ -46,6 +46,44 @@ the earlier server. The browser flow
 submits no form, and no check uses a live view. `tools/check_all.py` was not
 run, and nothing ran through hosted sign-in.
 
+## Volatility surface reads under statistics that predate the catalog
+
+Verified on 18 December 2026 on branch `claude/exciting-curie-dd5mfl` (over
+`master` at `1a9571f8`; pending review and merge), in the environment of the
+records below, against isolated disposable PostgreSQL 19 clusters with 546
+migrations and synthetic data. None of the checks in the table ran on a GitHub
+runner.
+
+Hosted CI's "Synthetic verification (risk)" job failed three times on this
+branch at `da432e73`, in the lane for bound option surfaces, sticky moneyness
+and statistical risk. In each attempt the first `vol-surfaces/read` answered 503
+`request_cancelled` (SQLSTATE `57014`) at the 15-second request deadline. The
+same lane passed locally whenever autovacuum had analyzed the catalog's market
+data before the read. The cause, described under
+[measured runtime](vol-surfaces.md#measured-runtime), is the plan of the read's
+`inputsRevised` probe, `security.vol_surface_inputs_revised`. It predates this
+branch: a local run of `master` at `1a9571f8` with slow-statement logging
+failed the same read the same way.
+
+| Check | Result |
+|---|---|
+| The probe's query on a paused preview, read directly with a stand-in for the market visibility helper (`psql`, `EXPLAIN ANALYZE`) | 0.75 ms with the catalog's statistics analyzed. With the market data row counts and catalog statistics restored to those ANALYZE recorded before the catalog's rows existed, and the surface input table unanalyzed, the same query took 25,431 ms: nested loops whose inner index scans were bounded only by the catalog (1,742,400 loops over the surface's inputs). Planned generically under those statistics, it took 0.80 ms, with every inner scan on its index keys. Restoring the statistics also re-planned a cached generic plan. |
+| The valuation check with the first version of its statistics step, before migration 0546 (`tools/run_preview.py --check --vol-surface-valuation-check`) | Failed as intended: under the recreated statistics the first surface read answered 503 `request_cancelled`, and the API logged SQLSTATE `57014` in `VolSurfaceStore.Read`. Every earlier step passed. |
+| The same check with migration 0546 (`--no-build --check --vol-surface-valuation-check`) | Passed (exit 0). Migration 0546 refuses each changed definition, configuration, owner or grant of the function it changes, and applies under a caller's own search path. The first surface read answers under the recreated statistics, and every later step passes, including the revised-input refusal `vol_surface_stale`. |
+| The CI risk group with migration 0546 and that first version (`tools/check_all.py --group risk --jobs 2`, Node `24.22.0`) | Passed (exit 0): 27 checks in two lanes, including the 0546 tamper checks and the read under recreated statistics. The surface lane took 277 s. |
+| The statistics step as changed after review, without 0546, from a copy of the tree | Failed as intended at the first surface read: 503 `request_cancelled`, SQLSTATE `57014`. The step now asserts that each restore applied and that the catalog statistics name the other catalogs and not this one, takes pages from each table's size, and compares row counts, pages and catalog statistics before and after the read. |
+| The same with 0546, on the final tree | Passed (exit 0), with the 0546 tamper checks; every later step passes. |
+| Tooling unit tests (`python3 -m unittest discover -s tests -p "test_*.py"`) | 491 passed. |
+| Repository checks (`tools/check_all.py --group repository`), frozen migrations and module boundaries | Passed; 546 contiguous migrations. |
+| Lint and types (`uv run --locked ruff check`, ranged `ruff format`, `ty check`) | `statistics_predating_catalog` and the changed lines of `tools/check_vol_surface_valuation_api.py` and `tools/run_preview.py` report nothing; `ty` passes the check file in full. |
+| Independent adversarial review, by reading the code | Recomputed the 0546 guard's body digest from the 0187 body with 0235's insertion, confirmed each tamper trips the guard and found no change to answers or authority. It found that the statistics step could pass without recreating the statistics (the restore functions answer false rather than failing), took pages from possibly stale page counts and waited on unrelated maintenance, and that the documentation claimed more than was measured. All are resolved above. |
+
+The statistics step replaces only the row count, pages and `catalog_id`
+frequencies of tables holding other catalogs' rows, and clears a table holding
+only this catalog's rows; other columns keep their current statistics, and
+`catalog_id` loses its correlation. It is one statistics state at preview scale,
+for one statement of the read.
+
 ## FX fixing release on a synthetic CIP curve (`claude/exciting-curie-dd5mfl`)
 
 Verified on 17 December 2026 on branch `claude/exciting-curie-dd5mfl` (over
