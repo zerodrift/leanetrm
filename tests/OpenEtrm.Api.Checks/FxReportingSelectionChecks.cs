@@ -47,7 +47,7 @@ internal static class FxReportingSelectionChecks
             FxReportingStore.SourceState(["first"],2,null) is not null)
             throw new Exception("An unread leg before the last, or a failure no close settles, must not state a source.");
         // An earlier instant or cutoff may find an FX table revision saved on another currency reference revision than
-        // the reporting currency's (D590). Its currencies are not the report's, so that amount has no rate; the
+        // the reporting currency's (D613). Its currencies are not the report's, so that amount has no rate; the
         // report is not refused for it.
         var at=new DateTimeOffset(2031,1,2,16,0,0,TimeSpan.Zero);
         var spot=new DateOnly(2031,1,2);

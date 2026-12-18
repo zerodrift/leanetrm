@@ -1,6 +1,6 @@
 # Local verification and continuous integration
 
-## The FX table revision in force (D590, `claude/fx-table-in-force` branch)
+## The FX table revision in force (D613, `claude/fx-table-in-force` branch)
 
 Verified on 18 December 2026 on branch `claude/fx-table-in-force` (stacked on
 `claude/reporting-fx-default` at `0592042`, over `master` at `1a9571f8`;
@@ -50,7 +50,7 @@ between the two closes, are still not exercised: the check has no flows. The rev
 that the job admission trigger's own context lookup duplicated the standings
 function's, now removed, and asked for the visibility rule, a pilot query for
 selections that name the newest revision, and the limits below to be recorded;
-D590 and the pilot operations guide now state them. Three findings were not
+D613 and the pilot operations guide now state them. Three findings were not
 fixed here and are recorded as remaining work: a retried risk job submission
 across the upgrade is checked before its request identity is looked up, so it
 is refused rather than returned (D238); a calculator request that names neither
@@ -70,11 +70,11 @@ different dates.
 | Pinned ruff and ty on the changed Python | `tools/check_fx_workspace.py` and `tools/reporting_default_fixture.py` pass ruff check, ruff format check and ty in full. |
 
 Not run: `tools/check_all.py` as a whole, and a populated upgrade check through
-0547. The populated FX upgrade check stops at migration 0531, and 0547 changes
-no stored row; the full preview applies every migration, including 0547 and its
+0558. The populated FX upgrade check stops at migration 0531, and 0558 changes
+no stored row; the full preview applies every migration, including 0558 and its
 guard, to a fresh database.
 
-## A person's default reporting currency and FX table (D589, `claude/reporting-fx-default` branch)
+## A person's default reporting currency and FX table (D612, `claude/reporting-fx-default` branch)
 
 Verified on 17 December 2026 on branch `claude/reporting-fx-default` (stacked on
 `claude/fx-date-basis-rate`, over `master` at `1a9571f8`; pending review and
@@ -99,7 +99,7 @@ date did not read the FX tables of that date. A page test reproduced each before
 its fix. The review also found that a default save that failed after the display
 preferences were saved left the page showing the earlier preferences, that an
 outcome the server did not confirm was reported as a refusal, that the fields
-set a disabled state the application does not keep, one wrong sentence in D589,
+set a disabled state the application does not keep, one wrong sentence in D612,
 and gaps in the HTTP check. The save now refreshes the page before it reports
 the failure, an unconfirmed outcome says so and can be sent again, the fields
 offer a single choice with the reason, and the HTTP check gained the refusals
@@ -162,7 +162,7 @@ against supplied reads and no browser check in the application. Their own
 classes have no style rules, so the tab strip does not show which tab is
 selected, and the table form is still not offered.
 
-## Endpoint FX rate on the discount timing of the value (D588, `claude/fx-date-basis-rate` branch)
+## Endpoint FX rate on the discount timing of the value (D611, `claude/fx-date-basis-rate` branch)
 
 Verified on 17 December 2026 on branch `claude/fx-date-basis-rate` (stacked on
 `claude/fx-cash-anchor-v2`, over `master` at `1a9571f8`; pending review and
@@ -196,7 +196,7 @@ and the dated endpoint rate and the cash rate from one bundle, a holding whose
 timing changes between the endpoints reads each endpoint on its own, any leg of
 a two-leg path on the other basis is refused, and a funded cash option with
 margin still due states mixed timing against PostgreSQL. The consequences are in
-D588, the design, the pilot guide and the plan.
+D611, the design, the pilot guide and the plan.
 
 A second independent read, of the changes made after the review, found no
 defect in them. It found that the API check classified holdings that were all in
@@ -231,7 +231,7 @@ once per endpoint, and its cost on a large book was not measured. A funded
 physical futures option was not valued by a check; its timing follows from the
 same declarations as the cash option's.
 
-## Scheduled FX cash fixing at the anchor (D587, `claude/fx-cash-anchor-v2` branch)
+## Scheduled FX cash fixing at the anchor (D610, `claude/fx-cash-anchor-v2` branch)
 
 Verified on 17 December 2026 on branch `claude/fx-cash-anchor-v2` (stacked on
 `claude/beautiful-ritchie-dy3i05`, over `master` at `1a9571f8`; pending review
@@ -242,7 +242,7 @@ PostgreSQL 19 clusters and synthetic data. Nothing below ran on a GitHub runner.
 The schedule checks and the cash fixing checks were written first. With the
 policy only made nameable they failed on behavior: the schedule still expected
 the earlier bundle at the later anchor, and cash at the closing instant still
-selected the previous bundle. Before migration 0545 the upgrade check's own
+selected the previous bundle. Before migration 0556 the upgrade check's own
 fixture shows the schema refusing the anchor policy.
 
 An independent review of the change found one defect and gaps in the checks and
@@ -268,7 +268,7 @@ cash fixing column in the FX workspace, all made.
 | `OpenEtrm.Rates.Checks`, whole suite | Exit 0, `107 rate convention checks passed`. |
 | `OpenEtrm.MarketData.Checks`, whole suite | Exit 0, `889 managed core checks passed`. |
 | `OpenEtrm.Api` build | 0 warnings, 0 errors. |
-| Populated upgrade over migration 0545 (`tools/check_fx_cash_fixing_upgrade.py`) | Exit 0. A sealed synthetic FX curve definition under `fx_scheduled_final_mid_v1` is unchanged by the migration, column for column, and refuses an update like every sealed definition; the table's other constraints are unchanged and the replaced one reads exactly `fixing_policy = ANY (ARRAY['fx_scheduled_final_mid_v1', 'fx_scheduled_final_mid_v2'])`; a new definition revision names either policy and seals; `security.read_fx_curves`, called as an authorized reader, states the policy of each of the three revisions; `fx_scheduled_final_mid_v3` and a locally changed constraint are refused. The fixture holds no saved report. |
+| Populated upgrade over migration 0556 (`tools/check_fx_cash_fixing_upgrade.py`) | Exit 0. A sealed synthetic FX curve definition under `fx_scheduled_final_mid_v1` is unchanged by the migration, column for column, and refuses an update like every sealed definition; the table's other constraints are unchanged and the replaced one reads exactly `fixing_policy = ANY (ARRAY['fx_scheduled_final_mid_v1', 'fx_scheduled_final_mid_v2'])`; a new definition revision names either policy and seals; `security.read_fx_curves`, called as an authorized reader, states the policy of each of the three revisions; `fx_scheduled_final_mid_v3` and a locally changed constraint are refused. The fixture holds no saved report. |
 | FX workspace against PostgreSQL 19 with all 545 migrations (`tools/run_preview.py --fx-workspace-check`) | Exit 0, 101 `PASS` lines. It reads no scheduled bundle. |
 | Web client (`npm run build`; `node --test --test-concurrency=1 tests/*.test.mjs`) | 3,015 tests: 3,005 passed and 10 failed, the typed-day-quantity cases of `tests/deal-ticket-browser.test.mjs` that also fail on an unmodified checkout of `1a9571f8` here. `tests/fx-workspace-browser.test.mjs` passed 3 of 3: the curve list offers "Latest released fixing" and "Fixing of the latest anchor" under "Cash fixing" for two definition revisions and shows no policy identifier. That assertion failed before the column was added. |
 | Repository Python unit suite (`python3 -m unittest discover -s tests -p 'test_*.py'`), including the pinned list of suite checks, decision-number uniqueness and the frozen-migration and module-boundary tests | 491 tests, `OK`. |
@@ -283,7 +283,7 @@ against a database under either policy, which no check in the repository covers
 because no interface authors an FX curve definition. Nothing was measured for
 performance.
 
-## Translated P&L across knowledge cutoffs (D585, D586, `claude/beautiful-ritchie-dy3i05` branch)
+## Translated P&L across knowledge cutoffs (D608, D609, `claude/beautiful-ritchie-dy3i05` branch)
 
 Verified on 16 December 2026 on branch `claude/beautiful-ritchie-dy3i05` (over
 `master` at `1a9571f8`; pending review and merge), on Ubuntu 24.04.5 (x86_64, 4

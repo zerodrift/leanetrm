@@ -69,7 +69,7 @@ internal static class FxTradePortfolio
         }
         else
         {
-            // An FX valuation table is the revision in force in the valuation's view (D590).
+            // An FX valuation table is the revision in force in the valuation's view (D613).
             var raw = FxWorkspaceStore.RequireInForce(await FxWorkspaceStore.ReadTables(connection, catalogId, contextId, at, ct),
                 selection.TableId, selection.Revision);
             table = FxWorkspaceStore.ParseObservedTable(catalogId, raw);

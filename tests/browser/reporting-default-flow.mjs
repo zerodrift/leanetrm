@@ -1,5 +1,5 @@
-// A person's default reporting currency and FX table (D589): saved in the profile, then what Trading P&L and the dated
-// cash FX calculator start on, at the revision of the table in force at the chosen date (D590). The fixture supplies a
+// A person's default reporting currency and FX table (D612): saved in the profile, then what Trading P&L and the dated
+// cash FX calculator start on, at the revision of the table in force at the chosen date (D613). The fixture supplies a
 // second currency and the FX table "Desk FX rates" in three revisions: at the flow's date the first is superseded, the
 // second is in force and the third is effective later (tools/reporting_default_fixture.py). All data is synthetic.
 const profile=name=>`#profile-reporting-default [data-reporting-default="${name}"]`;

@@ -68,7 +68,7 @@ The recorder adds the ISO FTR fixture's sealed synthetic ISO market contracts
 ERCOT network model through the page, then shows the pricing-node filter's
 network model choices following the chosen ISO market.
 
-The default reporting currency flow (`reporting-default`, D589) reuses
+The default reporting currency flow (`reporting-default`, D612) reuses
 `tests/browser/reporting-default-flow.mjs` from the FX workspace check
 (`tools/run_preview.py --fx-workspace-check --browser-check`) and
 `tests/browser/record-reporting-default.mjs`. The standard fixture has one

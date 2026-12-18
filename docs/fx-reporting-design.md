@@ -15,16 +15,16 @@ scope; [D511](decisions.md#d511--fx-first-delivery-contracts) selects the CIP
 curve and P&L contracts; and
 [D510](decisions.md#d510--original-and-restated-native-pl-contexts) covers
 independent endpoint cutoffs.
-[D585](decisions.md#d585--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates)
+[D608](decisions.md#d608--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates)
 (implemented on branch `claude/beautiful-ritchie-dy3i05`, pending review and
 merge) measures every line of the translated fee bridge, reads no rate for cash
 that cancels between the two endpoints, and states a corrected opening rate
 within gross P&L.
-[D589](decisions.md#d589--a-persons-default-reporting-currency-and-fx-table)
+[D612](decisions.md#d612--a-persons-default-reporting-currency-and-fx-table)
 (implemented on branch `claude/reporting-fx-default`, pending review and merge)
 lets a person save a default reporting currency and FX table that their forms
 start on; see [a person's default reporting selection](#a-persons-default-reporting-selection).
-[D590](decisions.md#d590--the-fx-table-revision-in-force-in-the-view)
+[D613](decisions.md#d613--the-fx-table-revision-in-force-in-the-view)
 (implemented on branch `claude/fx-table-in-force`, pending review and merge)
 has every calculation read the revision of each FX table in force in its view;
 see [the FX table revision in force](#the-fx-table-revision-in-force).
@@ -70,13 +70,13 @@ cross-currency correlation marks / `CorrelationShift`, Black-76 quanto/compo and
 cross-currency HRCO payoffs (Phase 4A), FX maturity cash-settlement lifecycle
 (`fx_delivery_due`), and hosted deployment qualification.
 
-Known gaps in reporting-currency P&L, recorded with D585:
+Known gaps in reporting-currency P&L, recorded with D608:
 - **One instant, two rates.** Under `fx_scheduled_final_mid_v1` a holding valued
   at an endpoint converts with the bundle anchored at that instant, while cash
   effective at the same instant converts with the latest bundle released by
   then, which is the previous anchor's until the release time. Cash received
   exactly at the closing instant therefore translates at a different rate than
-  the same amount still held. `fx_scheduled_final_mid_v2` (D587, implemented on
+  the same amount still held. `fx_scheduled_final_mid_v2` (D610, implemented on
   branch `claude/fx-cash-anchor-v2`, pending review and merge) converts cash
   with the bundle of the latest scheduled anchor at or before the cash instant,
   so one instant has one rate. A definition that still names version 1 keeps the
@@ -84,7 +84,7 @@ Known gaps in reporting-currency P&L, recorded with D585:
   either policy; see [fixing selection](#fixing-selection-and-carry).
 - **Date-discounted values.** Swaps and FX forwards and swaps discount by UTC
   date, with a factor of one on the close's date, while the endpoint rate of
-  D511 is measured from the close instant. D588 (implemented on branch
+  D511 is measured from the close instant. D611 (implemented on branch
   `claude/fx-date-basis-rate`, pending review and merge) converts each endpoint
   value under a scheduled bundle with the rate on that value's own
   [discount timing](#discount-timing-of-an-endpoint-value). A holding with
@@ -108,7 +108,7 @@ Known gaps in reporting-currency P&L, recorded with D585:
 
 ## The FX table revision in force
 
-Implemented on branch `claude/fx-table-in-force` (D590, migration `0547`),
+Implemented on branch `claude/fx-table-in-force` (D613, migration `0558`),
 pending review and merge.
 
 A view is one bi-temporal slice: the instant it values at and a knowledge
@@ -151,12 +151,12 @@ force in the closing view; the report is then refused with the revision to
 choose. A request to the FX workspace or its calculators that names neither a
 snapshot nor an effective date is read on the current UTC date, under current
 knowledge where it names no knowledge mode, as before; see
-[D590](decisions.md#d590--the-fx-table-revision-in-force-in-the-view) for this
+[D613](decisions.md#d613--the-fx-table-revision-in-force-in-the-view) for this
 and the other limits.
 
 ## A person's default reporting selection
 
-Implemented on branch `claude/reporting-fx-default` (D589, migration `0546`),
+Implemented on branch `claude/reporting-fx-default` (D612, migration `0557`),
 pending review and merge.
 
 A reporting currency is an input of a request, with the FX table revision that
@@ -170,7 +170,7 @@ market catalog. It decides what a form starts on:
 | Step | Rule |
 |---|---|
 | Save | Profile, "Default reporting currency" and "Default FX table", or `POST /api/fx/reporting-default` with `{currency, tableId}`; both `null` clears it. The person needs `ReadMarketData`. The table must have a revision known now that the person can read, and that revision's reference data must define the currency. |
-| Offer | `GET /api/fx/workspace` states `reportingDefault` for its date and knowledge cutoff: `{currency, tableId, revision, unavailable}`, or `null` when none is saved. `revision` is the revision of the table in force in that read's view (D590). |
+| Offer | `GET /api/fx/workspace` states `reportingDefault` for its date and knowledge cutoff: `{currency, tableId, revision, unavailable}`, or `null` when none is saved. `revision` is the revision of the table in force in that read's view (D613). |
 | Start | A form that offers a reporting selection starts on the offered currency and that exact revision, and says that it is the person's default. Trading P&L and the dated cash FX calculator do. |
 | Send | The form sends the currency and table revision it shows. The default itself is never sent and never read by a report. |
 | Not offered | `unavailable` is `"table"` when the read has no revision of the table in force, at that cutoff or for that person, and `"currency"` when it does not list the currency. The form preselects nothing and says which. Nothing is substituted. |
@@ -241,7 +241,7 @@ a covered receivable sold at the bundle's own dated forward, worth nothing in
 either currency, would translate to an amount that is not zero.
 
 Under a scheduled bundle, translated Trading P&L (`fx_gross_pnl_translation_v2`,
-D588) converts each endpoint value on the timing its own valuation used. The
+D611) converts each endpoint value on the timing its own valuation used. The
 timing is read from the discount factors resolved by the exact prepared source
 that valued the holding, never from the instrument type:
 
@@ -318,7 +318,7 @@ with. Under both, the schedule decides which bundle is expected: a missing
 expected bundle cannot be skipped in favour of an older one, and corrections
 resolve under the knowledge cutoff without replacing source dates.
 
-- `fx_scheduled_final_mid_v2` (D587): cash consumes the bundle of the latest
+- `fx_scheduled_final_mid_v2` (D610): cash consumes the bundle of the latest
   **scheduled anchor** at or before payment time u, with a final revision
   visible at the selected cutoff. The payment time no longer limits what can be
   read, as it does not for an endpoint: the bundle may have been published
@@ -489,7 +489,7 @@ Unavailable optional Greeks affect explanation only, not a complete actual P&L.
 ## P&L, revisions and fees
 
 Use original endpoint PVs and event-effective cash conversions
-(`fx_gross_pnl_translation_v2`, stated on each result; D585, D588). Each endpoint
+(`fx_gross_pnl_translation_v2`, stated on each result; D608, D611). Each endpoint
 PV converts on its own
 [discount timing](#discount-timing-of-an-endpoint-value):
 
@@ -532,7 +532,7 @@ read for it. This is an identity, not a policy.
   the last leaves the later legs unread, and they may differ between the
   cutoffs, so no source is established. For a table selection it is the same
   source when both cutoffs resolve to the same revision of the table in force
-  at the flow's instant, or both to none (D590). The source
+  at the flow's instant, or both to none (D613). The source
   state each unread rate resolved to is retained with the result's diagnostics.
 - A listed flow stands beside the figure that rests on it: a cash flow or
   transfer beside its holding's stated values, a commission payment beside its
@@ -572,7 +572,7 @@ intentional.
 
 Commission balances remain nominal and separate. Native signed unpaid U=A-P,
 where A is recognized determinations/reversals and P is payments. The fee
-balance bridge (`fx_commission_unpaid_paid_bridge_v2`, D585) is calculated under
+balance bridge (`fx_commission_unpaid_paid_bridge_v2`, D608) is calculated under
 closing knowledge and has no residual line:
 
 ```text

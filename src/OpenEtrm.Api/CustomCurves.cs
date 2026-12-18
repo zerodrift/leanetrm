@@ -442,7 +442,7 @@ public static partial class CustomCurves
         if(fxNodes.Length>0&&collectObservations is null)
         {
             // A worker replays the revisions its job pinned. Otherwise a source names, or resolves to, the revision in force in
-            // this view (D590).
+            // this view (D613).
             var rawTables=workerFxTables is null&&context?.ContextId is {} fxCtxId
                 ?await FxWorkspaceStore.ReadTables(connection,database.Manifest.CatalogId,fxCtxId,frame.At,ct)
                 :ImmutableArray<JsonElement>.Empty;

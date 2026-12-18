@@ -1,8 +1,8 @@
-"""Synthetic FX data for the reporting-default browser flow (D589).
+"""Synthetic FX data for the reporting-default browser flow (D612).
 
 The flow shows a person's default reporting currency and FX table on the real
 pages, so it needs a second currency and an FX table with revisions in each
-standing at the flow's date (D590): one superseded, one in force and one
+standing at the flow's date (D613): one superseded, one in force and one
 effective later.
 """
 

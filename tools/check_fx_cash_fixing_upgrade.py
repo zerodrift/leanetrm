@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Populated D541 upgrade check for migration 0545, the scheduled FX cash fixing at the anchor (D587).
+"""Populated D541 upgrade check for migration 0556, the scheduled FX cash fixing at the anchor (D610).
 
 Before the migration a sealed definition revision holds a synthetic FX curve definition under the released-bundle
 policy. The migration must leave that definition and every other constraint of its table exactly as recorded, admit
@@ -18,7 +18,7 @@ from preview_fixture import fixture
 from rate_curve_fixture import dated_curve
 from seed_fixture_market import load_market
 
-MIGRATION = "0545_fx_cash_fixing_at_anchor.sql"
+MIGRATION = "0556_fx_cash_fixing_at_anchor.sql"
 RELEASED = "fx_scheduled_final_mid_v1"
 ANCHORED = "fx_scheduled_final_mid_v2"
 CONSTRAINT = "fx_curves_fixing_policy_check"
@@ -118,7 +118,7 @@ def _draft_with(query: Query, manifest: dict[str, Any], policy: str) -> str:
 
 
 def qualification() -> None:
-    """Load a sealed released-bundle definition before 0545 and reconcile it after."""
+    """Load a sealed released-bundle definition before 0556 and reconcile it after."""
     retained: dict[str, Any] = {}
 
     def before(query: Query, migration: Path) -> None:
@@ -235,7 +235,7 @@ def qualification() -> None:
             CONSTRAINT,
         )
         print(
-            "PASS 0545 D541 populated upgrade (D587): a sealed released-bundle FX curve definition is unchanged and, "
+            "PASS 0556 D541 populated upgrade (D610): a sealed released-bundle FX curve definition is unchanged and, "
             "being immutable, keeps its policy; the table's other constraints are unchanged and the fixing policy "
             "constraint is the stated one; a new definition revision names either supported fixing policy and seals; "
             "an authorized reader is told each revision's policy; any other value and a locally changed constraint "
@@ -247,7 +247,7 @@ def qualification() -> None:
         checks=after,
         before_migration=before,
         fixture_factory=lambda _root: ("", "", "", {}),
-        through_migration="0545",
+        through_migration="0556",
     )
 
 

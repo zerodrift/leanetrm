@@ -397,22 +397,22 @@ persisted `fx_convert` nodes (`0529`), regional intake (`0530`) and bookable
 FX hedges (`0531`). Full population replay and FX maturity cash-settlement
 lifecycle (`fx_delivery_due`) remain open; component checks are not installation
 qualification.
-[D585](decisions.md#d585--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates)
+[D608](decisions.md#d608--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates)
 (implemented on branch `claude/beautiful-ritchie-dy3i05`, pending review and
 merge) measures every translated fee-bridge line, reads no rate for cash both
 endpoints recognize unchanged, lists earlier cash with no readable rate on stated
 evidence and states a corrected opening rate within gross P&L.
-[D587](decisions.md#d587--scheduled-fx-cash-fixing-at-the-anchor) (implemented
-on branch `claude/fx-cash-anchor-v2`, stacked on D585, pending review and merge)
+[D610](decisions.md#d610--scheduled-fx-cash-fixing-at-the-anchor) (implemented
+on branch `claude/fx-cash-anchor-v2`, stacked on D608, pending review and merge)
 adds the cash fixing `fx_scheduled_final_mid_v2`, so that cash and a holding at
-one instant read one rate, with migration 0545 and its upgrade check; version 1
+one instant read one rate, with migration 0556 and its upgrade check; version 1
 stays a supported earlier version. Open after it: an interface that authors FX
 curve definitions, whether a new definition revision may still name version 1,
 a way to carry an FX history across the definition revision that adopts version
 2 (a report spanning the adoption has no consolidated total), and stating the
 cash fixing policy on the P&L report itself.
-[D588](decisions.md#d588--endpoint-fx-rate-on-the-discount-timing-of-the-value)
-(implemented on branch `claude/fx-date-basis-rate`, stacked on D587, pending
+[D611](decisions.md#d611--endpoint-fx-rate-on-the-discount-timing-of-the-value)
+(implemented on branch `claude/fx-date-basis-rate`, stacked on D610, pending
 review and merge) converts each endpoint value under a scheduled bundle with the
 rate on its own discount timing, read from the factors its valuation resolved,
 and withholds a value whose timing is mixed or unstated. Open after it:
@@ -427,24 +427,24 @@ database. Also open: database-backed checks of scheduled-bundle reads and of the
 translated fee bridge over recorded commissions, which no check in the
 repository runs today, and a recorded browser flow that runs a translated
 Trading P&L report and reads its reporting-currency section.
-[D589](decisions.md#d589--a-persons-default-reporting-currency-and-fx-table)
-(implemented on branch `claude/reporting-fx-default`, stacked on D588, pending
+[D612](decisions.md#d612--a-persons-default-reporting-currency-and-fx-table)
+(implemented on branch `claude/reporting-fx-default`, stacked on D611, pending
 review and merge) lets a person save a default reporting currency and FX table
-in their profile, with migration 0546; Trading P&L and the dated cash FX
+in their profile, with migration 0557; Trading P&L and the dated cash FX
 calculator start on it and every report still sends its own selection. Open
 after it: reporting-currency forms on the trade blotter and on Portfolio Risk,
 which take a selection through their APIs only and will start on the same
 default; reading the FX tables again when a knowledge cutoff is typed on the
 Trading P&L form; triangulation paths, which the default does not hold; and
 the FX markets page's own table form, which is not offered because the
-workspace read asks for its write permissions outside a write, so the D589
+workspace read asks for its write permissions outside a write, so the D612
 browser flow records its FX table through the API; the fixing and discount
 default forms read the same permissions. The same branch shows the FX markets
 page, which opened blank before it.
-[D590](decisions.md#d590--the-fx-table-revision-in-force-in-the-view)
-(implemented on branch `claude/fx-table-in-force`, stacked on D589, pending
+[D613](decisions.md#d613--the-fx-table-revision-in-force-in-the-view)
+(implemented on branch `claude/fx-table-in-force`, stacked on D612, pending
 review and merge) has every calculation read the revision of each FX table in
-force in its view, with migration 0547: the latest effective at or before the
+force in its view, with migration 0558: the latest effective at or before the
 view's valuation instant among those visible under its cutoff. Each request still
 names its revision and any other is refused; Trading P&L reads each rate from
 the revision in force at its own instant and cutoff. Its browser flow reaches

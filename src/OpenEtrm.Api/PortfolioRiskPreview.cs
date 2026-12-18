@@ -931,7 +931,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
             }
             else
             {
-                // The reporting table is the revision in force in the report's view (D590).
+                // The reporting table is the revision in force in the report's view (D613).
                 var rawTable=FxWorkspaceStore.RequireInForce(
                     await FxWorkspaceStore.ReadTables(connection,database.Manifest.CatalogId,portfolio.Context.ContextId!.Value,frame.At,ct),
                     tblSel.TableId,tblSel.Revision);

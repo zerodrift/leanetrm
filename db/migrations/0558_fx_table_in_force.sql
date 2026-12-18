@@ -1,5 +1,5 @@
 -- module: core
--- The FX table revision in force in a view (D590). A view reads an FX table at
+-- The FX table revision in force in a view (D613). A view reads an FX table at
 -- one valuation instant: its market snapshot's instant, or its knowledge cutoff
 -- where it has no snapshot, and never later than the cutoff. Of the revisions
 -- the view's cutoff knows, the one in force is the latest effective at or before
@@ -302,7 +302,7 @@ BEGIN
     OR tbl.reference_catalog_id IS DISTINCT FROM (pin->>'referenceCatalogId')::uuid
     OR tbl.reference_revision_id IS DISTINCT FROM (pin->>'referenceRevisionId')::uuid
    THEN RAISE EXCEPTION 'fx_bundle_missing'; END IF;
-   -- A pinned revision is the one in force in the job's own view (D590). A job without read inputs is refused with
+   -- A pinned revision is the one in force in the job's own view (D613). A job without read inputs is refused with
    -- fx_table_context.
    SELECT s.standing INTO pin_standing FROM security.fx_table_standings(NEW.catalog_id,NEW.context_id,NEW.valuation_at) s WHERE s.id=tbl.id;
    IF pin_standing IS NULL THEN RAISE EXCEPTION 'fx_bundle_missing'; END IF;

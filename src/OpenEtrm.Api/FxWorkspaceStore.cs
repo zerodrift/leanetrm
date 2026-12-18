@@ -87,13 +87,13 @@ public sealed record FxDatedCashRequest(
     string? KnowledgeMode = null,
     Guid? SnapshotId = null) : IFxViewRequest;
 
-// A calculation in one view (D590): at the named snapshot's instant, or at the knowledge cutoff without one.
+// A calculation in one view (D613): at the named snapshot's instant, or at the knowledge cutoff without one.
 public interface IFxViewRequest
 {
     Guid? SnapshotId { get; }
 }
 
-// A person's default reporting currency and FX table (D589): both stated, or both null to clear it.
+// A person's default reporting currency and FX table (D612): both stated, or both null to clear it.
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ReportingFxDefaultRequest([property: JsonRequired] string? Currency, [property: JsonRequired] Guid? TableId);
 
@@ -250,8 +250,8 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
 
     private static string FormatRatio(SignedRatio r) => r.Format(12, MidpointRounding.ToEven);
 
-    // The acting person's default reporting currency and FX table (D589) as this view can offer it: the revision of the
-    // table in force here (D590), or what keeps it from being offered. Null when none is saved. No report reads it: a
+    // The acting person's default reporting currency and FX table (D612) as this view can offer it: the revision of the
+    // table in force here (D613), or what keeps it from being offered. Null when none is saved. No report reads it: a
     // form starts on it and each report request still states its own selection.
     private async Task<object?> ReportingDefault(NpgsqlConnection connection, ImmutableArray<JsonElement> tables,
         IEnumerable<string> currencyCodes, CancellationToken ct)
@@ -267,7 +267,7 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
         await LifecycleNative.Read(connection, "SELECT security.choose_reporting_fx($1,$2,$3)", ct, Catalog,
             (object?)body.Currency ?? DBNull.Value, (object?)body.TableId ?? DBNull.Value);
 
-    // Every FX table revision a view's cutoff knows, each with its standing at the view's valuation instant (D590).
+    // Every FX table revision a view's cutoff knows, each with its standing at the view's valuation instant (D613).
     internal static async Task<ImmutableArray<JsonElement>> ReadTables(NpgsqlConnection connection, Guid catalogId, Guid contextId,
         DateTimeOffset asOf, CancellationToken ct)
     {
@@ -368,7 +368,7 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
             entries);
     }
 
-    // A view's context and the instant it values at (D590): the snapshot's instant, never later than the knowledge
+    // A view's context and the instant it values at (D613): the snapshot's instant, never later than the knowledge
     // cutoff, or the cutoff where the view has no snapshot. Without an effective date the snapshot's UTC day is used.
     private async Task<(ScheduleContext Context, DateTimeOffset AsOf)> ResolveView(NpgsqlConnection connection, InputFrame? selectedFrame,
         string? effectiveOn, string? knownAt, string? knowledgeMode, CancellationToken ct)

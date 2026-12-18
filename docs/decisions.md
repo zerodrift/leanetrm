@@ -3742,7 +3742,7 @@ stay out of VaR and scenario risk: tenors are configuration, and any future rate
 risk would be shocked through market instruments.
 
 Amended 2026-12-16 by
-[D586](#d586--rate-curves-are-parallel-scenario-inputs-not-statistical-risk-factors):
+[D609](#d609--rate-curves-are-parallel-scenario-inputs-not-statistical-risk-factors):
 the sentence above is superseded for scenario risk. A rate curve is a scenario
 input under the parallel policy `parallel_annual_zero_rate_additive_v1` (D551,
 D565). It remains outside VaR and every statistical factor set, and has no tenor
@@ -10799,14 +10799,14 @@ the settlement clock/time are required inputs (`fx_source_local_date_explicit_sp
 Additional source day-roll rules require another supported policy.
 
 Amended 2026-12-16 by
-[D585](#d585--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates):
+[D608](#d608--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates):
 the failure scope gains one stated case, an earlier flow whose rate neither
 cutoff can read from the same retained source, which is a listed zero adjustment;
 the fee bridge measures every line and stops when its lines do not reconcile; and
 the cash fixing `fx_scheduled_final_mid_v2` is selected. It is implemented by
-[D587](#d587--scheduled-fx-cash-fixing-at-the-anchor) beside
+[D610](#d610--scheduled-fx-cash-fixing-at-the-anchor) beside
 `fx_scheduled_final_mid_v1`, which stays a supported earlier version.
-[D588](#d588--endpoint-fx-rate-on-the-discount-timing-of-the-value) (pending
+[D611](#d611--endpoint-fx-rate-on-the-discount-timing-of-the-value) (pending
 review and merge) refines the endpoint conversion: a remaining PV converts with
 the rate on its own discount timing, X(t) or the dated anchor rate of the same
 bundle, and a value whose timing is mixed or unstated is unavailable.
@@ -13313,7 +13313,7 @@ plan's list until a change of their own deals with them (see
 
 | Version | Checks | What needs it |
 | --- | --- | --- |
-| Scheduled FX cash fixing `fx_scheduled_final_mid_v1` ([D587](#d587--scheduled-fx-cash-fixing-at-the-anchor)) | `FxFixingScheduleChecks` and the cash fixing cases of `FxForwardCurveChecks`, which state its selection beside version 2's; `tools/check_fx_cash_fixing_upgrade.py`, which keeps a sealed definition under it unchanged | Sealed FX curve definitions recorded under it, and the FX source evidence of results saved from them. A definition revision may also still name it |
+| Scheduled FX cash fixing `fx_scheduled_final_mid_v1` ([D610](#d610--scheduled-fx-cash-fixing-at-the-anchor)) | `FxFixingScheduleChecks` and the cash fixing cases of `FxForwardCurveChecks`, which state its selection beside version 2's; `tools/check_fx_cash_fixing_upgrade.py`, which keeps a sealed definition under it unchanged | Sealed FX curve definitions recorded under it, and the FX source evidence of results saved from them. A definition revision may also still name it |
 
 ### Each change ships its transition
 
@@ -14019,7 +14019,7 @@ lifecycle remain unimplemented future work. Hosted deployment remains a separate
 gate.
 
 Amended 2026-12-17 by
-[D590](#d590--the-fx-table-revision-in-force-in-the-view)
+[D613](#d613--the-fx-table-revision-in-force-in-the-view)
 (pending review and merge): a calculation reads the
 revision of each FX table in force in its view, the latest effective at or
 before the view's valuation instant among those known at its cutoff, and
@@ -14782,7 +14782,7 @@ job-level pin; allowing silent FX table inference for cross-currency
 `fx_convert` custom curves; weakening multipart run consistency checks.
 
 Amended 2026-12-17 by
-[D590](#d590--the-fx-table-revision-in-force-in-the-view)
+[D613](#d613--the-fx-table-revision-in-force-in-the-view)
 (pending review and merge): `risk.retain_fx_tables()`
 admits a job only if each pinned table revision is in force at the job's
 valuation instant under its cutoff, and an unversioned `fxSource` reads the
@@ -16480,7 +16480,7 @@ round-trip reductions rather than a general production latency SLA. See
 [historical context](context.md#curves-load-batching-and-pure-read-finalization-d584)
 and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).
 
-## D585 — Translated P&L across knowledge cutoffs: measured fee lines, cash recognized at both endpoints and corrected opening rates
+## D608 — Translated P&L across knowledge cutoffs: measured fee lines, cash recognized at both endpoints and corrected opening rates
 
 Decided by the owner, 2026-12-16. Implemented on branch
 `claude/beautiful-ritchie-dy3i05`, pending review and merge; deployment
@@ -16533,7 +16533,7 @@ payment made and has its own availability.
 
 **Gross translation `fx_gross_pnl_translation_v1`.** Names the translation D511
 selected and states it on each result.
-[D588](#d588--endpoint-fx-rate-on-the-discount-timing-of-the-value) (pending
+[D611](#d611--endpoint-fx-rate-on-the-discount-timing-of-the-value) (pending
 review and merge) replaces it with `fx_gross_pnl_translation_v2`, which converts
 each endpoint value on its own discount timing; the rules below are unchanged.
 
@@ -16552,7 +16552,7 @@ each endpoint value on its own discount timing; the rules below are unchanged.
   and after the same closes for every earlier leg; a leg that fails before the
   last leaves later legs unread, so it establishes no source. For a table
   selection both cutoffs must read the exact selected table revision.
-  [D590](#d590--the-fx-table-revision-in-force-in-the-view)
+  [D613](#d613--the-fx-table-revision-in-force-in-the-view)
   (pending review and merge) reads each rate from the revision in force at
   its own instant and cutoff, so both cutoffs must resolve to the same revision,
   or both to none. The flow
@@ -16596,16 +16596,16 @@ version 1 fee bridge keeps its stored figures; the page states that those fee
 balances were translated by an earlier method and does not lay them out, and
 running the report again gives the current lines. There is no required stop and
 nothing to recover beyond the ordinary release backup. The
-[pilot operations guide](hosted-pilot.md#translated-pl-result-shape-d585) records
+[pilot operations guide](hosted-pilot.md#translated-pl-result-shape-d608) records
 this.
 
 Remaining, selected by the owner: the cash fixing `fx_scheduled_final_mid_v2`,
 which converts cash with the bundle of the latest scheduled anchor at or before
 the cash instant so that cash and a holding at one instant read one rate
-(implemented by [D587](#d587--scheduled-fx-cash-fixing-at-the-anchor), pending
+(implemented by [D610](#d610--scheduled-fx-cash-fixing-at-the-anchor), pending
 review and merge); and a rate on the date basis of date-discounted values
 (implemented by
-[D588](#d588--endpoint-fx-rate-on-the-discount-timing-of-the-value), pending
+[D611](#d611--endpoint-fx-rate-on-the-discount-timing-of-the-value), pending
 review and merge).
 An as-known report still reads a rate under both cutoffs for every unchanged
 earlier flow, within the 4,096-query limit of one report. The FX workspace
@@ -16617,7 +16617,7 @@ needs in order to open. The
 [FX design](fx-reporting-design.md#pl-revisions-and-fees) defines the lines and
 the acceptance cases.
 
-## D586 — Rate curves are parallel scenario inputs, not statistical risk factors
+## D609 — Rate curves are parallel scenario inputs, not statistical risk factors
 
 Recorded 2026-12-16 to reconcile the record; no behavior changes. D359 said rate
 curves "are not risk factors and stay out of VaR and scenario risk". D551 and
@@ -16645,10 +16645,10 @@ application and is superseded as follows.
 D359 and [curve definitions](curve-definitions.md#rate-curves-at-a-close-d359)
 are amended to say so.
 
-## D587 — Scheduled FX cash fixing at the anchor
+## D610 — Scheduled FX cash fixing at the anchor
 
 Decided by the owner on 2026-12-16; implemented on branch
-`claude/fx-cash-anchor-v2`, stacked on D585 and pending review and merge. It
+`claude/fx-cash-anchor-v2`, stacked on D608 and pending review and merge. It
 refines the fixing choice of
 [D511](#d511--fx-first-delivery-contracts).
 
@@ -16704,7 +16704,7 @@ it. A definition revision may also still name it: a revision that carries a
 definition forward cannot be told from one that chooses it, so the schema admits
 both values and refuses any other.
 
-**Transition (D541).** Migration `0545_fx_cash_fixing_at_anchor.sql` replaces the
+**Transition (D541).** Migration `0556_fx_cash_fixing_at_anchor.sql` replaces the
 check on `fixing_policy` so that it admits both values. It rewrites no row and
 changes the meaning of none, supports every starting release that has migration
 0462, needs no intermediate stop and no recovery step beyond the ordinary
@@ -16740,16 +16740,16 @@ shown in the FX workspace. A schedule that cannot be evaluated at a payment
 instant, because the calendar does not cover it or the selected day's local time
 is ambiguous, fails the whole translation instead of leaving that one rate
 unavailable. Date-discounted holdings converted with an instant-anchored rate
-until [D588](#d588--endpoint-fx-rate-on-the-discount-timing-of-the-value),
+until [D611](#d611--endpoint-fx-rate-on-the-discount-timing-of-the-value),
 pending review and merge.
 
-## D588 — Endpoint FX rate on the discount timing of the value
+## D611 — Endpoint FX rate on the discount timing of the value
 
 Decided by the owner on 2026-12-16; implemented on branch
-`claude/fx-date-basis-rate`, stacked on D587 and pending review and merge. It
+`claude/fx-date-basis-rate`, stacked on D610 and pending review and merge. It
 refines the endpoint conversion of [D511](#d511--fx-first-delivery-contracts) and
 replaces the gross translation named by
-[D585](#d585--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates).
+[D608](#d608--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates).
 
 **Problem.** D511 converts a remaining PV at instant t with X(t), which is built
 from discount factors measured from t (`linear_utc_day_discount_ratio_v1`).
@@ -16844,7 +16844,7 @@ by an earlier method. Version 1 is not a supported earlier version: nothing
 recomputes the translated part of a saved report. Any starting release is
 supported, with no intermediate stop and no recovery step beyond the ordinary
 release backup. The
-[pilot operations guide](hosted-pilot.md#endpoint-fx-rate-on-the-discount-timing-of-the-value-d588)
+[pilot operations guide](hosted-pilot.md#endpoint-fx-rate-on-the-discount-timing-of-the-value-d611)
 records this.
 
 **Rejected alternatives.** Choosing the rate by instrument type, which a
@@ -16861,7 +16861,7 @@ rate instead of X(t) is not decided; choosing the dated rate would amend D511's
 row for due unpaid cash. An amount carried at face with no declared input is not
 seen by the timing evidence, and timed cash on an undiscounted provider still
 declares a current present value. No database check reads a scheduled bundle for
-a rate (D585, D587): the rate, the translation, the timing evidence and the
+a rate (D608, D610): the rate, the translation, the timing evidence and the
 store's mapping and rate selection from a loaded bundle are checked on
 constructed bundles, and the store's loading of a bundle for a dated query is
 not executed by any check. A table selection does not read discount timing. The
@@ -16870,10 +16870,10 @@ and do not read the declared value basis. The timing evidence resolves every
 payment factor of each current present value once per endpoint; its cost on a
 large book is not measured.
 
-## D589 — A person's default reporting currency and FX table
+## D612 — A person's default reporting currency and FX table
 
 Decided by the owner on 2026-12-17; implemented on branch
-`claude/reporting-fx-default`, stacked on D588 and pending review and merge. It
+`claude/reporting-fx-default`, stacked on D611 and pending review and merge. It
 adds to the reporting selection of
 [D552](#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
 and changes no calculation.
@@ -16903,7 +16903,7 @@ decides what a form starts on, and nothing else.
   currency is not defined in that view. No other table, revision or currency is
   substituted.
 - The default is a row of `presentation.reporting_fx_choices` (migration
-  `0546`), keyed by person and catalog, with foreign keys to the person's
+  `0557`), keyed by person and catalog, with foreign keys to the person's
   workspace membership and to the FX table's identity
   (`market_data.fx_table_identities`). The currency is a reference code; it is
   checked against the reference revision of the table's newest known revision
@@ -16958,7 +16958,7 @@ decides what a form starts on, and nothing else.
   The FX markets page is read again, which clears what was typed into its
   calculators.
 
-**Transition (D541).** Migration `0546` adds one table and two functions and
+**Transition (D541).** Migration `0557` adds one table and two functions and
 changes no stored business data, so no populated upgrade check applies. No
 saved profile, layout or report is reset or converted. `GET /api/fx/workspace`
 gains the `reportingDefault` member and `POST /api/fx/reporting-default` is new;
@@ -16966,7 +16966,7 @@ no request changes meaning. The dated cash FX calculator no longer preselects an
 FX table and a reporting currency for a person with no default. Any starting
 release is supported, with no intermediate stop and no recovery step beyond the
 ordinary release backup. The
-[pilot operations guide](hosted-pilot.md#a-persons-default-reporting-currency-and-fx-table-d589-migration-0546)
+[pilot operations guide](hosted-pilot.md#a-persons-default-reporting-currency-and-fx-table-d612-migration-0557)
 records this.
 
 **Rejected alternatives.** A reporting currency of the installation, a
@@ -17001,24 +17001,24 @@ operations; were the workspace read added to them it would state the owner's
 default, and each request would still have to name its own selection.
 
 Amended 2026-12-17 by
-[D590](#d590--the-fx-table-revision-in-force-in-the-view)
+[D613](#d613--the-fx-table-revision-in-force-in-the-view)
 (pending review and merge): the default offers the
 revision of its table in force in the form's view, not the newest one known
 there, and is unavailable where the table has no revision in force.
 
-## D590 — The FX table revision in force in the view
+## D613 — The FX table revision in force in the view
 
 Decided by the owner on 2026-12-17; implemented on branch
-`claude/fx-table-in-force`, stacked on D589 and pending review and merge. It
+`claude/fx-table-in-force`, stacked on D612 and pending review and merge. It
 refines which revision of an FX table a calculation reads under
 [D552](#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace),
 [D563](#d563--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes)
 and
 [D565](#d565--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges),
 the source rule of
-[D585](#d585--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates)
+[D608](#d608--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates)
 for a table selection, and the revision a default offers under
-[D589](#d589--a-persons-default-reporting-currency-and-fx-table).
+[D612](#d612--a-persons-default-reporting-currency-and-fx-table).
 
 **Problem.** A view is one bi-temporal slice: the instant it values at and a
 knowledge cutoff. Every FX table revision has an effective instant as well as a
@@ -17085,7 +17085,7 @@ its view, and refuses any other. Nothing is substituted.
   view, and is unavailable where the table has none; the form says the table
   has no revision in force in this view.
 
-**Transition (D541).** Migration `0547` replaces
+**Transition (D541).** Migration `0558` replaces
 `security.read_fx_tables(catalog, context)` with
 `security.read_fx_tables(catalog, context, as_of)`, which states each
 revision's standing, adds `security.fx_table_standings` and replaces the body of
@@ -17107,7 +17107,7 @@ a retry of its submission with the same request identity is now refused with
 request before it looks up the request identity; the job is read by its own
 identity. Any starting release is supported, with no intermediate stop and no
 recovery step beyond the ordinary release backup. The
-[pilot operations guide](hosted-pilot.md#the-fx-table-revision-in-force-d590-migration-0547)
+[pilot operations guide](hosted-pilot.md#the-fx-table-revision-in-force-d613-migration-0558)
 records this with queries that list the tables whose newest revision is not in
 force now and the curve definitions that name a revision.
 

@@ -26,30 +26,30 @@ application. See [current implementation](../docs/implementation.md) and
 
 Recent schema groups and their contracts (547 contiguous migrations on this branch):
 
-- [0547](migrations/0547_fx_table_in_force.sql) replaces
+- [0558](migrations/0558_fx_table_in_force.sql) replaces
   `security.read_fx_tables(catalog, context)` with
   `security.read_fx_tables(catalog, context, as_of)`, which states each visible
   revision's standing at the view's valuation instant (in force, superseded,
   effective later), adds `security.fx_table_standings`, and has the job
   admission trigger `risk.retain_fx_tables()` admit only pinned table revisions
   in force at the job's valuation instant. It refuses to run if either replaced
-  function differs from the one installed before it, and rewrites no row (D590,
+  function differs from the one installed before it, and rewrites no row (D613,
   `-- module: core`).
-- [0546](migrations/0546_reporting_fx_default.sql) adds
+- [0557](migrations/0557_reporting_fx_default.sql) adds
   `presentation.reporting_fx_choices`: one default reporting currency and FX
   table per person and catalog, with foreign keys to the person's workspace
   membership and to the FX table's identity. `security.choose_reporting_fx`
   saves, replaces or clears it for a person acting for themselves with
   `ReadMarketData`, and `security.reporting_fx_choice` reads it for the FX
   workspace read. No report reads it: a form starts on it and sends its own
-  selection (D589, `-- module: core`).
-- [0545](migrations/0545_fx_cash_fixing_at_anchor.sql) admits a second scheduled
+  selection (D612, `-- module: core`).
+- [0556](migrations/0556_fx_cash_fixing_at_anchor.sql) admits a second scheduled
   FX cash fixing policy on `market_data.fx_curves`: `fx_scheduled_final_mid_v2`
   converts cash with the bundle of the latest scheduled anchor at or before the
   payment instant, beside `fx_scheduled_final_mid_v1`, which waits for the
   scheduled release. No row is rewritten; a sealed definition keeps the policy
   it was sealed with. The migration takes the write epoch, the shared advisory
-  lock and then the table, the order the FX operations use (D587,
+  lock and then the table, the order the FX operations use (D610,
   `-- module: core`).
 - [0544](migrations/0544_iso_component_collection.sql) lets the fenced power
   collector record PJM total/energy/congestion/loss components and ERCOT

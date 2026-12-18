@@ -123,10 +123,10 @@ def check_reporting_default(
     contexts: Contexts,
     catalog: str,
 ) -> None:
-    """Verify each person's default reporting currency and FX table (D589).
+    """Verify each person's default reporting currency and FX table (D612).
 
     The default is the person's own, names a currency and an FX table of the catalog, and is replaced or cleared by a
-    later choice. The FX workspace read states it with the revision of the table in force in that read's view (D590).
+    later choice. The FX workspace read states it with the revision of the table in force in that read's view (D613).
     Saving the choice already saved changes nothing. A person who cannot read market data, an agent acting under a
     delegation and a request that does not state both members are refused.
 
@@ -229,7 +229,7 @@ def check_reporting_default(
     assert shown(viewer) is None, "A default is each person's own."
     assert save(editor, cleared) == {"default": None}
     print(
-        "PASS reporting FX default HTTP (D589): each person saves, replaces and clears their own default reporting "
+        "PASS reporting FX default HTTP (D612): each person saves, replaces and clears their own default reporting "
         "currency and FX table; the FX workspace states it with the table revision in force in its view, or that "
         "the table has none there; the saved choice saved again changes nothing; an unknown table, an "
         "undefined currency, a half-stated choice, a request that omits a member or adds one, a person without "
@@ -248,7 +248,7 @@ def check_translated_pnl(
     table_request: dict[str, Any],
     reporting_fx: dict[str, Any],
 ) -> None:
-    """Run Trading P&L with a table FX selection against the database (D585).
+    """Run Trading P&L with a table FX selection against the database (D608).
 
     A USD swap held over two closes is reported in EUR from a table holding one EUR/USD rate for each close's day. Each
     expected amount is the native amount divided by that day's rate and rounded once, independently of the application.
@@ -561,7 +561,7 @@ def check_translated_pnl(
         run(reporting_fx, opening_known=after_table), "fx_opening_correction_incomplete"
     )
 
-    # Revisions known later (D590): a correction of both days effective with the first revision, then a revision
+    # Revisions known later (D613): a correction of both days effective with the first revision, then a revision
     # effective between the closes. Each endpoint reads the revision in force at its own close under its own cutoff,
     # and the request names the revision in force at the closing view.
     for number, (effective, opening_rate, closing_rate) in enumerate(
@@ -644,12 +644,12 @@ def check_translated_pnl(
         assert refusal["code"] == "fx_table_revision", refusal
         assert "revision 3" in refusal["message"].lower(), refusal
     print(
-        f"PASS Trading P&L reportingFx HTTP (D585): native {values['openingValue']['amount']} -> {values['closingValue']['amount']} USD "
+        f"PASS Trading P&L reportingFx HTTP (D608): native {values['openingValue']['amount']} -> {values['closingValue']['amount']} USD "
         f"translated at 1.25 and 1.28 to {opening} -> {closing} EUR under one and two cutoffs; an opening cutoff before the table "
         "and a table with no revision in force at the opening leave native totals and withhold the translated total; with a "
         "correction and a revision effective between the closes known later, each endpoint reads the revision in force at its "
         "own close and cutoff (1.24 and 1.30 under one cutoff; 1.25, corrected to 1.24 on the opening FX correction line, and "
-        "1.30 under two), and a request naming a superseded revision is refused (D590)",
+        "1.30 under two), and a request naming a superseded revision is refused (D613)",
         flush=True,
     )
 
@@ -663,7 +663,7 @@ def check_table_in_force(
     contexts: Contexts,
     catalog: str,
 ) -> None:
-    """Every FX page reads the FX table revision in force in its view (D590).
+    """Every FX page reads the FX table revision in force in its view (D613).
 
     A table has three revisions known now: the first effective the day before the view's close, the second at the close
     and the third four hours after it. A view valued at the close reads the second only, a view at a knowledge cutoff
@@ -1062,7 +1062,7 @@ def check_table_in_force(
         (t["revision"], t["standing"]) for t in late if t["tableId"] == far["tableId"]
     ] == [(2, "effective_later"), (1, "in_force")], late
     print(
-        "PASS FX table in force (D590): of three revisions effective the day before, at and after the close, a view at "
+        "PASS FX table in force (D613): of three revisions effective the day before, at and after the close, a view at "
         "the close reads the second (EUR 1,000 = USD 1,300), a cutoff that knew only the first reads it, and a request "
         "without a snapshot reads the third; conversion, paths, dated cash, the FX trade ticket and preview, the "
         "blotter, Portfolio Risk, risk jobs, curve recipes and the default offer use the revision in force and refuse "
@@ -1623,7 +1623,7 @@ def run_checks(
     assert Fraction(blotter["reportingTotals"]["executionPnl"]) == expected_eur_pv, (
         blotter["reportingTotals"]
     )
-    # A saved default reporting currency (D589) is not an input: the same read without a selection stays native.
+    # A saved default reporting currency (D612) is not an input: the same read without a selection stays native.
     saved_default = {"currency": "eur", "tableId": reporting_fx["table"]["tableId"]}
     assert trader.call("fx/reporting-default", saved_default) == {
         "default": saved_default

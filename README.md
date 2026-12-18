@@ -518,10 +518,10 @@ statement reconciliation and financial-accounting work for each.
   DST gas-day clocks, regional intake multipliers/exact therms/EPEX DST power
   import and bookable FX Forward / FX Swap hedges with cross-currency
   `SidedInstrument` legs are implemented. On branch `claude/reporting-fx-default`
-  (D589, migration `0546`, pending review and merge), a person can save a
+  (D612, migration `0557`, pending review and merge), a person can save a
   default reporting currency and FX table in their profile; Trading P&L and the
   dated cash FX calculator start on it and each report still sends its own
-  selection. On branch `claude/fx-table-in-force` (D590, migration `0547`,
+  selection. On branch `claude/fx-table-in-force` (D613, migration `0558`,
   pending review and merge), every calculation reads the revision of each FX
   table in force in its view, and the FX markets page states each revision's
   standing. Cross-currency commodity settlement,

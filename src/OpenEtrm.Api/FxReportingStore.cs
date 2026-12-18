@@ -109,7 +109,7 @@ internal sealed class FxReportingStore(PreviewDatabase database)
         return new(new(selection.Currency,selection.NumericalPolicy,rates,missing),receipts.ToImmutable(),diagnostics.ToImmutable());
     }
 
-    // A table selection names the revision in force in the report's own view (D590). Each rate reads the revision in
+    // A table selection names the revision in force in the report's own view (D613). Each rate reads the revision in
     // force at its own instant under its own cutoff, which for an earlier instant or cutoff may be an earlier revision.
     private async Task<FxReportingPrepared> PrepareFromTable(NpgsqlConnection connection,FxReportingSelection selection,
         FxTableSelection tableSelection,FxPnlRateQuery[] queries,FxReportingView view,CancellationToken ct)
@@ -157,7 +157,7 @@ internal sealed class FxReportingStore(PreviewDatabase database)
 
     // The rate one FX table revision gives a query along its selected path, valued on the query's own UTC day. A
     // revision saved on other reference data than the reporting currency's defines other currencies, so it gives
-    // that query no rate (D590); only the figures resting on it are withheld.
+    // that query no rate (D613); only the figures resting on it are withheld.
     internal static (FxReportingRate Rate,OpenEtrm.Shared.Numerics.SignedRatio Factor) TableRate(FxObservedTable table,ReferenceKey reporting,
         FxTablePathSelection path,FxPnlRateQuery query)
     {

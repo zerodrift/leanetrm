@@ -558,7 +558,7 @@ commodity or FX graph dependencies:
   `FxShift` on the declared FX table pair propagates into the converted output
   while keeping commodity quotes fixed. Durable `risk.jobs` pin every
   D375-visible FX table referenced by a recipe's `fx_convert` nodes under
-  `custom_curve_fx_v1` in `risk.job_fx_tables`. Since D590 (pending review and
+  `custom_curve_fx_v1` in `risk.job_fx_tables`. Since D613 (pending review and
   merge) each pinned revision must be in force at the job's valuation instant:
   an `fxSource` given as a code reads the revision in force, and one given as
   `code@revision` is refused with `fx_table_revision` unless it names that
