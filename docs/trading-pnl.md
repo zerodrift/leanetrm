@@ -56,7 +56,7 @@ ledger facts recognized under the two cutoffs. A fee balance bridge may restate
 its opening to explain changes in unpaid balances, but labels that adjustment
 separately and does not substitute this shape for gross economic P&L.
 
-Under a scheduled FX bundle (D588, implemented on branch
+Under a scheduled FX bundle (D611, implemented on branch
 `claude/fx-date-basis-rate`, pending review and merge), each holding's value
 converts with the rate on its own discount timing: the rate measured from the
 report instant, or the same bundle's dated rate for a value discounted by UTC
@@ -70,10 +70,10 @@ report translated under an earlier policy says so. See
 [discount timing of an endpoint value](fx-reporting-design.md#discount-timing-of-an-endpoint-value).
 
 The reporting currency and FX table are chosen in the header, beside As of, and
-sent with each run (D590, implemented on branch
+sent with each run (D613, implemented on branch
 `claude/clever-thompson-ezc3r0`, pending review and merge); left on "Native
 currencies", a run is not translated. The header starts on the person's saved
-default (D589, implemented on branch `claude/reporting-fx-default`, pending
+default (D612, implemented on branch `claude/reporting-fx-default`, pending
 review and merge) and a choice made there stands until "Use my default", a
 reload or another person signing in. The page resolves the header's table to
 the newest revision listed for the form's current date as known at the Risk
@@ -100,7 +100,7 @@ currencies chosen in the header run without reading the FX tables. The run
 sends what the form shows and never reads the saved default.
 See [the reporting currency in the header](fx-reporting-design.md#the-reporting-currency-in-the-header).
 
-In a reporting currency (D585, implemented on branch
+In a reporting currency (D608, implemented on branch
 `claude/beautiful-ritchie-dy3i05`, pending review and merge), a corrected opening
 FX rate still reaches an as-known result through cash settled after the opening
 and through the closing value. The result states that part of gross P&L as the

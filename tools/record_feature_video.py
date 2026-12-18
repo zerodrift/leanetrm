@@ -235,6 +235,10 @@ def reporting_default_step(
 
 def capture(args: argparse.Namespace, output: Path) -> None:
     """Build current assets and run the shared flow against newly owned resources."""
+    from check_gas_storage_activity_browser import (
+        grant_storage_activity,
+        storage_activity_fixture,
+    )
     from check_reference_editing import main as native_main
     from crude_parcel_cost_fixture import prepare_crude_parcel_costs_fixture
     from owned_lifecycle_browser import build_assets, run
@@ -260,6 +264,8 @@ def capture(args: argparse.Namespace, output: Path) -> None:
         from reporting_default_fixture import fixture as fx_fixture_factory
 
         fixture_factory = fx_fixture_factory
+    elif args.flow == "gas-storage-activity":
+        fixture_factory = storage_activity_fixture
 
     def checks(query: Callable[[str], str], manifest: dict[str, object]) -> None:
         """Prepare synthetic parties and exercise the UI with ordinary authority."""
@@ -273,6 +279,8 @@ def capture(args: argparse.Namespace, output: Path) -> None:
             packet |= prepare_crude_parcel_costs_fixture(query, manifest)
         else:
             query(trading_fixture(manifest["catalogId"]))
+            if args.flow == "gas-storage-activity":
+                grant_storage_activity(query)
             curve_sources, prepare = iso_flow_fixture(args.flow, query, manifest)
             prepare = prepare or reporting_default_step(args.flow, manifest)
             query(

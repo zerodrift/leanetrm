@@ -15,16 +15,16 @@ scope; [D511](decisions.md#d511--fx-first-delivery-contracts) selects the CIP
 curve and P&L contracts; and
 [D510](decisions.md#d510--original-and-restated-native-pl-contexts) covers
 independent endpoint cutoffs.
-[D585](decisions.md#d585--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates)
+[D608](decisions.md#d608--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates)
 (implemented on branch `claude/beautiful-ritchie-dy3i05`, pending review and
 merge) measures every line of the translated fee bridge, reads no rate for cash
 that cancels between the two endpoints, and states a corrected opening rate
 within gross P&L.
-[D589](decisions.md#d589--a-persons-default-reporting-currency-and-fx-table)
+[D612](decisions.md#d612--a-persons-default-reporting-currency-and-fx-table)
 (implemented on branch `claude/reporting-fx-default`, pending review and merge)
 lets a person save a default reporting currency and FX table that their forms
 start on; see [a person's default reporting selection](#a-persons-default-reporting-selection).
-[D590](decisions.md#d590--the-reporting-currency-in-the-header) (implemented on
+[D613](decisions.md#d613--the-reporting-currency-in-the-header) (implemented on
 branch `claude/clever-thompson-ezc3r0`, pending review and merge) moves the
 choice into the header, where Trading P&L and Scenarios & Greeks read it; see
 [the reporting currency in the header](#the-reporting-currency-in-the-header).
@@ -70,13 +70,13 @@ cross-currency correlation marks / `CorrelationShift`, Black-76 quanto/compo and
 cross-currency HRCO payoffs (Phase 4A), FX maturity cash-settlement lifecycle
 (`fx_delivery_due`), and hosted deployment qualification.
 
-Known gaps in reporting-currency P&L, recorded with D585:
+Known gaps in reporting-currency P&L, recorded with D608:
 - **One instant, two rates.** Under `fx_scheduled_final_mid_v1` a holding valued
   at an endpoint converts with the bundle anchored at that instant, while cash
   effective at the same instant converts with the latest bundle released by
   then, which is the previous anchor's until the release time. Cash received
   exactly at the closing instant therefore translates at a different rate than
-  the same amount still held. `fx_scheduled_final_mid_v2` (D587, implemented on
+  the same amount still held. `fx_scheduled_final_mid_v2` (D610, implemented on
   branch `claude/fx-cash-anchor-v2`, pending review and merge) converts cash
   with the bundle of the latest scheduled anchor at or before the cash instant,
   so one instant has one rate. A definition that still names version 1 keeps the
@@ -84,7 +84,7 @@ Known gaps in reporting-currency P&L, recorded with D585:
   either policy; see [fixing selection](#fixing-selection-and-carry).
 - **Date-discounted values.** Swaps and FX forwards and swaps discount by UTC
   date, with a factor of one on the close's date, while the endpoint rate of
-  D511 is measured from the close instant. D588 (implemented on branch
+  D511 is measured from the close instant. D611 (implemented on branch
   `claude/fx-date-basis-rate`, pending review and merge) converts each endpoint
   value under a scheduled bundle with the rate on that value's own
   [discount timing](#discount-timing-of-an-endpoint-value). A holding with
@@ -108,7 +108,7 @@ Known gaps in reporting-currency P&L, recorded with D585:
 
 ## A person's default reporting selection
 
-Implemented on branch `claude/reporting-fx-default` (D589, migration `0546`),
+Implemented on branch `claude/reporting-fx-default` (D612, migration `0557`),
 pending review and merge.
 
 A reporting currency is an input of a request, with the FX table revision that
@@ -123,7 +123,7 @@ market catalog. It decides what a form starts on:
 |---|---|
 | Save | Profile, "Default reporting currency" and "Default FX table", or `POST /api/fx/reporting-default` with `{currency, tableId}`; both `null` clears it. The person needs `ReadMarketData`. The table must have a revision known now that the person can read, and that revision's reference data must define the currency. |
 | Offer | `GET /api/fx/workspace` states `reportingDefault` for its date and knowledge cutoff: `{currency, tableId, revision, unavailable}`, or `null` when none is saved. `revision` is the newest revision of the table that read lists. |
-| Start | A form that offers a reporting selection starts on the offered currency and that exact revision, and says that it is the person's default. The header's reporting currency (D590) and the dated cash FX calculator do. |
+| Start | A form that offers a reporting selection starts on the offered currency and that exact revision, and says that it is the person's default. The header's reporting currency (D613) and the dated cash FX calculator do. |
 | Send | The form sends the currency and table revision it shows. The default itself is never sent and never read by a report. |
 | Not offered | `unavailable` is `"table"` when the read lists no revision of the table, at that cutoff or for that person, and `"currency"` when it does not list the currency. The form preselects nothing and says which. Nothing is substituted. |
 | Not read | A form whose FX tables could not be read does not know the reporting currency. It says so, and reads them again before it sends a report rather than send one in native currencies. FX tables refused to the person mean native currencies, and the form says so. Of several reads of a form, only the newest is shown. |
@@ -139,7 +139,7 @@ it is kept. It is stored apart from the preference profile, as the default close
 convention is, with a foreign key to the FX table's identity. An agent acting
 under a delegation is its own principal: it has no default and cannot save one.
 
-The trade blotter stays in native currencies (D590); its request still takes a
+The trade blotter stays in native currencies (D613); its request still takes a
 reporting selection through the API.
 
 Remaining: the default holds no triangulation paths; Trading P&L takes the single suggested
@@ -150,7 +150,7 @@ typed on the form.
 
 ## The reporting currency in the header
 
-Implemented on branch `claude/clever-thompson-ezc3r0` (D590), pending review
+Implemented on branch `claude/clever-thompson-ezc3r0` (D613), pending review
 and merge. No migration.
 
 The header shows "Reporting currency" beside As of and "FX table" under As of
@@ -160,7 +160,7 @@ is not stored and no calculation reads it.
 
 | Step | Rule |
 |---|---|
-| Start | The header reads the FX workspace at its own close and knowledge cutoff, again on each entry to Risk, and starts on the person's default as offered there (D589). Without a default it starts on "Native currencies"; with one the view cannot offer it reads "Native currencies · default unavailable", and the pages say why. |
+| Start | The header reads the FX workspace at its own close and knowledge cutoff, again on each entry to Risk, and starts on the person's default as offered there (D612). Without a default it starts on "Native currencies"; with one the view cannot offer it reads "Native currencies · default unavailable", and the pages say why. |
 | Choose | A choice made in the header stands until "Use my default", a reload or another person signing in. Saving a different default, from any page, moves the fields the person has not chosen. A chosen currency or table the header's view does not list stays selected under its own name, as not in this view. Choosing a currency with no table opens As of details to ask for one. |
 | Resolve | The header names a table, not a revision. Each page resolves it in its own view to the newest revision listed there: Trading P&L at its current date as known at the Risk scope's cutoff, a Scenarios & Greeks run at the Risk scope's close and cutoff, read in the same step as the run's form. |
 | Send | The page sends the currency, that exact revision and the single suggested path for each currency, as `reportingFx`. A currency with several paths is refused. |
@@ -227,7 +227,7 @@ a covered receivable sold at the bundle's own dated forward, worth nothing in
 either currency, would translate to an amount that is not zero.
 
 Under a scheduled bundle, translated Trading P&L (`fx_gross_pnl_translation_v2`,
-D588) converts each endpoint value on the timing its own valuation used. The
+D611) converts each endpoint value on the timing its own valuation used. The
 timing is read from the discount factors resolved by the exact prepared source
 that valued the holding, never from the instrument type:
 
@@ -304,7 +304,7 @@ with. Under both, the schedule decides which bundle is expected: a missing
 expected bundle cannot be skipped in favour of an older one, and corrections
 resolve under the knowledge cutoff without replacing source dates.
 
-- `fx_scheduled_final_mid_v2` (D587): cash consumes the bundle of the latest
+- `fx_scheduled_final_mid_v2` (D610): cash consumes the bundle of the latest
   **scheduled anchor** at or before payment time u, with a final revision
   visible at the selected cutoff. The payment time no longer limits what can be
   read, as it does not for an endpoint: the bundle may have been published
@@ -475,7 +475,7 @@ Unavailable optional Greeks affect explanation only, not a complete actual P&L.
 ## P&L, revisions and fees
 
 Use original endpoint PVs and event-effective cash conversions
-(`fx_gross_pnl_translation_v2`, stated on each result; D585, D588). Each endpoint
+(`fx_gross_pnl_translation_v2`, stated on each result; D608, D611). Each endpoint
 PV converts on its own
 [discount timing](#discount-timing-of-an-endpoint-value):
 
@@ -557,7 +557,7 @@ intentional.
 
 Commission balances remain nominal and separate. Native signed unpaid U=A-P,
 where A is recognized determinations/reversals and P is payments. The fee
-balance bridge (`fx_commission_unpaid_paid_bridge_v2`, D585) is calculated under
+balance bridge (`fx_commission_unpaid_paid_bridge_v2`, D608) is calculated under
 closing knowledge and has no residual line:
 
 ```text

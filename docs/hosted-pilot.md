@@ -474,7 +474,66 @@ artifacts.
   isolation and Chrome UI flows. Returning to a pre-0538 release requires
   restoring the backup taken before the upgrade.
 
-### Translated P&L result shape (D585)
+### Remittance instructions on counterparty documents (D603, migrations 0547–0548)
+
+Migrations [0547_settlement_remittance_instructions.sql](../db/migrations/0547_settlement_remittance_instructions.sql)
+(`-- module: core`) and [0548_gas_document_remittance.sql](../db/migrations/0548_gas_document_remittance.sql)
+(`-- module: gas`) apply together, directly after
+`0546_iso_component_collection.sql`, with no intermediate stop, and convert no
+stored data. Prerequisites: a verified
+pre-upgrade backup and matching API and browser release artifacts.
+
+- **Breaking change for issuing.** From this release, issuing a counterparty
+  document is refused with `settlement_remittance_required` until the legal entity
+  has approved remittance instructions in force for the document's currency.
+  Before issuing again, grant the opt-in `remittance_administrator` role to two
+  people in Users & access; one proposes the instructions under Reference Data →
+  Parties → Remittance instructions and the other approves them. The role is
+  granted to no one by the migration, and agents and scheduled runs cannot propose
+  or approve.
+- **Documents already issued** keep `counterparty_document_layout_v1`, their digest
+  and no instructions. They are retained evidence, read and printed exactly as
+  issued, with `remittance` null in the document read. New documents are
+  `counterparty_document_layout_v2`.
+- **Affected interfaces:** adds `/api/desk/remittance-instructions`,
+  `/api/desk/remittance-instructions/decision` and
+  `/api/desk/remittance-instructions/read`, the `remittance` member of the
+  document preview and read models, and the permission `ManageRemittanceDetails`.
+  `settlement_data.counterparty_document_digest` gains a remittance argument and
+  its layout v1 signature is removed. An API from an earlier release calls the
+  removed signature, so issuing fails while it serves on the upgraded schema.
+- **Recovery:** returning to an earlier release requires restoring the backup taken
+  before the upgrade.
+
+### Document register and the scan gate (D607, migration 0555; pull request branch, pending)
+
+This change is implemented on its pull request branch and is not merged or released. When it is,
+an installation deploys the malware scanner before it upgrades: from that
+release every upload to the content store, the agreement PDF included, is
+refused until the scanner answers. See the
+[document register](document-register.md#upgrade).
+
+- **Prerequisite:** the `scanner` service and its two networks from
+  `deploy/compose.yaml`, with `documentScanner` set to `scanner:3310` in the
+  hosted configuration. The scanner fetches its own signature updates and needs
+  that outbound route or a mirror. It has no other route, no credentials and no
+  access to the database.
+- **Capacity:** allow the scanner up to 3 GiB of memory beside the API and the
+  database; it used about 1.04 GiB at rest in one measurement.
+- **Gateway body limits:** re-render `deploy/nginx.conf.template` for the
+  12 MiB limit of `/api/documents/file`.
+- **Affected interfaces:** `POST /api/desk/agreement` (scan gate),
+  `POST /api/desk/directory` (`has_file` for every reader; a filename only for
+  `ReadAgreementDocuments`; no digest), `POST /api/desk/document` (removed;
+  use `POST /api/documents/download`), and the role catalogue
+  (`contracts_officer` and `trade_confirmations` gain permissions; the opt-in
+  **Term sheets** role is added).
+- **Stored data:** unchanged. Agreement files stored earlier show "Not
+  scanned" until first downloaded.
+- **Not yet stated:** supported starting releases and recovery steps, and the
+  scanner service has not been run through the release tooling.
+
+### Translated P&L result shape (D608)
 
 Implemented on branch `claude/beautiful-ritchie-dy3i05`, pending review and
 merge. No migration, no stored business-data change and no required stop.
@@ -504,12 +563,12 @@ merge. No migration, no stored business-data change and no required stop.
 - **Recovery.** Nothing beyond the ordinary release backup; the change writes no
   business data.
 
-### Scheduled FX cash fixing at the anchor (D587, migration 0545)
+### Scheduled FX cash fixing at the anchor (D610, migration 0556)
 
 Implemented on branch `claude/fx-cash-anchor-v2`, stacked on the change above
 and pending review and merge.
 
-- **Migration.** `0545_fx_cash_fixing_at_anchor.sql` replaces the check on
+- **Migration.** `0556_fx_cash_fixing_at_anchor.sql` replaces the check on
   `market_data.fx_curves.fixing_policy` so that it admits
   `fx_scheduled_final_mid_v2` beside `fx_scheduled_final_mid_v1`. It rewrites no
   row. It supports any starting release that has migration 0462, with no
@@ -544,7 +603,7 @@ and pending review and merge.
   latest anchor". A P&L report does not state the policy; read it from the FX
   workspace for the definition revision the report names.
 - **Recovery.** Nothing beyond the ordinary release backup. Returning to a
-  release before 0545 with a definition recorded under version 2 requires
+  release before 0556 with a definition recorded under version 2 requires
   restoring the backup taken before the upgrade, since earlier releases refuse
   that policy.
 - **Verification.** `tools/check_fx_cash_fixing_upgrade.py` on a disposable
@@ -555,7 +614,7 @@ and pending review and merge.
   other value, and a locally changed constraint, are refused. The check holds no
   saved report.
 
-### Endpoint FX rate on the discount timing of the value (D588)
+### Endpoint FX rate on the discount timing of the value (D611)
 
 Implemented on branch `claude/fx-date-basis-rate`, stacked on the change above
 and pending review and merge. No migration, no stored business-data change and
@@ -594,13 +653,13 @@ no required stop. Any starting release is supported.
 - **Recovery.** Nothing beyond the ordinary release backup; the change writes no
   business data.
 
-### A person's default reporting currency and FX table (D589, migration 0546)
+### A person's default reporting currency and FX table (D612, migration 0557)
 
 Implemented on branch `claude/reporting-fx-default`, stacked on the change above
 and pending review and merge. No stored business-data change and no required
 stop. Any starting release is supported.
 
-- **Migration.** `0546_reporting_fx_default.sql` adds
+- **Migration.** `0557_reporting_fx_default.sql` adds
   `presentation.reporting_fx_choices` and the functions
   `security.reporting_fx_choice` and `security.choose_reporting_fx`. It rewrites
   no row. It takes the write epoch and the shared advisory lock, with a
@@ -612,9 +671,9 @@ stop. Any starting release is supported.
 - **Behavior.** A person saves the default in their profile. Trading P&L and the
   dated cash FX calculator start on it, with the newest revision of the table
   known in the view, and say so. The dated cash FX calculator no longer
-  preselects the first listed FX table and currency for a person with no
-  default: it asks for both. **Markets → FX markets**, which opened blank in
-  earlier releases, shows its workspace from this one.
+  preselects an FX table and currency for a person with no default: it asks
+  for both, and the table chosen in the FX table list does not choose it.
+  Saving the default is not refused in a historical or live view.
 - **Saved state.** No saved profile, layout or report is reset or converted. The
   default is one row per person and catalog, kept apart from the preference
   profile.
@@ -1239,8 +1298,10 @@ protected-API checks perform no booking or account claim. A failed candidate lea
 the serving image unchanged and is quarantined. Temporary download/infrastructure
 failures retry with bounded backoff. Only recorded, verified release images are
 eligible for scoped cleanup: active and previous images remain, in-use images are
-preserved, and blocked retention prevents further image accumulation. No broad
-Docker prune is used.
+preserved, and blocked retention prevents further image accumulation. A recorded
+image that Docker no longer lists counts as already removed and only its record is
+dropped; an image Docker lists but cannot inspect still blocks. No broad Docker
+prune is used.
 
 Host egress policy must allow Docker's root-owned loopback proxy to reach TCP 8080
 on the installation's ingress bridge. Scope any required host-only allowance to

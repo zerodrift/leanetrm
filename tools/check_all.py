@@ -11,6 +11,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import ExitStack
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -82,6 +83,18 @@ CHECK_PROJECTS = (
     ),
     (
         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--gas-storage-in-term",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--gas-storage-facility-alloc",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--gas-storage-owned-bridge",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
         ("--thermal-toll-extrinsic",),
     ),
     (
@@ -114,6 +127,10 @@ CHECK_PROJECTS = (
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--read-references",)),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--schedules",)),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--schedule-pivots",)),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--swap-lifecycle-schedule-api",),
+    ),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--power-hedge",)),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--async-reads",)),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--assistant-prompts",)),
@@ -201,6 +218,10 @@ CHECK_PROJECTS = (
     ),
     (
         "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--gas-storage-draft",),
+    ),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
         ("--thermal-toll-extrinsic",),
     ),
     (
@@ -226,6 +247,7 @@ CHECK_PROJECTS = (
     ),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--iso-topology",)),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--perspectives",)),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--document-scanner",)),
     (
         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
         ("--iso-ftr",),
@@ -247,6 +269,26 @@ GROUPS = ('workspace', 'reference', 'standard', 'exchange', 'assistant', 'risk',
           'portfolio', 'settlement', 'ppa', 'recovery')
 SHARED_GROUPS = ('repository', 'frontend', 'managed', 'database')
 ALL_GROUPS = (*SHARED_GROUPS, *GROUPS)
+LIFECYCLE_JOBS = ("lifecycle-actions", "lifecycle-delivery")
+INTEGRATION_JOBS = (*GROUPS, *LIFECYCLE_JOBS)
+
+
+def matrix_groups(groups: Sequence[str]) -> list[str]:
+    """Expand the selected lifecycle group only at the CI scheduling boundary."""
+    return [
+        job
+        for group in groups
+        for job in (LIFECYCLE_JOBS if group == "lifecycle" else (group,))
+    ]
+
+
+def lifecycle_job(command: Sequence[str]) -> str:
+    """Keep margin, physical delivery and gas checks together, including browsers."""
+    helper = Path(command[1]).stem
+    delivery = helper.startswith(
+        ("check_futures_", "check_physical_", "check_selected_physical_", "check_gas_")
+    ) or ("--kind" in command and command[command.index("--kind") + 1] == "physical")
+    return "lifecycle-delivery" if delivery else "lifecycle-actions"
 
 
 def copy_checkout(destination: Path, *, source: Path = ROOT) -> None:
@@ -396,7 +438,7 @@ def run_checks(
     checkout: Callable[[Path], object] = copy_checkout,
 ) -> None:
     """Run the selected verification group sequentially or in concurrent lanes."""
-    if group not in ("all", *ALL_GROUPS):
+    if group not in ("all", *ALL_GROUPS, *LIFECYCLE_JOBS):
         raise ValueError(f"Unknown verification group: {group}")
     if jobs < 1:
         raise ValueError("--jobs must be at least 1.")
@@ -426,6 +468,8 @@ def run_checks(
         prepares: bool = False,
     ) -> None:
         """Select a command; `prepares` marks setup each concurrent lane repeats."""
+        if group in LIFECYCLE_JOBS and suite == "lifecycle":
+            suite = lifecycle_job(command)
         if group == "all" or suite == group:
             selected.append((prepares, label, command))
 
@@ -445,7 +489,7 @@ def run_checks(
     check('hosted diagnostic request guards', ['node', '--test', 'tests/browser/hosted-benchmark.test.mjs', 'tests/browser/hosted-fence.test.mjs'])
     # Each integration checkout builds its own assets; shared behavior checks
     # execute only in their named groups.
-    if group in ('database', *GROUPS):
+    if group in ('database', *INTEGRATION_JOBS):
         check('locked frontend install', ['npm', 'ci', '--prefix', 'web', '--ignore-scripts'], suite=group, prepares=True)
         check('frontend build', ['npm', 'run', 'build', '--prefix', 'web'], suite=group, prepares=True)
         for project in (
@@ -489,12 +533,27 @@ def run_checks(
             suite="managed",
             prepares=True,
         )
+    api_checks = "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj"
+    market_checks = "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj"
+
+    def managed(label: str, project: str, *arguments: str) -> None:
+        """Run a mode of a project already built in this checkout."""
+        command = [str(dotnet), "run", "--no-build", "--project", project]
+        if arguments:
+            command.extend(["--", *arguments])
+        check(label, command, suite="managed")
+
     for project, arguments in CHECK_PROJECTS:
-        command = [str(dotnet), 'run', '--no-restore', '--project', project]
-        check(' '.join((Path(project).stem, *arguments)), [*command, '--', *arguments] if arguments else command, suite='managed')
-    for argument in ('--power-flat','--power-atc','--power-product-averages','--power-interval-quantities','--ppa-sides'):
-        check('native power '+argument,[str(dotnet),'run','--no-restore','--project','tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj','--',argument], suite='managed')
-    check('power worker admission',[str(dotnet),'run','--no-restore','--project','tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj','--','--close-risk'], suite='managed')
+        managed(" ".join((Path(project).stem, *arguments)), project, *arguments)
+    for argument in (
+        "--power-flat",
+        "--power-atc",
+        "--power-product-averages",
+        "--power-interval-quantities",
+        "--ppa-sides",
+    ):
+        managed("native power " + argument, market_checks, argument)
+    managed("power worker admission", api_checks, "--close-risk")
     check('independent Monte Carlo generator and quantile intervals',[sys.executable,'tools/check_monte_carlo_numerics.py','--dotnet',str(dotnet)], suite='managed')
     check('independent gas swing finite-grid and analytic references',
           [sys.executable, 'tools/check_gas_swing_unit_numerics.py', '--dotnet', str(dotnet)], suite='managed')
@@ -505,12 +564,16 @@ def run_checks(
           [sys.executable,'tools/run_preview.py','--pg-bin',str(pg_bin),'--dotnet',str(dotnet),'--no-build','--scheduler-check'],suite='lifecycle')
     check('isolated database login boundaries',[sys.executable,'tools/check_database_login_boundaries.py',
           '--pg-bin',str(pg_bin),'--dotnet',str(dotnet),'--no-build'], suite='database')
-    check('managed automation contracts',[str(dotnet),'run','--no-restore','--project','tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj','--','--automation'], suite='managed')
-    check('managed live context contracts',[str(dotnet),'run','--no-restore','--project','tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj','--','--live-calculation'], suite='managed')
-    check('managed private reference intake',[str(dotnet),'run','--no-restore','--project','tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj','--','--reference-intake'], suite='managed')
-    check('managed issue tracker adapter',[str(dotnet),'run','--no-restore','--project','tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj','--','--issue-tracker'], suite='managed')
-    check('managed preview data',[str(dotnet),'run','--no-restore','--project','tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj','--','--preview-data'], suite='managed')
-    check('managed side observation compatibility',[str(dotnet),'run','--no-restore','--project','tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj','--','--side-observation-compatibility'], suite='managed')
+    managed("managed automation contracts", api_checks, "--automation")
+    managed("managed live context contracts", api_checks, "--live-calculation")
+    managed("managed private reference intake", api_checks, "--reference-intake")
+    managed("managed issue tracker adapter", api_checks, "--issue-tracker")
+    managed("managed preview data", api_checks, "--preview-data")
+    managed(
+        "managed side observation compatibility",
+        api_checks,
+        "--side-observation-compatibility",
+    )
     check('owned automation database',[sys.executable,'tools/check_automation.py','--pg-bin',str(pg_bin),'--dotnet',str(dotnet)], suite='database')
     check('owned operating settings database',[sys.executable,'tools/check_operating_settings.py','--pg-bin',str(pg_bin)], suite='database')
     check('owned issue report database',[sys.executable,'tools/check_issue_reports.py','--pg-bin',str(pg_bin)], suite='database')
@@ -525,20 +588,49 @@ def run_checks(
         suite="physical",
     )
     check('owned operating facility versions',[sys.executable,'tools/check_operating_facilities.py','--pg-bin',str(pg_bin)],suite='physical')
-    for helper,label in (
-        ('check_operating_schedule_storage','operating schedule grammar and predecessor contracts'),
-        ('check_operating_trades','native operating-right admission'),
-        ('check_rec_inventory','evidenced certificate ownership and conservation'),
-        ('check_rec_forward_storage','native certificate forward admission'),
-        ('check_heat_rate_call_storage','native heat-rate call option admission'),
-        ('check_spread_mark_storage','native spread-option mark publication'),
-        ('check_bilateral_desk','bilateral agreement and credit admission'),
-        ('check_facility_desk','commercial facility pricing and operating limits'),
-        ('check_gas_storage_contract_storage','native gas storage contract booking and plans')):
+    for helper, label in (
+        (
+            "check_operating_schedule_storage",
+            "operating schedule grammar and predecessor contracts",
+        ),
+        ("check_operating_trades", "native operating-right admission"),
+        ("check_rec_inventory", "evidenced certificate ownership and conservation"),
+        ("check_rec_forward_storage", "native certificate forward admission"),
+        ("check_heat_rate_call_storage", "native heat-rate call option admission"),
+        ("check_spread_mark_storage", "native spread-option mark publication"),
+        ("check_bilateral_desk", "bilateral agreement and credit admission"),
+        (
+            "check_document_register",
+            "document register, scan receipts and per-kind authority",
+        ),
+        ("check_facility_desk", "commercial facility pricing and operating limits"),
+    ):
         check(label,[sys.executable,f'tools/{helper}.py','--pg-bin',str(pg_bin)],suite='physical')
+    check(
+        "gas storage booking, settlement, title and mixed holdings",
+        [
+            sys.executable,
+            "tools/check_gas_storage_contract_storage.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
+        ],
+        suite="physical",
+    )
     check('native volatility-fit admission expiry',[sys.executable,'tools/check_vol_surface_admission_expiry.py','--pg-bin',str(pg_bin)], suite='database')
     check('native volatility surface definitions and defaults',[sys.executable,'tools/check_vol_surface_definitions.py','--pg-bin',str(pg_bin)], suite='database')
     check('native volatility surface bindings and worker pinning',[sys.executable,'tools/check_vol_surface_bindings.py','--pg-bin',str(pg_bin)], suite='database')
+    check(
+        "native volatility surface revised inputs under an adversarial planner (0545)",
+        [
+            sys.executable,
+            "tools/check_vol_surface_inputs_revised.py",
+            "--pg-bin",
+            str(pg_bin),
+        ],
+        suite="database",
+    )
     check('native volatility surface shocks and relative defaults',[sys.executable,'tools/check_vol_surface_shocks.py','--pg-bin',str(pg_bin)], suite='database')
     check('native volatility surface close sweeps',[sys.executable,'tools/check_vol_surface_close_sweeps.py','--pg-bin',str(pg_bin)], suite='database')
     check('native volatility surface sticky moneyness',[sys.executable,'tools/check_vol_surface_sticky_moneyness.py','--pg-bin',str(pg_bin)], suite='database')
@@ -736,7 +828,7 @@ def run_checks(
         suite="database",
     )
     check(
-        "populated scheduled FX cash fixing upgrade (0545)",
+        "populated scheduled FX cash fixing upgrade (0556)",
         [
             sys.executable,
             "tools/check_fx_cash_fixing_upgrade.py",
@@ -826,6 +918,7 @@ def run_checks(
         ('check_gas_known_cashout','source-known future cashouts retain exact commodity and independent cash owners')):
         check(label,[sys.executable,f'tools/{helper}.py','--pg-bin',str(pg_bin),'--dotnet',str(dotnet),'--no-build'],suite='portfolio')
     for helper,suite in (('check_gas_park_loan_browser','gas-browser'),('check_gas_balance_fee_browser','gas-browser'),('check_gas_park_custody_browser','gas-browser'),('check_gas_transport_financial_browser','gas-browser'),('check_point_trader_marks_browser','gas-browser'),('check_gas_mixed_quantity_browser','lifecycle'),('check_lifecycle_browser','lifecycle'),('check_gas_fee_browser','gas-browser'),
+                         ('check_gas_storage_activity_browser','gas-browser'),
                          ('check_gas_loan_quantity_browser','gas-browser'),('check_gas_operator_quantity_browser','gas-browser'),('check_lifecycle_economic_browser','portfolio'),
                          ('check_agent_operating_settings','assistant')):
         check(helper,[sys.executable,f'tools/{helper}.py','--pg-bin',str(pg_bin),'--dotnet',str(dotnet),
@@ -837,29 +930,22 @@ def run_checks(
         '--gas-park-custody-actions','--gas-park-custody-effects','--gas-park-custody-handler',
         '--gas-park-custody-setup','--gas-park-custody-overview','--ticket-status-routing',
         '--cash-payment-status','--gas-instant-ingress','--lifecycle-context-ingress'):
-        check('managed custody '+flag,[str(dotnet),'run','--no-restore','--project',
-            'tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj','--',flag],suite='managed')
-    for flag in ('--gas-transport-capacity-adapters','--gas-transport-capacity-source',
-        '--gas-transport-capacity-metadata','--operational-business-context'):
-        check('managed Transport capacity '+flag,[str(dotnet),'run','--no-restore','--project',
-            'tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj','--',flag],suite='managed')
-    for flag in ('--gas-transport-route-adapters','--gas-transport-route-source','--gas-transport-route-metadata'):
-        check('managed chosen Transport route '+flag,[str(dotnet),'run','--no-restore','--project',
-            'tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj','--',flag],suite='managed')
-    for flag in ('--delivery-workbench','--delivery-nomination-batch'):
-        check(
-            "managed delivery workbench " + flag,
-            [
-                str(dotnet),
-                "run",
-                "--no-restore",
-                "--project",
-                "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
-                "--",
-                flag,
-            ],
-            suite="managed",
-        )
+        managed("managed custody " + flag, api_checks, flag)
+    for flag in (
+        "--gas-transport-capacity-adapters",
+        "--gas-transport-capacity-source",
+        "--gas-transport-capacity-metadata",
+        "--operational-business-context",
+    ):
+        managed("managed Transport capacity " + flag, api_checks, flag)
+    for flag in (
+        "--gas-transport-route-adapters",
+        "--gas-transport-route-source",
+        "--gas-transport-route-metadata",
+    ):
+        managed("managed chosen Transport route " + flag, api_checks, flag)
+    for flag in ("--delivery-workbench", "--delivery-nomination-batch"):
+        managed("managed delivery workbench " + flag, api_checks, flag)
     for name in (
         "commands",
         "source",
@@ -870,23 +956,10 @@ def run_checks(
         "setup",
     ):
         flag = "--gas-transport-financial-" + name
-        check(
-            "managed financial Transport " + flag,
-            [
-                str(dotnet),
-                "run",
-                "--no-restore",
-                "--project",
-                "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
-                "--",
-                flag,
-            ],
-            suite="managed",
-        )
-    for name in ('identity','inputs','commands','receipts'):
-        flag='--point-trader-mark-'+name
-        check('managed ordinary point publication '+flag,[str(dotnet),'run','--no-restore','--project',
-            'tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj','--',flag],suite='managed')
+        managed("managed financial Transport " + flag, api_checks, flag)
+    for name in ("identity", "inputs", "commands", "receipts"):
+        flag = "--point-trader-mark-" + name
+        managed("managed ordinary point publication " + flag, api_checks, flag)
     check('fresh storage native and managed source allocation',
         [sys.executable,'tools/check_storage_facility.py','--pg-bin',str(pg_bin)],suite='physical')
     check('physical facility authoring and measured activity in the application',
@@ -941,13 +1014,25 @@ def run_checks(
             ],
             suite="physical",
         )
+    check(
+        "F6 crude parcel cost live invariants and assistant E2E",
+        [
+            sys.executable,
+            "tools/check_crude_parcel_cost_f6.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
+            "--no-build",
+        ],
+        suite="physical",
+    )
     for kind in ("physical", "cash"):
         check('native '+kind+' option models in the application',[sys.executable,'tools/check_lifecycle_valuation_browser.py',
             '--pg-bin',str(pg_bin),'--dotnet',str(dotnet),'--browser',str(browser),'--kind',kind,'--no-build'],suite='lifecycle')
     for flag in ('--lifecycle-actions','--economic-risk-contract','--lifecycle-schedule-contract','--gas-billing-operating','--gas-billing-enrollment','--gas-owned-setup',
         '--shared-native-markets','--derivative-methods','--gas-accepted-order','--lifecycle-residual-currencies','--gas-operator-contract'):
-        check('managed lifecycle '+flag,[str(dotnet),'run','--no-restore','--project',
-            'tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj','--',flag], suite='managed')
+        managed("managed lifecycle " + flag, api_checks, flag)
     check('exact runtime temporal sources and claimed worker replay',
           [sys.executable,'tools/check_context_resolution.py','--pg-bin',str(pg_bin),'--dotnet',str(dotnet)], suite='database')
     check('historical populated recorded-close migration',
@@ -998,6 +1083,7 @@ def run_checks(
     preview_check('manual gas scheduling, imbalance and request recovery', [*preview, '--gas-operations-check', '--browser-check', '--browser', str(browser)], suite='gas')
     preview_check('final daily gas billing, corrections and request recovery', [*preview, '--gas-billing-check', '--browser-check', '--browser', str(browser)], suite='gas')
     preview_check('settlement terms and counterparty statements', [*preview, '--settlement-statements-check'], suite='gas')
+    preview_check('document routes and the scan gate', [*preview, '--document-register-check'], suite='physical')
     preview_check('physical gas booking, facility allocation, setup and daily quantities', [*preview, '--facility-quantity-check', '--gas-daily-quantity-check', '--gas-composition-check', '--gas-setup-check', '--browser-check', '--browser', str(browser)], suite='gas')
     preview_check('gas payment entries, named index pricing and exercise rights', [*preview, '--gas-exercise-check', '--gas-pricing-check', '--browser-check', '--browser', str(browser)], suite='gas')
     preview_check('independent gas charges, payment admission and browser', [*preview, '--gas-charges-check', '--browser-check', '--browser', str(browser)], suite='gas')
@@ -1140,15 +1226,26 @@ def run_checks(
         (label, command) for prepares, label, command in selected if prepares
     ]
     checks = [(label, command) for prepares, label, command in selected if not prepares]
-    # A single check gains nothing from a second checkout.
-    if min(jobs, len(checks)) > 1:
-        run_lanes(
-            preparation, checks, min(jobs, len(checks)), environment, run, checkout
-        )
-    else:
-        for _, label, command in selected:
-            print(f"CHECK {label}", flush=True)
-            run(command, cwd=ROOT, env=environment, check=True)
+    # Each check still owns a private cluster. Only this invocation's stopped,
+    # migrated templates are visible across lanes, including during failure cleanup.
+    environment.pop("OPENETRM_TEST_TEMPLATES", None)
+    environment.pop("OPENETRM_LIFECYCLE_PROBES", None)
+    with ExitStack() as resources:
+        if sum("--pg-bin" in command for _, command in checks) > 1:
+            templates = resources.enter_context(
+                tempfile.TemporaryDirectory(prefix="openetrm-templates-")
+            )
+            environment["OPENETRM_TEST_TEMPLATES"] = str(Path(templates).resolve())
+            if group in ("lifecycle", *LIFECYCLE_JOBS):
+                environment["OPENETRM_LIFECYCLE_PROBES"] = "1"
+        if min(jobs, len(checks)) > 1:
+            run_lanes(
+                preparation, checks, min(jobs, len(checks)), environment, run, checkout
+            )
+        else:
+            for _, label, command in selected:
+                print(f"CHECK {label}", flush=True)
+                run(command, cwd=ROOT, env=environment, check=True)
     message = (
         "All synthetic verification suites passed."
         if group == "all"
@@ -1174,7 +1271,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--group",
-        choices=("all", *ALL_GROUPS),
+        choices=("all", *ALL_GROUPS, *LIFECYCLE_JOBS),
         default="all",
         help="CI partition; integration groups build assets without repeating shared checks",
     )
@@ -1189,7 +1286,7 @@ def main() -> int:
         p.resolve() for p in (args.pg_bin, args.dotnet, args.browser)
     )
     binaries = [dotnet, browser]
-    if args.group in ("all", "database", *GROUPS):
+    if args.group in ("all", "database", *INTEGRATION_JOBS):
         binaries.extend(pg_bin / name for name in ("initdb", "pg_ctl", "psql"))
     for binary in binaries:
         if not binary.is_file():

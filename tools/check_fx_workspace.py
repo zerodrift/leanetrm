@@ -121,7 +121,7 @@ def check_reporting_default(
     contexts: Contexts,
     catalog: str,
 ) -> None:
-    """Verify each person's default reporting currency and FX table (D589).
+    """Verify each person's default reporting currency and FX table (D612).
 
     The default is the person's own, names a currency and an FX table of the catalog, and is replaced or cleared by a
     later choice. The FX workspace read states it with the newest revision of the table known in that read's context.
@@ -227,7 +227,7 @@ def check_reporting_default(
     assert shown(viewer) is None, "A default is each person's own."
     assert save(editor, cleared) == {"default": None}
     print(
-        "PASS reporting FX default HTTP (D589): each person saves, replaces and clears their own default reporting "
+        "PASS reporting FX default HTTP (D612): each person saves, replaces and clears their own default reporting "
         "currency and FX table; the FX workspace states it with the newest table revision known at its cutoff, or "
         "that the table is not known there; the saved choice saved again changes nothing; an unknown table, an "
         "undefined currency, a half-stated choice, a request that omits a member or adds one, a person without "
@@ -246,7 +246,7 @@ def check_translated_pnl(
     table_request: dict[str, Any],
     reporting_fx: dict[str, Any],
 ) -> None:
-    """Run Trading P&L with a table FX selection against the database (D585).
+    """Run Trading P&L with a table FX selection against the database (D608).
 
     A USD swap held over two closes is reported in EUR from a table holding one EUR/USD rate for each close's day. Each
     expected amount is the native amount divided by that day's rate and rounded once, independently of the application.
@@ -532,7 +532,7 @@ def check_translated_pnl(
     # A table with no rate on the opening day.
     unavailable(run(reporting_fx), None)
     print(
-        f"PASS Trading P&L reportingFx HTTP (D585): native {values['openingValue']['amount']} -> {values['closingValue']['amount']} USD "
+        f"PASS Trading P&L reportingFx HTTP (D608): native {values['openingValue']['amount']} -> {values['closingValue']['amount']} USD "
         f"translated at 1.25 and 1.28 to {opening} -> {closing} EUR under one and two cutoffs; an opening cutoff before the table "
         "and a table without the opening day leave native totals and withhold the translated total",
         flush=True,
@@ -573,6 +573,20 @@ def run_checks(
         "canSealDefaults": False,
     }, v_ws["permissions"]
     assert {c["code"] for c in v_ws["currencies"]} >= {"usd", "eur", "gbp", "cad"}
+
+    e_ws = editor.call(f"fx/workspace?snapshotId={snap_id}")
+    assert e_ws["permissions"] == {
+        "canWriteTables": True,
+        "canImportFixings": True,
+        "canSealDefaults": False,
+    }, f"Expected editor write permissions in working view, got {e_ws['permissions']}"
+
+    a_ws = approver.call(f"fx/workspace?snapshotId={snap_id}")
+    assert a_ws["permissions"] == {
+        "canWriteTables": False,
+        "canImportFixings": False,
+        "canSealDefaults": True,
+    }, f"Expected approver seal permission in working view, got {a_ws['permissions']}"
 
     entries_rev1 = [
         {
@@ -724,14 +738,261 @@ def run_checks(
     )
     assert stale["code"] == "fx_table_stale", stale
 
-    # D375 historical cutoff excludes Rev 2.
+    # D375 historical cutoff excludes Rev 2 and disables write permissions even for editor.
     hist_ws = viewer.call(
         f"fx/workspace?snapshotId={snap_id}&knowledgeMode=at&knownAt={quote(cutoff_after_rev1, safe='')}"
     )
     hist_revs = [t["revision"] for t in hist_ws["fxTables"] if t["tableId"] == table_id]
     assert hist_revs == [1], f"Historical cutoff leaked Rev 2: {hist_revs}"
+    editor_hist_query = editor.call(
+        f"fx/workspace?snapshotId={snap_id}&knowledgeMode=at&knownAt={quote(cutoff_after_rev1, safe='')}"
+    )
+    assert editor_hist_query["permissions"] == {
+        "canWriteTables": False,
+        "canImportFixings": False,
+        "canSealDefaults": False,
+    }, f"Explicit historical cutoff must be read-only: {editor_hist_query['permissions']}"
+
+    # Session historical header context (applied via /api/market/context) must also bind GET /api/fx/workspace?snapshotId=...
+    # without query-string knownAt/knowledgeMode (matching web/src/fx-workspace.ts), stay read-only, and refuse FX writes.
+    hist_ctx = editor.call(
+        "market/context",
+        {
+            "effectiveOn": "2020-12-18",
+            "knownAt": cutoff_after_rev1,
+            "mode": "at",
+            "selection": "latest_correction",
+            "snapshotId": snap_id,
+            "frameSelectionPolicy": "preserve_origin_or_unique_asof_frame_v1",
+        },
+    )
+    hist_snap_id = hist_ctx["snapshotId"]
+    session_hist_ws = editor.call(f"fx/workspace?snapshotId={hist_snap_id}")
+    session_hist_revs = [
+        t["revision"] for t in session_hist_ws["fxTables"] if t["tableId"] == table_id
+    ]
+    assert session_hist_revs == [1], (
+        f"Session historical header context leaked Rev 2: {session_hist_revs}"
+    )
+    assert session_hist_ws["permissions"] == {
+        "canWriteTables": False,
+        "canImportFixings": False,
+        "canSealDefaults": False,
+    }, f"Session historical header context must be read-only: {session_hist_ws['permissions']}"
+    hist_write_refused = editor.call(
+        "fx/tables/save",
+        {**rev2_body, "requestId": str(uuid4()), "expectedRevision": 2},
+        expected=422,
+    )
+    assert hist_write_refused["code"] == "historical_read_only", hist_write_refused
+    # The person's own default reporting currency is not FX data: a historical view does not refuse it (D612).
+    hist_default = {"currency": "eur", "tableId": table_id}
+    assert editor.call("fx/reporting-default", hist_default) == {
+        "default": hist_default
+    }
+    assert editor.call("fx/reporting-default", {"currency": None, "tableId": None}) == {
+        "default": None
+    }
+    hist_current_refused = editor.call(
+        f"fx/workspace?snapshotId={hist_snap_id}&knowledgeMode=current",
+        expected=422,
+    )
+    assert hist_current_refused["code"] == "historical_read_only", hist_current_refused
+    later_cutoff = viewer.call(f"fx/workspace?snapshotId={snap_id}")["context"]["knownAt"]
+    hist_later_refused = editor.call(
+        f"fx/workspace?snapshotId={hist_snap_id}&knowledgeMode=at&knownAt={quote(later_cutoff, safe='')}",
+        expected=422,
+    )
+    assert hist_later_refused["code"] == "temporal_context", hist_later_refused
+    # Historical session context must also bind POST /fx/tables/convert, /fx/tables/paths, and /fx/dated-cash
+    # even when the caller omits knownAt/knowledgeMode (never silently substituting current knowledge).
+    hist_conv_rev2 = editor.call(
+        "fx/tables/convert",
+        {
+            "tableId": table_id,
+            "revision": 2,
+            "effectiveOn": "2020-12-18",
+            "valueDate": "2020-12-18",
+            "sourceCurrency": "eur",
+            "targetCurrency": "usd",
+            "amount": "1000",
+            "useUniqueSuggestedPath": True,
+        },
+        expected=422,
+    )
+    assert hist_conv_rev2["code"] == "fx_bundle_missing", hist_conv_rev2
+    hist_conv_current = editor.call(
+        "fx/tables/convert",
+        {
+            "tableId": table_id,
+            "revision": 2,
+            "effectiveOn": "2020-12-18",
+            "valueDate": "2020-12-18",
+            "sourceCurrency": "eur",
+            "targetCurrency": "usd",
+            "amount": "1000",
+            "useUniqueSuggestedPath": True,
+            "knowledgeMode": "current",
+        },
+        expected=422,
+    )
+    assert hist_conv_current["code"] == "historical_read_only", hist_conv_current
+    hist_conv_rev1 = editor.call(
+        "fx/tables/convert",
+        {
+            "tableId": table_id,
+            "revision": 1,
+            "effectiveOn": "2020-12-18",
+            "valueDate": "2020-12-18",
+            "sourceCurrency": "eur",
+            "targetCurrency": "usd",
+            "amount": "1000",
+            "useUniqueSuggestedPath": True,
+        },
+    )
+    assert hist_conv_rev1["status"] == "converted" and Fraction(
+        hist_conv_rev1["targetAmount"]
+    ) == Fraction(1200), hist_conv_rev1
+    hist_paths_rev2 = editor.call(
+        "fx/tables/paths",
+        {
+            "tableId": table_id,
+            "revision": 2,
+            "effectiveOn": "2020-12-18",
+            "reportingCurrency": "usd",
+            "sourceCurrencies": ["eur"],
+        },
+        expected=422,
+    )
+    assert hist_paths_rev2["code"] == "fx_bundle_missing", hist_paths_rev2
+    hist_cash_rev2 = editor.call(
+        "fx/dated-cash",
+        {
+            "tableId": table_id,
+            "revision": 2,
+            "effectiveOn": "2020-12-18",
+            "reportingCurrency": "usd",
+            "paths": [
+                {
+                    "currency": {
+                        "code": "eur",
+                        "revision": {"catalogId": ref_cat, "revisionId": ref_rev},
+                    },
+                    "legs": [
+                        {
+                            "baseCurrency": "eur",
+                            "quoteCurrency": "usd",
+                            "inverse": False,
+                        }
+                    ],
+                }
+            ],
+            "items": [
+                {
+                    "id": "C-hist",
+                    "amount": "100",
+                    "currencyCode": "eur",
+                    "paymentDate": "2020-12-18",
+                }
+            ],
+        },
+        expected=422,
+    )
+    assert hist_cash_rev2["code"] == "fx_bundle_missing", hist_cash_rev2
+    # Historical session refuses forward effectiveOn (> session EffectiveOn) and mismatched snapshotId/effectiveOn.
+    hist_fwd_ws = editor.call(
+        "fx/workspace?effectiveOn=2020-12-25",
+        expected=422,
+    )
+    assert hist_fwd_ws["code"] == "temporal_context", hist_fwd_ws
+    hist_fwd_conv = editor.call(
+        "fx/tables/convert",
+        {
+            "tableId": table_id,
+            "revision": 1,
+            "effectiveOn": "2020-12-25",
+            "valueDate": "2020-12-18",
+            "sourceCurrency": "eur",
+            "targetCurrency": "usd",
+            "amount": "1000",
+            "useUniqueSuggestedPath": True,
+        },
+        expected=422,
+    )
+    assert hist_fwd_conv["code"] == "temporal_context", hist_fwd_conv
+    # Unauthorized caller in a historical session gets 403 (not 422 historical_read_only).
+    viewer.call(
+        "market/context",
+        {
+            "effectiveOn": "2020-12-18",
+            "knownAt": cutoff_after_rev1,
+            "mode": "at",
+            "selection": "latest_correction",
+        },
+    )
+    viewer.call(
+        "fx/tables/save",
+        {**rev2_body, "requestId": str(uuid4()), "expectedRevision": 2},
+        expected=403,
+    )
+    viewer.call("market/current", {})
+    # Strictly earlier sub-cutoff (knownAt < retainedCutoff) inside a historical session succeeds under parent bound.
+    editor.call("market/current", {})
+    later_ctx = editor.call(
+        "market/context",
+        {
+            "effectiveOn": "2020-12-18",
+            "knownAt": later_cutoff,
+            "mode": "at",
+            "selection": "latest_correction",
+            "snapshotId": snap_id,
+            "frameSelectionPolicy": "preserve_origin_or_unique_asof_frame_v1",
+        },
+    )
+    sub_cut_ws = editor.call(
+        f"fx/workspace?snapshotId={later_ctx['snapshotId']}&knowledgeMode=at&knownAt={quote(cutoff_after_rev1, safe='')}"
+    )
+    assert [
+        t["revision"] for t in sub_cut_ws["fxTables"] if t["tableId"] == table_id
+    ] == [1], sub_cut_ws["fxTables"]
+    assert sub_cut_ws["permissions"] == {
+        "canWriteTables": False,
+        "canImportFixings": False,
+        "canSealDefaults": False,
+    }, sub_cut_ws["permissions"]
+    # Duplicate query params, missing knowledgeMode for knownAt, unsupported end_of_day, and split snapshotId/effectiveOn refuse cleanly.
+    dup_q = editor.call(
+        f"fx/workspace?snapshotId={later_ctx['snapshotId']}&knownAt={quote(cutoff_after_rev1, safe='')}&knownAt={quote(later_cutoff, safe='')}",
+        expected=422,
+    )
+    assert dup_q["code"] == "fx_workspace_query", dup_q
+    no_mode = editor.call(
+        f"fx/workspace?snapshotId={later_ctx['snapshotId']}&knownAt={quote(cutoff_after_rev1, safe='')}",
+        expected=422,
+    )
+    assert no_mode["code"] == "temporal_context", no_mode
+    eod_refused = editor.call(
+        f"fx/workspace?snapshotId={later_ctx['snapshotId']}&knowledgeMode=end_of_day",
+        expected=422,
+    )
+    assert eod_refused["code"] == "temporal_context", eod_refused
+    editor.call("market/current", {})
+    split_day = editor.call(
+        f"fx/workspace?snapshotId={snap_id}&effectiveOn=2020-12-25",
+        expected=422,
+    )
+    assert split_day["code"] == "temporal_context", split_day
+    editor_back = editor.call(f"fx/workspace?snapshotId={snap_id}")
+    assert editor_back["permissions"] == {
+        "canWriteTables": True,
+        "canImportFixings": True,
+        "canSealDefaults": False,
+    }, editor_back["permissions"]
+    assert sorted(
+        t["revision"] for t in editor_back["fxTables"] if t["tableId"] == table_id
+    ) == [1, 2]
     print(
-        "PASS FX table HTTP lifecycle: JSON & CSV save, D238 replay/409 conflict/409 stale, 422 inverse guard and D375 cutoff isolation",
+        "PASS FX table HTTP lifecycle: JSON & CSV save, D238 replay/409 conflict/409 stale, 422 inverse guard, D375 cutoff & session historical context isolation",
         flush=True,
     )
 
@@ -1106,7 +1367,7 @@ def run_checks(
     assert Fraction(blotter["reportingTotals"]["executionPnl"]) == expected_eur_pv, (
         blotter["reportingTotals"]
     )
-    # A saved default reporting currency (D589) is not an input: the same read without a selection stays native.
+    # A saved default reporting currency (D612) is not an input: the same read without a selection stays native.
     saved_default = {"currency": "eur", "tableId": reporting_fx["table"]["tableId"]}
     assert trader.call("fx/reporting-default", saved_default) == {
         "default": saved_default
@@ -1894,4 +2155,89 @@ def run_checks(
 
     check_translated_pnl(
         url, trader, editor, frame, book, base_ctx, save_body, reporting_fx
+    )
+
+    # 9. Recorded close hydration (header-only close frame -> MarketCloses.Hydrate) & approver historical write refusal.
+    from close_session_fixture import record as record_close
+
+    recorded = record_close(approver, frame, "Synthetic FX workspace close")
+    recorded_id = recorded["id"]
+    editor_close_frame_id = None
+    for who, expected_perms in [
+        (
+            editor,
+            {
+                "canWriteTables": True,
+                "canImportFixings": True,
+                "canSealDefaults": False,
+            },
+        ),
+        (
+            approver,
+            {
+                "canWriteTables": False,
+                "canImportFixings": False,
+                "canSealDefaults": True,
+            },
+        ),
+        (
+            viewer,
+            {
+                "canWriteTables": False,
+                "canImportFixings": False,
+                "canSealDefaults": False,
+            },
+        ),
+    ]:
+        nav_ws = who.call("workspace")
+        close_frame = next(
+            f for f in nav_ws["frames"] if f.get("originCloseId") == recorded_id
+        )
+        if who is editor:
+            editor_close_frame_id = close_frame["id"]
+        close_fx = who.call(f"fx/workspace?snapshotId={close_frame['id']}")
+        assert close_fx["context"]["effectiveOn"] == "2020-12-18", close_fx["context"]
+        assert close_fx["permissions"] == expected_perms, (
+            close_fx["permissions"],
+            expected_perms,
+        )
+        assert any(
+            t["tableId"] == table_id and t["revision"] == 4
+            for t in close_fx["fxTables"]
+        ), close_fx["fxTables"]
+
+    # Replacing a recorded close refuses stale close reads on GET /api/fx/workspace (D334/D375).
+    replacement = record_close(approver, frame, "Synthetic FX workspace replacement close")
+    assert replacement["id"] != recorded_id, replacement
+    replaced_err = editor.call(
+        f"fx/workspace?snapshotId={editor_close_frame_id}",
+        expected=422,
+    )
+    assert replaced_err["code"] == "close_replaced", replaced_err
+
+    approver.call(
+        "market/context",
+        {
+            "effectiveOn": "2020-12-18",
+            "knownAt": cutoff_after_rev1,
+            "mode": "at",
+            "selection": "latest_correction",
+        },
+    )
+    approver_hist_refused = approver.call(
+        "fx/currency-discount-defaults",
+        {
+            "requestId": str(uuid4()),
+            "definitionRevisionId": def_rev,
+            "currencyCode": "usd",
+            "curveCode": "interest_rates_alt",
+            "effectiveAt": "2020-12-18T16:00:00Z",
+        },
+        expected=422,
+    )
+    assert approver_hist_refused["code"] == "historical_read_only", approver_hist_refused
+    approver.call("market/current", {})
+    print(
+        "PASS FX workspace recorded-close hydration, role permissions on recorded closes, and approver historical write refusal",
+        flush=True,
     )

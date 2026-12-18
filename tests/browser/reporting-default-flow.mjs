@@ -1,4 +1,4 @@
-// A person's default reporting currency and FX table (D589) and the header's reporting currency that starts on it (D590): saved in
+// A person's default reporting currency and FX table (D612) and the header's reporting currency that starts on it (D613): saved in
 // the profile, then what the header, and through it Trading P&L, and the dated cash FX calculator start on. The fixture supplies a
 // second currency and the FX table "Desk FX rates" in two revisions (tools/reporting_default_fixture.py). All data is synthetic.
 const profile=name=>`#profile-reporting-default [data-reporting-default="${name}"]`;

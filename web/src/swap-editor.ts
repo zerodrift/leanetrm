@@ -12,11 +12,12 @@ import {mountIntervalDataWidget} from './interval-data-widget.js';
 import {sideScheduleData} from './side-schedule.js';
 import {quantityChoice,filterSwapIndices,deliveryChoices,marketReferenceChoices} from './swap-selection.js';
 import {linkedValue} from './choice-selection.js';
-import {createAvailableDatePicker} from './available-date-picker.js';
+import {setupSwapDeliveryDates} from './swap-delivery-dates.js';
 import {draftValuation} from './draft-valuation.js';
 import type {DraftMarket} from './curve-shapes.js';
 import {bookingAllowed} from './new-trade.js';
 import {mountSwapSideEditor,mountFirstFloatingEditor,arrangeSwapSections} from './swap-side-editor.js';
+import {displayPrecision,prepareAmountDisplay} from './amount-display.js';
 import {dealFormatEditor,dealFormats,type DealFormats} from './deal-format-editor.js';
 import {tradeAnnotations,bookingRows,historyBooking,type PartyCatalog,type Trader,type Annotation} from './trade-annotations.js';
 import {createScheduleDatePicker} from './schedule-date-picker.js';
@@ -294,15 +295,31 @@ export type SwapReadOptions={busy:()=>boolean;act:(work:()=>Promise<void>)=>Prom
  * terms, and a swap valued by its settlement lifecycle (D215), which has no pure valuation, lists that lifecycle's measures with them.
  * Every swap's Terms offer its settlement and P&L view.
  */
-export async function readSwapView(api:Api,context:Record<string,unknown>,h:Pick<Holding,'tradeId'|'contractId'|'revision'>,formats:HoldingFormats,o:SwapReadOptions):Promise<DetailRead>{
+export async function readSwapView(api:Api,context:Record<string,unknown>,h:Pick<Holding,'tradeId'|'contractId'|'revision'>&Partial<Pick<Holding,'amountFormat'|'fixedAmountFormat'|'priceTick'|'instrumentType'>>,formats:HoldingFormats,o:SwapReadOptions):Promise<DetailRead>{
  const detail=await readSwapDetail(api,context,h.tradeId,Number(h.revision));
  holdsInstrument(detail,h);
  const deal=dealFormats(api),display=await deal.read(h.tradeId,{...context,convention});deal.use(display);
  const valuation=detail.valuation,scheduled=detail.state.terms.scheduled;
+ const format=(body:unknown)=>api<string[]>('amounts/display',body);
+ const tradePolicy=h.amountFormat?displayPrecision(h.amountFormat):deal.policy('trade');
+ const pricePolicy=h.instrumentType==='financial_swap'?(h.fixedAmountFormat?displayPrecision(h.fixedAmountFormat):tradePolicy):h.amountFormat?tradePolicy:deal.policy('fixed');
+ const termsQuantities=[
+  ...(scheduled?[scheduled.first.amount,scheduled.second.amount,...scheduled.first.periods.map(p=>p.amount),...scheduled.second.periods.map(p=>p.amount)]:[detail.state.quantity]),
+  ...detail.history.filter(s=>!s.terms.scheduled).map(s=>s.quantity),
+ ].filter((quantity):quantity is string=>typeof quantity==='string'&&quantity.length>0).map(quantity=>({quantity}));
+ const termsPrices=(scheduled?[...scheduled.first.periods,...scheduled.second.periods].map(p=>p.fixed?.price):[detail.state.terms.fixed?.price])
+  .filter((price):price is string=>typeof price==='string'&&price.length>0).map(price=>({price}));
  if(valuation){await deal.prepare(valuation);for(const side of valuation.sides)await deal.prepare(side,side.kind);}
+ if(termsQuantities.length||detail.settlementValuation)await prepareAmountDisplay({termsQuantities,settlementValuation:detail.settlementValuation},format,undefined,tradePolicy);
+ if(termsPrices.length)await prepareAmountDisplay(termsPrices,format,h.priceTick,pricePolicy);
+ const snap=(values:Iterable<string>,render:HoldingFormats['money'])=>new Map([...values].map(value=>[value,render(value)]));
+ const quantities=snap(termsQuantities.map(x=>x.quantity),formats.quantity);
+ const prices=snap(termsPrices.map(x=>x.price),formats.price);
+ const monies=detail.settlementValuation?snap(lifecycleMeasures.map(([,field])=>detail.settlementValuation![field]).filter((value):value is string=>typeof value==='string'),formats.money):undefined;
+ const shown:HoldingFormats={...formats,quantity:value=>quantities.get(value)??formats.quantity(value),price:value=>prices.get(value)??formats.price(value),...(monies?{money:value=>monies.get(value)??formats.money(value)}:{})};
  const actions=[{id:'side-panel-settlement',label:'Settlement and P&L',run:o.settle}];
 
- return {amend:swapAmendState(detail),view:zone=>({...swapDetailView(detail,zone,formats),actions,
+ return {amend:swapAmendState(detail),view:zone=>({...swapDetailView(detail,zone,shown),actions,
   scheduleKey:JSON.stringify([valuation,detail.quantityInputs,detail.state.terms,detail.catalog.indices,display,zone,scheduled?.first.power||scheduled?.second.power?detail.catalog.context:null])})};
 }
 type Position=Pick<Holding,'tradeId'|'contractId'|'revision'>;
@@ -391,15 +408,9 @@ export function setupSwapEditor(options:{api:Api;act:(work:()=>Promise<void>)=>P
  const activeSides=()=>[floatingPair()?'first':'fixed','floating'];
  function sideDateChoices(side:string){const source=side==='fixed'?'floating':side;return deliveryChoices(observationOptions[source]?.deliveryPeriods??[],field(observationId(source,'reset-frequency')).value,field(observationId(source,'averaging')).value,field(`swap-${side}-from`).value);}
  function dateReady(side:string){const source=side==='fixed'?'floating':side,mode=selectedSampling(source);return !!selectedIndex(source)&&!!selections[source].selected()&&!!mode&&(!mode.requiresObservationCalendar||!!observations[source].calendar())&&!!observationOptions[source];}
- const deliveryPickers=['first','floating'].flatMap(side=>['from','to'].map(suffix=>{
-  const input=get<HTMLInputElement>(`swap-${side}-${suffix}`),host=document.createElement('div');input.hidden=true;input.required=false;input.after(host);
-  const picker=createAvailableDatePicker(host,{id:input.id+'-calendar',label:`${side==='first'?'First floating':side==='fixed'?'Fixed':'Floating'} delivery ${suffix==='from'?'start':'end (exclusive)'}`,busy:()=>options.busy()||!!options.pending()||!catalog||!!detail&&!detail.canAmend||!activeSides().includes(side)||!dateReady(side),onChange:date=>{input.value=date;input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));edits.mark();}});
-  const retained=document.createElement('p');retained.className='field-help';retained.hidden=true;host.append(retained);return{side,suffix,input,picker,retained};
- }));
- function syncDeliveryDates(clear=false,source?:string){let changed=false;
-  for(const {side,suffix,input,picker,retained} of deliveryPickers){const choices=sideDateChoices(side)[suffix==='from'?'starts':'ends'];if(clear&&!detail&&dateReady(side)&&(!source||(side==='fixed'?'floating':side)===source)&&input.value&&!choices.includes(input.value)){input.value='';changed=true;}const unavailable=!!input.value&&!choices.includes(input.value);retained.hidden=!unavailable;retained.textContent=unavailable?`Entered date: ${input.value} · select compatible observation terms to verify availability.`:'';picker.set(detail&&!detail.canAmend&&unavailable?[...choices,input.value]:choices,input.value);}
-  return changed;
- }
+ const deliveryDates=setupSwapDeliveryDates({sides:['first','floating'],input:(side,suffix)=>get<HTMLInputElement>(`swap-${side}-${suffix}`),label:(side,suffix)=>`${side==='first'?'First floating':'Floating'} delivery ${suffix==='from'?'start':'end (exclusive)'}`,
+  choices:sideDateChoices,ready:dateReady,busy:side=>options.busy()||!!options.pending()||!catalog||!!detail&&!detail.canAmend||!activeSides().includes(side)||!dateReady(side),booked:()=>!!detail,readOnly:()=>!!detail&&!detail.canAmend,edited:()=>edits.mark()});
+ const syncDeliveryDates=deliveryDates.sync;
 
  function sideChoices(){
   const type=field('swap-type').value,structures=catalog?.sideStructures??[],complete=structures.find(s=>s.type===type),kinds=complete?.sides??pendingSideKinds;
@@ -665,7 +676,7 @@ export function setupSwapEditor(options:{api:Api;act:(work:()=>Promise<void>)=>P
   field(observationId(side,'index')).onchange=()=>{invalidate();indexControls(side);};field(observationId(side,'reset-frequency')).onchange=()=>{observationOptions[side]=undefined;invalidate();projectionControls(side);};field(observationId(side,'projection')).onchange=()=>{observationOptions[side]=undefined;invalidate();projectionControls(side);};
  }
  for(const side of ['fixed','first','floating'])for(const id of ['payment-rule','day-basis','payment-adjustment'])field(`swap-${side}-${id}`).addEventListener('change',()=>paymentControls(side));field('swap-direction').onchange=direction;field('swap-first-direction').onchange=direction;
- get<HTMLFormElement>('swap-form').addEventListener('change',event=>{invalidate();const id=(event.target as HTMLElement).id;if(['swap-type','swap-commodity','swap-first-commodity','swap-fixed-from','swap-fixed-to',...['first','floating'].flatMap(side=>['index','index-search','projection','reset-frequency','averaging','price-source','observation-calendar','settlement-mode','settlement-index','settlement-policy'].map(suffix=>observationId(side,suffix)).concat([`swap-${side}-from`,`swap-${side}-to`]))].includes(id)){void options.act(()=>safe(refreshObservations));}});
+ get<HTMLFormElement>('swap-form').addEventListener('change',event=>{invalidate();const id=(event.target as HTMLElement).id;for(const side of ['first','floating'])if(id===`swap-${side}-from`)deliveryDates.startChanged(side);if(['swap-type','swap-commodity','swap-first-commodity','swap-fixed-from','swap-fixed-to',...['first','floating'].flatMap(side=>['index','index-search','projection','reset-frequency','averaging','price-source','observation-calendar','settlement-mode','settlement-index','settlement-policy'].map(suffix=>observationId(side,suffix)).concat([`swap-${side}-from`,`swap-${side}-to`]))].includes(id)){void options.act(()=>safe(refreshObservations));}});
  get<HTMLFormElement>('swap-form').addEventListener('input',event=>{invalidate();if(!(event.target as Element).closest('.schedule-date-picker'))dates.invalidate();});
  get<HTMLFormElement>('swap-form').onsubmit=event=>{event.preventDefault();void options.act(()=>safe(async()=>{
   const i=selectedIndex();if(!i||!catalog)throw Error('Choose a supported exact index and curve.');if(detail&&!detail.canAmend)throw Error('Only the latest eligible trade revision can be amended.');

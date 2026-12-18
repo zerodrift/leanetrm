@@ -108,7 +108,7 @@ on the shared ECharts component, which preserves gaps between periods.
   A priced point with no priced neighbour gets a dot, since a line joins only
   neighbours. Hovering shows the exact backend string for the instant, for the
   price and every overlay series, never a rounded number.
-- **Theme.** Colors, fonts and grid come from the CSS tokens of the app's one dark theme (D383).
+- **Theme.** Colors, fonts and grid follow the [selected appearance](blotter-desk.md#visual-system) (D383, amended).
 - **Overlays.** The overlay menu lists the backend's overlay catalog. Choosing an
   overlay through its Show switch asks for its parameters (the window, with no prefilled value), sends
   them with the read, and draws the values the backend returns as a registered
@@ -499,7 +499,7 @@ presentation-only workspace over the `/api/fx/*` operations:
   project dated multi-currency cash (`POST /api/fx/dated-cash`), and govern
   per-currency default discount curve assignments
   (`POST /api/fx/currency-discount-defaults`, `SealMarketDefinitions`).
-- **A person's default reporting currency and FX table (D589, on branch
+- **A person's default reporting currency and FX table (D612, on branch
   `claude/reporting-fx-default`, pending review and merge):** the dated cash
   calculator starts on the default saved in the profile
   (`POST /api/fx/reporting-default`, `ReadMarketData`), at the newest revision
@@ -507,11 +507,8 @@ presentation-only workspace over the `/api/fx/*` operations:
   FX table and a reporting currency instead of starting on the first listed.
   See [the design](fx-reporting-design.md#a-persons-default-reporting-selection).
 
-Before the D589 branch the application did not show this page: the workspace was
-drawn into a section that no code showed, so **Markets → FX markets** opened
-blank. That branch shows the section with its page, and its browser flow checks
-that the dated cash calculator is displayed. The other tabs have page tests
-against supplied reads only, and the table form is still not offered
+The D612 browser flow checks that the dated cash calculator is displayed. The
+page's other tabs have page tests against supplied reads only
 ([plan](plan.md)).
 
 See [FX curves and reporting-currency P&L](fx-reporting-design.md) and
