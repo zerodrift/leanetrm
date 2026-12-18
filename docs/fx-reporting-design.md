@@ -124,7 +124,7 @@ same branch:
 
 ### The selected market context and the market date
 
-D589, on branch `claude/intelligent-allen-90r7cj` (stacked on
+D591, on branch `claude/intelligent-allen-90r7cj` (stacked on
 `claude/exciting-curie-dd5mfl`; both pending review and merge; see
 [verification](verification.md#fx-markets-follow-the-headers-market-context-and-ask-for-a-market-date-claudeintelligent-allen-90r7cj)),
 brings the FX endpoints under the rules every other market page follows:
@@ -176,10 +176,10 @@ Remaining:
   page would then state its cutoff, is a decision still to make.
 - A read that states a cutoff resolves and binds its own context exactly; it
   does not take the close-in-force binding that the selected context's retained
-  read takes. This predates D589.
+  read takes. This predates D591.
 - In working data the workspace read takes its market date from the UTC date of
   the snapshot's instant, not the snapshot's business day, so a snapshot whose
-  instant falls on another UTC date reads that date. This predates D589.
+  instant falls on another UTC date reads that date. This predates D591.
 - With no snapshot chosen, the P&L page's FX currency and table choices are
   hidden without a note, as any failed FX read there hides them.
 

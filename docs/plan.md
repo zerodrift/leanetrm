@@ -403,7 +403,7 @@ forms by the person's permissions
 Its acceptance check seeds a synthetic EUR/USD CIP curve, records and corrects a
 fixing on it and shows the fixing form to the editor only; the ordinary preview
 defines no CIP curve and so offers no fixing form.
-Stacked on it, branch `claude/intelligent-allen-90r7cj` (D589, pending review
+Stacked on it, branch `claude/intelligent-allen-90r7cj` (D591, pending review
 and merge) makes the page read the market context selected in the header and
 say it is read-only there, refuses the FX writes in that context with
 `historical_read_only`, and refuses every FX read that has no market date

@@ -16461,7 +16461,7 @@ round-trip reductions rather than a general production latency SLA. See
 [historical context](context.md#curves-load-batching-and-pure-read-finalization-d584)
 and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).
 
-## D589 — FX markets follow the header's market context and name their market date
+## D591 — FX markets follow the header's market context and name their market date
 
 Status: implemented and locally verified on branch
 `claude/intelligent-allen-90r7cj`, stacked on `claude/exciting-curie-dd5mfl`
@@ -16528,5 +16528,5 @@ integration returns to working data (`POST /api/market/current`) before an FX
 write, and states `effectiveOn` or `snapshotId` on every FX read. Writes
 recorded before the change are unchanged. See
 [the selected market context and the market date](fx-reporting-design.md#the-selected-market-context-and-the-market-date),
-the [pilot operations guide](hosted-pilot.md#fx-markets-follow-the-headers-market-context-d589)
+the [pilot operations guide](hosted-pilot.md#fx-markets-follow-the-headers-market-context-d591)
 and [verification](verification.md#fx-markets-follow-the-headers-market-context-and-ask-for-a-market-date-claudeintelligent-allen-90r7cj).

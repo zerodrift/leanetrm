@@ -1029,7 +1029,7 @@ and Nginx configuration together, and reopen writes. To revert before accepting
 post-upgrade writes, restore the pre-upgrade backup rather than editing schema
 rows in place.
 
-### FX markets follow the header's market context (D589)
+### FX markets follow the header's market context (D591)
 
 Pending review and merge on branch `claude/intelligent-allen-90r7cj`. No
 migration, no stored data change and no required stop: the release's API image
