@@ -68,7 +68,11 @@ on the same machine: the affected page tests listed above passed 109 of 109;
 exited 0 with 119 `PASS` lines; `npx tsc --noEmit -p .`,
 `tools/check_frozen_migrations.py --allow-shallow` and
 `tools/check_module_boundaries.py` passed. The whole web suite was not run again
-on the merged tree.
+on the merged tree; the pull request's frontend check then ran it and failed one
+test, in `web/tests/fx-workspace-app.test.mjs` from `master`, whose harness runs
+`setPage` without the header's `showHeaderReporting`. With that harness given a
+stub, the file passed 3 of 3 locally, as did the ten other non-browser test
+files that read `web/src/app.ts`.
 
 ## Explicit quote multipliers in the FX unit price converter (`claude/clever-thompson-ezc3r0` branch)
 
