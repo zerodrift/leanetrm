@@ -139,8 +139,10 @@ it is kept. It is stored apart from the preference profile, as the default close
 convention is, with a foreign key to the FX table's identity. An agent acting
 under a delegation is its own principal: it has no default and cannot save one.
 
-Remaining: the trade blotter takes a reporting selection through its API only.
-The default holds no triangulation paths; Trading P&L takes the single suggested
+The trade blotter stays in native currencies (D590); its request still takes a
+reporting selection through the API.
+
+Remaining: the default holds no triangulation paths; Trading P&L takes the single suggested
 path for each currency and refuses a table that offers more than one. Trading
 P&L lists FX tables for its current date as known at the Risk scope's knowledge
 cutoff; it reads them again when that date changes, and not when a cutoff is
@@ -172,10 +174,11 @@ does not offer a currency on VaR / ES, or on Reports and Run history, where each
 retained run names its own. The dated cash FX calculator keeps its own reporting
 currency field: it is that calculator's input.
 
-Remaining: the trade blotter does not read the header; its streamed rows need a
-backend change before a reporting selection can apply to them, and the
-application does not display its converted figures. The header choice does not
-survive a reload. Trading P&L does not read its FX tables again when a cutoff is
+The trade blotter, its risk editor included, stays in native currencies: it is
+for checking trades, and a book's value in the reporting currency is P&L
+explain's, which converts each holding's values and lists the rates it applied.
+
+Remaining: the header choice does not survive a reload. Trading P&L does not read its FX tables again when a cutoff is
 typed on the form.
 
 ## Value basis and first consumers

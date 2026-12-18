@@ -17057,6 +17057,14 @@ table revision it converts with.
 - The dated cash FX calculator keeps its own reporting currency field, which
   starts on the default (D589): it is that calculator's input, not a report's
   reporting currency, and the FX markets page does not show the header field.
+- The trade blotter stays in native currencies, its risk editor included
+  (decided by the owner on 18 December 2026). It values each trade at the
+  selected close so that trades can be checked, and a trade is read in its own
+  currency. A book's value in the reporting currency is P&L explain's: it
+  converts each holding's opening and closing values and lists the rates it
+  applied, and under D588 (pending) withholds a total it cannot state, which a
+  Blotter total would repeat or contradict. The Blotter request's API-only
+  reporting selection is unchanged.
 
 **Transition (D541).** No migration, stored data or request changes. Trading
 P&L no longer has reporting fields of its own; a person chooses in the header.
@@ -17068,12 +17076,10 @@ second default beside D589's. A header that resolves one revision for every
 page, which sends a revision a page's own view may not know. Keeping Trading
 P&L's fields beside the header's, two places for one choice. Showing the
 header field on views that do not convert, which says a currency the figures
-are not in.
+are not in. Converting the trade blotter, by trade or as a book total, which
+has no consumer that P&L explain does not already serve.
 
-**Remaining.** The trade blotter does not read the header yet: its streamed
-rows are written before a reporting selection could be applied, and the
-application does not display its converted figures, so it needs a change of its
-own. VaR / ES, joint and economic runs stay in native currencies, as the
+**Remaining.** VaR / ES, joint and economic runs stay in native currencies, as the
 backend requires. The header choice does not survive a reload. A currency with
 several triangulation paths in the chosen table is refused rather than one path
 chosen. Trading P&L does not read its FX tables again when a cutoff is typed on

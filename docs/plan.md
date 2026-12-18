@@ -436,9 +436,8 @@ it and every report still sends its own selection.
 branch `claude/clever-thompson-ezc3r0`, stacked on D589, pending review and
 merge) puts the reporting currency and FX table in the header, starting on that
 default; Trading P&L and Scenarios & Greeks runs convert with them and Trading
-P&L's own fields are removed. Open after it: the trade blotter, which takes a
-selection through its API only and whose streamed rows need a backend change
-before they can read the header's; reading the FX tables again when a knowledge
+P&L's own fields are removed; the trade blotter stays in native currencies.
+Open after it: reading the FX tables again when a knowledge
 cutoff is typed on the Trading P&L form; triangulation paths, which the default does not hold; and
 the FX markets page's own table form, which is not offered because the
 workspace read asks for its write permissions outside a write, so the D589

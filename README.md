@@ -524,7 +524,8 @@ statement reconciliation and financial-accounting work for each.
   branch `claude/clever-thompson-ezc3r0` (D590, stacked on D589, pending review
   and merge) the header shows the reporting currency and FX table, starting on
   that default, and Trading P&L and Scenarios & Greeks runs convert with them;
-  the trade blotter does not read them yet. Cross-currency commodity settlement,
+  the trade blotter stays in native currencies, and P&L explain gives values and
+  totals in the reporting currency. Cross-currency commodity settlement,
   quanto/compo/cross-currency HRCO pricing (Phase 4A) and FX maturity
   cash-settlement lifecycle remain open. See
   [currency contracts](docs/currency-and-price-units.md),
