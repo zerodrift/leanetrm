@@ -419,7 +419,10 @@ fixings table lists a corrected fixing beside its correction without saying
 which is in force: the read must state that, since the page may not work it
 out. Dated cash FX refusals from `POST /api/fx/dated-cash` quote raw
 lower-case currency codes, and that endpoint substitutes a numerical policy
-when a request leaves it out instead of refusing. D551 implements configured native price and volatility shocks;
+when a request leaves it out instead of refusing. Rate curves and clocks are
+named from their codes, because the workspace read carries no display names.
+With no FX table in the knowledge view, the converter and Dated cash FX still
+offer an empty FX table choice; what they should show instead is undecided. D551 implements configured native price and volatility shocks;
 see [curve risk settings](curve-risk-settings.md). These plans do not qualify a
 populated installation or authorize deployment; executed component checks and
 unrun gates are distinguished in the qualification plan.

@@ -1,5 +1,32 @@
 # Local verification and continuous integration
 
+## FX markets tab checks (`claude/keen-cray-tr78ky`)
+
+Verified on 17 and 18 December 2026 on branch `claude/keen-cray-tr78ky` at
+`29c549b`. It builds on `claude/serene-dijkstra-7x7psc` at `ff9cfcf`, itself on
+`claude/exciting-curie-dd5mfl` at `da432e73`; all are pending review and merge.
+Environment: Ubuntu 24.04.5 (x86_64, 4 cores), stock PostgreSQL `19.0`, .NET
+SDK `10.0.402`, Node `24.22.0`, Python `3.13.18`, Chrome for Testing
+`158.0.8127.88` and ffmpeg `6.1.1`. Commands ran as root inside an unprivileged
+user namespace, against isolated disposable PostgreSQL 19 clusters with 545
+migrations and synthetic data. Nothing below ran on a GitHub runner.
+
+The branch adds a page test of the selected tab and has the FX markets flow open
+all four tabs. It also renames the fixings table's last column from Revision to
+Source revision, the fixing form's own caption.
+
+| Check | Result |
+|---|---|
+| New page test, that only the open tab is selected and drawn as selected and that each tab shows its own view, against the page before the restyle (`claude/exciting-curie-dd5mfl` at `da432e73`, built separately, `node --test --test-name-pattern="draws only the open tab" web/tests/fx-workspace-browser.test.mjs`) | Failed as intended. Each tab had the right `aria-selected` value, but none was drawn unlike the others. |
+| Page grid test, expecting the Source revision caption, before the rename | Failed as intended: the column read Revision. |
+| FX workspace page test (`node --test web/tests/fx-workspace-browser.test.mjs`) | 9 of 9 passed. |
+| FX workspace acceptance check (`tools/run_preview.py --fx-workspace-check --browser-check`), at `29c549b`'s tree before it was committed | Passed (exit 0): every HTTP section and 63 browser checks. For the viewer, the editor and the approver, each of the four tabs is the one tab drawn as selected and shows its own view. Each person is offered only their own write forms, and all three are offered the dated cash projection (39). For the editor and the approver, each tab fits 1440, 768 and 390 pixel widths (24). The new checks that each tab shows its own view and that the projection is offered did not fail first: they guard behavior that already worked. |
+| Recording of the flow at `29c549b`, clean tree (`tools/record_feature_video.py --flow fx-markets`) | Recorded, 64.0 seconds at 1440 × 1000; the flow's 39 checks passed. Frames of each tab were inspected: no raw codes, raw UTC instants or IDs in primary columns. |
+| Frontend tests (`npm --prefix web test`) | 3,011 of 3,021 passed. The 10 failures are the typed day-quantity tests of `web/tests/deal-ticket-browser.test.mjs`. Run alone, that file fails 10 of its 27 tests both on this branch and on `claude/exciting-curie-dd5mfl` at `da432e73` (9 on one earlier run there). |
+
+Not run: `tools/check_all.py`, the other pages' browser flows, and any check
+through hosted sign-in. No Python changed, so ruff and ty had nothing in scope.
+
 ## FX markets page layout (`claude/serene-dijkstra-7x7psc`)
 
 Verified on 17 December 2026 on branch `claude/serene-dijkstra-7x7psc` at
