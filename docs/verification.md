@@ -37,6 +37,12 @@ numerical policy instead of substituting one
 | FX workspace page test (`node --test web/tests/fx-workspace-browser.test.mjs`), with an added assertion that the dated cash request sends the policy the workspace read states | 9 of 9 passed. The assertion pins existing page behavior: every version of the page sends it, so it did not fail first. |
 | `uv run --locked ruff check`, `ruff format --range` over the changed blocks, and `uv run --locked ty check --output-format concise`, on `tools/check_fx_workspace.py` | All passed. |
 
+After `claude/serene-dijkstra-7x7psc` moved to `15ecec7`, bringing migration
+0546, the base was merged into this branch; only this file conflicted. On the
+merged tree (546 migrations) the FX workspace acceptance check with
+`--browser-check` passed again (exit 0): every HTTP section, the dated cash
+policy refusals included, and 63 browser checks.
+
 Not run: `tools/check_all.py`, the C# check suites, the other pages' browser
 flows, a new recording (the page did not change), and any check through hosted
 sign-in.
