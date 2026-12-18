@@ -1,5 +1,47 @@
 # Local verification and continuous integration
 
+## FX markets page layout (`claude/serene-dijkstra-7x7psc`)
+
+Verified on 17 December 2026 on branch `claude/serene-dijkstra-7x7psc` at
+`cee0699`, which merges `claude/exciting-curie-dd5mfl` at `da432e73` (both
+pending review and merge), in the environment of the sections below: Ubuntu
+24.04.5 (x86_64, 4 cores), stock PostgreSQL `19.0`, .NET SDK `10.0.402`, Node
+`24.22.3` (`24.22.0` for the recorder), Python `3.13.18`, Chrome for Testing
+`158.0.8127.88` and ffmpeg `6.1.1`. Commands ran as root inside an unprivileged
+user namespace against isolated disposable PostgreSQL 19 clusters with 545
+migrations and synthetic data. Nothing below ran on a GitHub runner.
+
+**Markets → FX markets** had no styles of its own: its classes matched no rule,
+so its four tabs were identical buttons, its labels ran inline with their
+controls, and its rate rows were unlabelled and unaligned. It now uses the
+shared Markets workspace layout of Exchange intake and ISO markets
+([frontend wiring](frontend-wiring.md#interaction-contracts)). Laid out, its
+tables showed two defects. Each drew one column per row; this branch fixed that
+first, and the merge replaced its fix with the base branch's (section below).
+And a table wider than a phone widened its section, and so the page, instead of
+scrolling within itself. The shared rule that fixes this also applies to
+Exchange intake, ISO markets, ISO virtuals and the margin page.
+
+| Check | Result |
+|---|---|
+| FX workspace acceptance check with the new selected-tab and width checks, before the page was restyled, over `2636e286` (`tools/run_preview.py --fx-workspace-check --browser-check`) | Every HTTP section passed. The flow failed as intended at `FX tables & converter is the one tab shown as selected for the viewer`: all four tabs had the same colour, background and border. The width checks were not reached. |
+| The width checks' measure, `fitsWidth`, on the unstyled page in the same preview, by an inspection script | Every tab fitted 1440, 768 and 390 pixels for the editor: these checks guard against regression and did not fail first. The page fitted only because each table drew as few columns as it had rows. |
+| FX workspace page test, new test that each rate row names its controls and saves the tenor type chosen, against the page before the change | Failed as intended: the rate row's controls had no captions. |
+| The same, new test that every tab fits a 360-pixel page with every table filled, without the wide-table rule | Failed as intended on all four tabs, before the merge and again on the merged tree. |
+| FX workspace page test on the merged tree (`node --test web/tests/fx-workspace-browser.test.mjs`) | 8 of 8 passed. |
+| FX workspace acceptance check on the merged tree (`tools/run_preview.py --fx-workspace-check --browser-check`) | Passed (exit 0): every HTTP section, including the fixing correction, and 45 browser checks. For the viewer, editor and approver, each of the three tabs with a write form is the one tab drawn as selected, and each person is offered only their own forms, the editor's fixing form on the EUR/USD curve included (21). For the editor and approver, each of the four tabs fits 1440, 768 and 390 pixel widths (24). |
+| Recording of the flow on the merged tree (`tools/record_feature_video.py --flow fx-markets`, Node `24.22.0`) | Recorded, 48.1 seconds at 1440 × 1000; the flow's 21 checks passed. |
+| Frontend tests (`npm --prefix web test`) on the merged tree | 3,010 of 3,020 passed. The 10 failures are the typed day-quantity tests of `web/tests/deal-ticket-browser.test.mjs`; run alone, that file fails the same 10 of its 27 tests on `claude/exciting-curie-dd5mfl` at `2636e286`, built separately. |
+| Before the merge, at `1ccd970` over `2636e286` | The acceptance check passed with 39 browser checks, the recording with 15 checks (32.9 seconds), and the frontend tests 3,008 of 3,018, with the same 10 typed day-quantity failures, which that file also had alone on `2636e286`. |
+
+Not run: `tools/check_all.py`, the other pages' browser flows, and any check
+through hosted sign-in. Exchange intake, ISO markets, ISO virtuals and the
+margin page share the two changed layout rules (a time field's caption and zone
+on one line, and a wide table scrolling within its section). Their page tests
+ran in the frontend tests above, but nobody looked at those pages and none has
+a width check. On the real page the width checks see what the acceptance
+check's preview holds; the page test fills every table with its supplied read.
+
 ## FX fixing release on a synthetic CIP curve (`claude/exciting-curie-dd5mfl`)
 
 Verified on 17 December 2026 on branch `claude/exciting-curie-dd5mfl` (over
