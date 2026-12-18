@@ -144,12 +144,12 @@ test('an opening that fails reports its first refusal and drops the answers it n
 for(const admitted of [true,false])test(admitted?'an accepted actor is named even when its selected market context cannot load':'a refused actor switch keeps the original identity',async()=>{
  const nodes=new Map(),node=id=>{if(!nodes.has(id))nodes.set(id,{value:'',textContent:'',hidden:false,open:true,selectedOptions:[],setAttribute(name,value){this[name]=value;},close(){this.open=false;}});return nodes.get(id);};
  node('profile').options=[{value:'viewer',textContent:'Viewer'},{value:'trader',textContent:'Trader'}];node('profile').value='trader';node('profile-label').textContent='Viewer';node('profile-title').textContent='Viewer';
- let failure,identityLoads=0,backs=0;
+ let failure,identityLoads=0,backs=0,forgotten=0;
  const context={currentProfile:'viewer',permissions:['ReadMarketData'],bootstrapPath:'bootstrap',hostedPilot:false,
   $:node,select:node,text(id,value){node(id).textContent=value;},friendly:value=>value,
   choose(id,options,value){node(id).options=options.map(option=>({value:option.value,textContent:option.name}));const selected=options.find(option=>option.value===value);node(id).value=value;node(id).selectedOptions=selected?[{textContent:selected.name}]:[];},
   deadlines:{read(){}},setHostMode(){},mayLeaveForDialog:async()=>true,
-  futures:{ended(){}},savedPreferences:{invalidate(){}},blotterBack:async()=>{backs++;},
+  futures:{ended(){}},savedPreferences:{invalidate(){}},blotterBack:async()=>{backs++;},headerReporting:{forget(){forgotten++;}},
   profileAction:async(_control,work)=>{try{await work();}catch(error){failure=error.message;}},
   api:async(path,body)=>{if(path==='profile'){assert.equal(body.profile,'trader');if(!admitted)throw Error('Synthetic actor admission denied');return {};}
    assert.equal(path,'bootstrap');return {profiles:[{id:'viewer',name:'Viewer'},{id:'trader',name:'Trader'}],customProfiles:[],requestDeadlines:{},mode:'preview'};},
@@ -160,6 +160,7 @@ for(const admitted of [true,false])test(admitted?'an accepted actor is named eve
  assert.equal(node('profile-label').textContent,admitted?'Trader':'Viewer','the header must name the actor whose admission succeeded');
  assert.equal(node('profile-title').textContent,admitted?'Trader':'Viewer');
  assert.equal(identityLoads,admitted?1:0);assert.equal(backs,admitted?0:1);
+ assert.equal(forgotten,admitted?1:0,'the reporting currency chosen in the window is the earlier actor\'s');
  assert.equal(failure,admitted?'Choose a market date above.':'Synthetic actor admission denied','the original source or admission refusal remains visible');
  assert.equal(node('profile-dialog').open,true,'a context refusal must not look like a completed dialog action');
  if(admitted)assert.match(node('profile-access').textContent,/Book Trade/);

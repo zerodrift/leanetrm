@@ -14,12 +14,10 @@ export function reportingDefaultStart(offered:OfferedReportingDefault|undefined)
 export function reportingDefaultGap(offered:OfferedReportingDefault|undefined){
  return offered?.unavailable==='table'?'your default FX table is not known in this view':offered?.unavailable==='currency'?'your default reporting currency is not defined in this view':'';
 }
-/** The sentence a form shows beside its FX fields: that it started on the default, or why it could not. `choosable` is
- *  false where the view lists no FX table, so there is nothing to choose there either. */
-export function reportingDefaultNote(offered:OfferedReportingDefault|undefined,started:boolean,choosable=true){
+/** The sentence a form shows beside its FX fields: that it started on the default, or why it could not. */
+export function reportingDefaultNote(offered:OfferedReportingDefault|undefined,started:boolean){
  const gap=reportingDefaultGap(offered);
- if(gap)return gap[0].toUpperCase()+gap.slice(1)+', so nothing is preselected. '+
-  (choosable?'Choose here, or change the default in your profile.':'This view lists no FX table, so reports here are in native currencies.');
+ if(gap)return gap[0].toUpperCase()+gap.slice(1)+', so nothing is preselected. Choose here, or change the default in your profile.';
  return offered&&started?'Starts on your default reporting currency and FX table. Change them here for this view, or change the default in your profile.':'';
 }
 
@@ -56,7 +54,7 @@ export function setupReportingDefaultFields(host:HTMLElement,o:{api:Api;snapshot
    if(saved&&!workspace.currencies.some(c=>c.code===saved!.currency))currency.add(new Option('Saved currency unavailable · choose another',saved.currency));
    if(saved&&!tables.has(saved.tableId))table.add(new Option('Saved table unavailable · choose another',saved.tableId));
    currency.value=saved?.currency??'';table.value=saved?.tableId??'';show();
-   help.textContent='Trading P&L and the dated cash FX calculator start on this choice, with the newest revision of the table known in the view. Each report still states the currency and table revision it used, and you can change them there.';
+   help.textContent='The reporting currency in the header and the dated cash FX calculator start on this choice. Each report uses the newest revision of the table known in its own view and states the currency and revision it used. You can change the header\'s choice for this window.';
    ready=true;
   },
   /** Refuses a half-stated default before anything in the profile is saved. */
