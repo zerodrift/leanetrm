@@ -397,7 +397,7 @@ persisted `fx_convert` nodes (`0529`), regional intake (`0530`) and bookable
 FX hedges (`0531`). Full population replay and FX maturity cash-settlement
 lifecycle (`fx_delivery_due`) remain open; component checks are not installation
 qualification.
-[D585](decisions.md#d585--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates)
+[D608](decisions.md#d608--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates)
 (implemented on branch `claude/beautiful-ritchie-dy3i05`, pending review and
 merge) measures every translated fee-bridge line, reads no rate for cash both
 endpoints recognize unchanged, lists earlier cash with no readable rate on stated

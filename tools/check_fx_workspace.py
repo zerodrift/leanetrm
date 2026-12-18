@@ -120,7 +120,7 @@ def check_translated_pnl(
     table_request: dict[str, Any],
     reporting_fx: dict[str, Any],
 ) -> None:
-    """Run Trading P&L with a table FX selection against the database (D585).
+    """Run Trading P&L with a table FX selection against the database (D608).
 
     A USD swap held over two closes is reported in EUR from a table holding one EUR/USD rate for each close's day. Each
     expected amount is the native amount divided by that day's rate and rounded once, independently of the application.
@@ -406,7 +406,7 @@ def check_translated_pnl(
     # A table with no rate on the opening day.
     unavailable(run(reporting_fx), None)
     print(
-        f"PASS Trading P&L reportingFx HTTP (D585): native {values['openingValue']['amount']} -> {values['closingValue']['amount']} USD "
+        f"PASS Trading P&L reportingFx HTTP (D608): native {values['openingValue']['amount']} -> {values['closingValue']['amount']} USD "
         f"translated at 1.25 and 1.28 to {opening} -> {closing} EUR under one and two cutoffs; an opening cutoff before the table "
         "and a table without the opening day leave native totals and withhold the translated total",
         flush=True,

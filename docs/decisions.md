@@ -3742,7 +3742,7 @@ stay out of VaR and scenario risk: tenors are configuration, and any future rate
 risk would be shocked through market instruments.
 
 Amended 2026-12-16 by
-[D586](#d586--rate-curves-are-parallel-scenario-inputs-not-statistical-risk-factors):
+[D609](#d609--rate-curves-are-parallel-scenario-inputs-not-statistical-risk-factors):
 the sentence above is superseded for scenario risk. A rate curve is a scenario
 input under the parallel policy `parallel_annual_zero_rate_additive_v1` (D551,
 D565). It remains outside VaR and every statistical factor set, and has no tenor
@@ -10799,7 +10799,7 @@ the settlement clock/time are required inputs (`fx_source_local_date_explicit_sp
 Additional source day-roll rules require another supported policy.
 
 Amended 2026-12-16 by
-[D585](#d585--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates):
+[D608](#d608--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates):
 the failure scope gains one stated case, an earlier flow whose rate neither
 cutoff can read from the same retained source, which is a listed zero adjustment;
 the fee bridge measures every line and stops when its lines do not reconcile; and
@@ -16455,7 +16455,7 @@ round-trip reductions rather than a general production latency SLA. See
 [historical context](context.md#curves-load-batching-and-pure-read-finalization-d584)
 and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).
 
-## D585 — Translated P&L across knowledge cutoffs: measured fee lines, cash recognized at both endpoints and corrected opening rates
+## D608 — Translated P&L across knowledge cutoffs: measured fee lines, cash recognized at both endpoints and corrected opening rates
 
 Decided by the owner, 2026-12-16. Implemented on branch
 `claude/beautiful-ritchie-dy3i05`, pending review and merge; deployment
@@ -16564,7 +16564,7 @@ version 1 fee bridge keeps its stored figures; the page states that those fee
 balances were translated by an earlier method and does not lay them out, and
 running the report again gives the current lines. There is no required stop and
 nothing to recover beyond the ordinary release backup. The
-[pilot operations guide](hosted-pilot.md#translated-pl-result-shape-d585) records
+[pilot operations guide](hosted-pilot.md#translated-pl-result-shape-d608) records
 this.
 
 Remaining, selected by the owner and not implemented: the cash fixing
@@ -16581,7 +16581,7 @@ needs in order to open. The
 [FX design](fx-reporting-design.md#pl-revisions-and-fees) defines the lines and
 the acceptance cases.
 
-## D586 — Rate curves are parallel scenario inputs, not statistical risk factors
+## D609 — Rate curves are parallel scenario inputs, not statistical risk factors
 
 Recorded 2026-12-16 to reconcile the record; no behavior changes. D359 said rate
 curves "are not risk factors and stay out of VaR and scenario risk". D551 and

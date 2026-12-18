@@ -474,7 +474,7 @@ artifacts.
   isolation and Chrome UI flows. Returning to a pre-0538 release requires
   restoring the backup taken before the upgrade.
 
-### Translated P&L result shape (D585)
+### Translated P&L result shape (D608)
 
 Implemented on branch `claude/beautiful-ritchie-dy3i05`, pending review and
 merge. No migration, no stored business-data change and no required stop.

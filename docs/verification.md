@@ -1,6 +1,6 @@
 # Local verification and continuous integration
 
-## Translated P&L across knowledge cutoffs (D585, D586, `claude/beautiful-ritchie-dy3i05` branch)
+## Translated P&L across knowledge cutoffs (D608, D609, `claude/beautiful-ritchie-dy3i05` branch)
 
 Verified on 16 December 2026 on branch `claude/beautiful-ritchie-dy3i05` (over
 `master` at `1a9571f8`; pending review and merge), on Ubuntu 24.04.5 (x86_64, 4
