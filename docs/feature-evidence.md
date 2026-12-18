@@ -73,11 +73,15 @@ from the FX workspace acceptance check (`tools/run_preview.py
 --fx-workspace-check --browser-check`) and `tests/browser/record-fx-markets.mjs`.
 For this flow the recorder adds that check's synthetic FX definitions
 (`fixture` in `tools/check_fx_workspace.py`) to the standard fixture, among
-them the EUR/USD covered interest parity curve a fixing is recorded against. As
-the viewer, the editor and the approver it selects the 18 December 2020
-snapshot, opens **Markets → FX markets**, opens the EUR/USD curve's fixings and
-shows which of Record or revise FX table, Record fixing release and Set currency
-discount default each is offered. It submits no form.
+them the EUR/USD covered interest parity curve a fixing is recorded against. It
+first opens **Markets → FX markets** with no market close chosen and shows the
+page asking for one. Then, as the viewer, the editor and the approver, it
+selects the 18 December 2020 snapshot, opens the page, opens the EUR/USD curve's
+fixings and shows which of Record or revise FX table, Record fixing release and
+Set currency discount default each is offered. Last, the editor applies a
+historical view of 18 December 2020 in the header: the page says it is
+read-only and offers no table form, and offers it again once the editor returns
+to working data. It submits no form.
 
 ## Record a flow
 

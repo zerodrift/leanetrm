@@ -200,6 +200,133 @@ def check_stated_writes(
             assert refusal["code"] == "access_denied", (endpoint, refusal)
 
 
+def dated_reads(table_id: str, reference: dict[str, str]) -> dict[str, dict[str, Any]]:
+    """Well-formed FX reads of a table's first revision on 2020-12-18 that state no knowledge view, by endpoint.
+
+    Args:
+        table_id: The FX table to read.
+        reference: The reference catalogue revision that names the currencies.
+
+    Returns:
+        A request body for each FX read endpoint that takes one.
+    """
+    eur_usd = [{"baseCurrency": "eur", "quoteCurrency": "usd", "inverse": False}]
+    return {
+        "fx/tables/convert": {
+            "tableId": table_id,
+            "revision": 1,
+            "effectiveOn": "2020-12-18",
+            "valueDate": "2020-12-18",
+            "sourceCurrency": "eur",
+            "targetCurrency": "usd",
+            "amount": "1000",
+            "useUniqueSuggestedPath": True,
+        },
+        "fx/tables/paths": {
+            "tableId": table_id,
+            "revision": 1,
+            "reportingCurrency": "usd",
+            "effectiveOn": "2020-12-18",
+        },
+        "fx/dated-cash": {
+            "tableId": table_id,
+            "revision": 1,
+            "effectiveOn": "2020-12-18",
+            "reportingCurrency": "usd",
+            "paths": [
+                {"currency": {"revision": reference, "code": "eur"}, "legs": eur_usd}
+            ],
+            "items": [
+                {
+                    "id": "eur-spot",
+                    "amount": "1000",
+                    "currencyCode": "eur",
+                    "paymentDate": "2020-12-18",
+                }
+            ],
+        },
+    }
+
+
+def check_selected_context(
+    person: PreviewClient,
+    held: set[str],
+    working_frame: str,
+    cutoff: str,
+    table_id: str,
+    requests: dict[str, dict[str, Any]],
+    reads: dict[str, dict[str, Any]],
+) -> None:
+    """Check a person viewing a selected market context reads that context and may write nothing until they return.
+
+    Args:
+        person: The signed-in demo person, working in current knowledge.
+        held: The workspace flags of the FX writes the person's seeded role holds.
+        working_frame: The working snapshot the person has selected.
+        cutoff: A knowledge cutoff at which the FX table had only its first revision.
+        table_id: The FX table revised after the cutoff.
+        requests: A well-formed request for each write, by workspace flag.
+        reads: A well-formed dated read stating no knowledge view, by endpoint.
+    """
+    selected = person.call(
+        "market/context",
+        {
+            "effectiveOn": "2020-12-18",
+            "knownAt": cutoff,
+            "mode": "at",
+            "selection": "latest_correction",
+            "snapshotId": working_frame,
+            "frameSelectionPolicy": "preserve_origin_or_unique_asof_frame_v1",
+        },
+    )
+    snapshot = selected["snapshotId"]
+    assert isinstance(snapshot, str), selected
+    # Each write the person holds is refused, a retry of a recorded request included; one they lack is still denied.
+    for flag, endpoint in FX_WRITE_ENDPOINTS.items():
+        status, code = (
+            (422, "historical_read_only") if flag in held else (403, "access_denied")
+        )
+        refusal = person.call(endpoint, requests[flag], expected=status)
+        assert refusal["code"] == code, (endpoint, refusal)
+
+    def revisions(read: dict[str, Any]) -> list[int]:
+        return [t["revision"] for t in read["fxTables"] if t["tableId"] == table_id]
+
+    # The page's read names at most the header's snapshot. It reads the selected context, which predates revision 2.
+    for page_read in ("fx/workspace", f"fx/workspace?snapshotId={snapshot}"):
+        read = person.call(page_read)
+        assert read["context"]["contextId"] == selected["context"]["contextId"], (
+            page_read,
+            read["context"],
+        )
+        assert revisions(read) == [1], (page_read, revisions(read))
+        assert read.get("working") is False, (page_read, read.get("working"))
+        assert not any(read["permissions"].values()), read["permissions"]
+    # A stated historical cutoff is read as stated; current knowledge, stated or implied by a bare date, is refused.
+    stated_cutoff = person.call(
+        f"fx/workspace?snapshotId={snapshot}&knowledgeMode=at&knownAt={quote(cutoff, safe='')}"
+    )
+    assert revisions(stated_cutoff) == [1], revisions(stated_cutoff)
+    for current_read in (
+        "fx/workspace?effectiveOn=2020-12-18",
+        f"fx/workspace?snapshotId={snapshot}&knowledgeMode=current",
+    ):
+        refusal = person.call(current_read, expected=422)
+        assert refusal["code"] == "fx_read_context", (current_read, refusal)
+    # So do the reads the page's tabs make, which state the knowledge view of the workspace read.
+    for endpoint, body in reads.items():
+        person.call(endpoint, {**body, "knowledgeMode": "at", "knownAt": cutoff})
+        refusal = person.call(endpoint, body, expected=422)
+        assert refusal["code"] == "fx_read_context", (endpoint, refusal)
+    person.call("market/current", {})
+    returned = person.call("fx/workspace?effectiveOn=2020-12-18")
+    assert returned.get("working") is True, returned.get("working")
+    assert returned["permissions"] == stated_writes(held), (
+        held,
+        returned["permissions"],
+    )
+
+
 def check_fixing_release(
     editor: PreviewClient,
     viewer: PreviewClient,
@@ -511,24 +638,74 @@ def run_checks(
             f"fx/workspace?snapshotId={snap_id}&knowledgeMode=at&knownAt={quote(cutoff_after_rev1, safe='')}"
         )["permissions"]
         assert not any(hist_permissions.values()), hist_permissions
-    # So is a selected market context: nothing is offered until the person returns to working data.
-    dated_read = "fx/workspace?effectiveOn=2020-12-18"
-    for person, held in writers:
-        person.call(
-            "market/context",
-            {
-                "effectiveOn": "2020-12-18",
-                "mode": "current",
-                "selection": "latest_correction",
-            },
-        )
-        replayed = person.call(dated_read)["permissions"]
-        assert not any(replayed.values()), replayed
-        person.call("market/current", {})
-        returned = person.call(dated_read)["permissions"]
-        assert returned == stated_writes(held), (held, returned)
     print(
-        "PASS FX table HTTP lifecycle: JSON & CSV save, D238 replay/409 conflict/409 stale, 422 inverse guard, D375 cutoff isolation and no write offered from a historical cutoff or a selected market context",
+        "PASS FX table HTTP lifecycle: JSON & CSV save, D238 replay/409 conflict/409 stale, 422 inverse guard, D375 cutoff isolation and no write offered from a historical cutoff",
+        flush=True,
+    )
+
+    # So is a selected market context. The table and fixing writes retry recorded requests; the default is a new one.
+    reads = dated_reads(table_id, {"catalogId": ref_cat, "revisionId": ref_rev})
+
+    def writable_records() -> dict[str, Any]:
+        """Return the working records the refused fixing and default writes would change."""
+        read = viewer.call(f"fx/workspace?snapshotId={snap_id}")
+        (curve,) = [c for c in read["fxCurves"] if c["code"] == "fx_eur_usd"]
+        return {
+            "defaults": read["currencyDiscountDefaults"],
+            "fixings": [(f["observationId"], f["value"]) for f in curve["fixings"]],
+        }
+
+    records_before = writable_records()
+    replay_requests = {
+        **write_requests,
+        "canWriteTables": rev2_body,
+        "canSealDefaults": {
+            **write_requests["canSealDefaults"],
+            "requestId": str(uuid4()),
+            "curveCode": "interest_rates",
+        },
+    }
+    for person, held in writers:
+        check_selected_context(
+            person, held, snap_id, cutoff_after_rev1, table_id, replay_requests, reads
+        )
+    # The refused writes recorded nothing. Back in working data each is admitted again, a retry with its first outcome.
+    assert writable_records() == records_before, records_before
+    assert editor.call("fx/tables/save", rev2_body) == rev2
+    first_release = editor.call(
+        "fx/fixings/record", replay_requests["canImportFixings"]
+    )
+    assert (
+        first_release["changed"] is True
+        and (first_release["observationId"], first_release["value"])
+        == records_before["fixings"][-1]
+    ), first_release
+    default_saved = approver.call(
+        "fx/currency-discount-defaults", replay_requests["canSealDefaults"]
+    )
+    assert (
+        default_saved["changed"] is True
+        and default_saved["curveCode"] == "interest_rates"
+    ), default_saved
+    print(
+        "PASS FX selected market context: the read shows that context's knowledge and offers no write, a current read is refused, and each write the person holds answers 422 historical_read_only until they return to working data",
+        flush=True,
+    )
+
+    # A read names its market date: with no snapshot and no effective date there is none to read, whatever the cutoff.
+    for undated in (
+        "fx/workspace",
+        "fx/workspace?knowledgeMode=current",
+        f"fx/workspace?knowledgeMode=at&knownAt={quote(cutoff_after_rev1, safe='')}",
+    ):
+        refusal = viewer.call(undated, expected=422)
+        assert refusal["code"] == "fx_market_date", (undated, refusal)
+    for endpoint, body in reads.items():
+        undated_read = {k: v for k, v in body.items() if k != "effectiveOn"}
+        refusal = viewer.call(endpoint, undated_read, expected=422)
+        assert refusal["code"] == "fx_market_date", (endpoint, refusal)
+    print(
+        "PASS FX reads without a market date: the workspace, table path, conversion and dated cash reads refuse instead of reading today",
         flush=True,
     )
 

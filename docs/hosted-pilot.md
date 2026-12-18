@@ -1029,6 +1029,30 @@ and Nginx configuration together, and reopen writes. To revert before accepting
 post-upgrade writes, restore the pre-upgrade backup rather than editing schema
 rows in place.
 
+### FX markets follow the header's market context (D591)
+
+Pending review and merge on branch `claude/intelligent-allen-90r7cj`. No
+migration, no stored data change and no required stop: the release's API image
+carries the change, and FX writes recorded earlier stay as recorded. It changes
+what callers of the FX endpoints receive:
+
+- `POST /api/fx/tables/save`, `/api/fx/fixings/record` and
+  `/api/fx/currency-discount-defaults` answer `422 historical_read_only` to a
+  caller who holds their permission while the session views a selected market
+  context (a historical or live view), a retry of a recorded request included. Call
+  `POST /api/market/current` first.
+- `GET /api/fx/workspace` with no `effectiveOn`, `knownAt` or `knowledgeMode`
+  reads the selected market context in such a session. Any other
+  current-knowledge FX read there, including `effectiveOn` without a mode and
+  `POST /api/fx/tables/convert`, `/tables/paths` and `/dated-cash` without a
+  stated cutoff, answers `422 fx_read_context`.
+- In working data, an FX read without a market date (`effectiveOn`, or
+  `snapshotId` for the workspace read) answers `422 fx_market_date` instead of
+  reading today's UTC date. State the date.
+
+An earlier API image keeps the earlier behaviour; returning to it needs no
+database step.
+
 ### Crude parcel late freight corrections schema release (0532, D566)
 
 Migration `0532_crude_parcel_freight_corrections.sql` upgrades directly from
