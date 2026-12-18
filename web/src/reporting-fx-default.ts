@@ -1,6 +1,6 @@
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
-/** A person's saved default as the FX workspace read states it for its date and knowledge cutoff: the newest revision of
- *  the table known there, or what keeps it from being offered. The backend resolves it; the page only shows it. */
+/** A person's saved default as the FX workspace read states it for its date and knowledge cutoff: the revision of the
+ *  table in force there, or what keeps it from being offered. The backend resolves it; the page only shows it. */
 export type OfferedReportingDefault={currency:string;tableId:string;revision:number|null;unavailable:'table'|'currency'|null}|null;
 type Saved={currency:string;tableId:string}|null;
 type Workspace={currencies:{code:string;displayCode:string;name:string}[];fxTables:{tableId:string;revision:number;name:string}[];reportingDefault:OfferedReportingDefault};
@@ -12,20 +12,20 @@ export function reportingDefaultStart(offered:OfferedReportingDefault|undefined)
 }
 /** Why a saved default is not preselected, as the end of a sentence; empty when it is offered or none is saved. */
 export function reportingDefaultGap(offered:OfferedReportingDefault|undefined){
- return offered?.unavailable==='table'?'your default FX table is not known in this view':offered?.unavailable==='currency'?'your default reporting currency is not defined in this view':'';
+ return offered?.unavailable==='table'?'your default FX table has no revision in force in this view':offered?.unavailable==='currency'?'your default reporting currency is not defined in this view':'';
 }
 /** The sentence a form shows beside its FX fields: that it started on the default, or why it could not. `choosable` is
- *  false where the view lists no FX table, so there is nothing to choose there either. */
+ *  false where no FX table is in force in the view, so there is nothing to choose there either. */
 export function reportingDefaultNote(offered:OfferedReportingDefault|undefined,started:boolean,choosable=true){
  const gap=reportingDefaultGap(offered);
  if(gap)return gap[0].toUpperCase()+gap.slice(1)+', so nothing is preselected. '+
-  (choosable?'Choose here, or change the default in your profile.':'This view lists no FX table, so reports here are in native currencies.');
+  (choosable?'Choose here, or change the default in your profile.':'No FX table is in force in this view, so reports here are in native currencies.');
  return offered&&started?'Starts on your default reporting currency and FX table. Change them here for this view, or change the default in your profile.':'';
 }
 
 const unconfirmed='The default reporting currency was not confirmed. Retry Save preferences.';
 /** The profile's default reporting currency and FX table. The default names a table, not a revision: each form resolves it
- *  to the newest revision known in its own view. Saving is the person's own record; no report reads it on the server. */
+ *  to the revision in force in its own view. Saving is the person's own record; no report reads it on the server. */
 export function setupReportingDefaultFields(host:HTMLElement,o:{api:Api;snapshotId:()=>string|null}){
  const field=(name:string,control:HTMLSelectElement)=>{const label=document.createElement('label');label.append(name,control);return label;};
  const currency=document.createElement('select'),table=document.createElement('select'),help=document.createElement('p');
@@ -56,7 +56,7 @@ export function setupReportingDefaultFields(host:HTMLElement,o:{api:Api;snapshot
    if(saved&&!workspace.currencies.some(c=>c.code===saved!.currency))currency.add(new Option('Saved currency unavailable · choose another',saved.currency));
    if(saved&&!tables.has(saved.tableId))table.add(new Option('Saved table unavailable · choose another',saved.tableId));
    currency.value=saved?.currency??'';table.value=saved?.tableId??'';show();
-   help.textContent='Trading P&L and the dated cash FX calculator start on this choice, with the newest revision of the table known in the view. Each report still states the currency and table revision it used, and you can change them there.';
+   help.textContent='Trading P&L and the dated cash FX calculator start on this choice, with the revision of the table in force in the view. Each report still states the currency and table revision it used, and you can change them there.';
    ready=true;
   },
   /** Refuses a half-stated default before anything in the profile is saved. */

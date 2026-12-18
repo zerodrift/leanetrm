@@ -48,7 +48,8 @@ public sealed record FxConvertRequest(
     bool UseUniqueSuggestedPath = false,
     string? EffectiveOn = null,
     string? KnownAt = null,
-    string? KnowledgeMode = null);
+    string? KnowledgeMode = null,
+    Guid? SnapshotId = null) : IFxViewRequest;
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RecordFxFixingRequest(
@@ -83,7 +84,14 @@ public sealed record FxDatedCashRequest(
     string? NumericalPolicy = null,
     string? EffectiveOn = null,
     string? KnownAt = null,
-    string? KnowledgeMode = null);
+    string? KnowledgeMode = null,
+    Guid? SnapshotId = null) : IFxViewRequest;
+
+// A calculation in one view (D590): at the named snapshot's instant, or at the knowledge cutoff without one.
+public interface IFxViewRequest
+{
+    Guid? SnapshotId { get; }
+}
 
 // A person's default reporting currency and FX table (D589): both stated, or both null to clear it.
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -97,7 +105,8 @@ public sealed record FxTablePathsRequest(
     ImmutableArray<string> SourceCurrencies = default,
     string? EffectiveOn = null,
     string? KnownAt = null,
-    string? KnowledgeMode = null);
+    string? KnowledgeMode = null,
+    Guid? SnapshotId = null) : IFxViewRequest;
 
 public sealed class FxWorkspaceStore(PreviewDatabase database)
 {
@@ -141,12 +150,26 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
             routes.MapPost(route, (Func<HttpContext, Task<IResult>>)Handle);
         }
 
+        void PostInView<TRequest>(string route, Func<NpgsqlConnection, TRequest, InputFrame?, CancellationToken, Task<object>> action)
+            where TRequest : class, IFxViewRequest
+        {
+            Task<IResult> Handle(HttpContext http) => locked(http, async session =>
+            {
+                var body = await http.Request.ReadFromJsonAsync<TRequest>(Json, http.RequestAborted)
+                    ?? throw new JsonException("Supply the FX request payload.");
+                var selectedFrame = body.SnapshotId is {} id ? frame(session, id) : null;
+                var result = await database.WithIdentity(profile(session), "ReadMarketData", (c, ct) => action(c, body, selectedFrame, ct), http.RequestAborted);
+                return Results.Ok(result);
+            });
+            routes.MapPost(route, (Func<HttpContext, Task<IResult>>)Handle);
+        }
+
         Post<SaveFxTableRequest>("/tables/save", "WriteMarketDefinitions", store.SaveTable, isWrite: true);
-        Post<FxConvertRequest>("/tables/convert", "ReadMarketData", store.Convert);
-        Post<FxTablePathsRequest>("/tables/paths", "ReadMarketData", store.SuggestTablePaths);
+        PostInView<FxConvertRequest>("/tables/convert", store.Convert);
+        PostInView<FxTablePathsRequest>("/tables/paths", store.SuggestTablePaths);
         Post<RecordFxFixingRequest>("/fixings/record", "ImportObservations", store.RecordFixing, isWrite: true);
         Post<SetCurrencyDiscountDefaultRequest>("/currency-discount-defaults", "SealMarketDefinitions", store.SetCurrencyDiscountDefault, isWrite: true);
-        Post<FxDatedCashRequest>("/dated-cash", "ReadMarketData", store.ProjectDatedCash);
+        PostInView<FxDatedCashRequest>("/dated-cash", store.ProjectDatedCash);
         Post<ReportingFxDefaultRequest>("/reporting-default", "ReadMarketData", store.ChooseReportingDefault, isWrite: true);
     }
 
@@ -187,7 +210,7 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
         "currency_discount_request_conflict" or "currency_discount_input" or "currency_discount_context" or
         "fx_risk_mode_unsupported" or "fx_risk_input" or "fx_reporting_selection" or "fx_bump" or
         "fx_bundle_missing" or "fx_bundle" or "fx_path" or "fx_table_coverage" or "scenario_fx" or
-        "fx_reporting_default_input" or "fx_reporting_default_table" or "fx_reporting_default_currency";
+        "fx_reporting_default_input" or "fx_reporting_default_table" or "fx_reporting_default_currency" or "fx_table_revision";
 
     internal static string Refusal(string code) => code switch
     {
@@ -221,21 +244,22 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
         "fx_reporting_default_input" => "Choose both a default reporting currency and a default FX table, or clear both.",
         "fx_reporting_default_table" => "The chosen default FX table is not available to you. Choose a listed FX table.",
         "fx_reporting_default_currency" => "The reference data of that FX table does not define the chosen currency. Choose another currency or another FX table.",
+        "fx_table_revision" => "The selected FX table revision is not the one in force in this view. Reload and select the revision in force.",
         _ => "The FX operation was refused by the market data and authority rules."
     };
 
     private static string FormatRatio(SignedRatio r) => r.Format(12, MidpointRounding.ToEven);
 
-    // The acting person's default reporting currency and FX table (D589) as this context can offer it: the newest
-    // revision of the table known here, or what keeps it from being offered. Null when none is saved. No report reads
-    // it: a form starts on it and each report request still states its own selection.
+    // The acting person's default reporting currency and FX table (D589) as this view can offer it: the revision of the
+    // table in force here (D590), or what keeps it from being offered. Null when none is saved. No report reads it: a
+    // form starts on it and each report request still states its own selection.
     private async Task<object?> ReportingDefault(NpgsqlConnection connection, ImmutableArray<JsonElement> tables,
         IEnumerable<string> currencyCodes, CancellationToken ct)
     {
         var saved = (await LifecycleNative.Read(connection, "SELECT security.reporting_fx_choice($1)", ct, Catalog)).GetProperty("default");
         if (saved.ValueKind == JsonValueKind.Null) return null;
         var (currency, tableId) = (saved.Text("currency"), saved.Id("tableId"));
-        var revision = tables.Where(t => t.Id("tableId") == tableId).Max(t => (int?)t.GetProperty("revision").GetInt32());
+        var revision = tables.Where(t => t.Id("tableId") == tableId && InForce(t)).Select(t => (int?)t.GetProperty("revision").GetInt32()).SingleOrDefault();
         return new { currency, tableId, revision, unavailable = revision is null ? "table" : currencyCodes.Contains(currency) ? null : "currency" };
     }
 
@@ -243,10 +267,41 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
         await LifecycleNative.Read(connection, "SELECT security.choose_reporting_fx($1,$2,$3)", ct, Catalog,
             (object?)body.Currency ?? DBNull.Value, (object?)body.TableId ?? DBNull.Value);
 
-    internal static async Task<ImmutableArray<JsonElement>> ReadRawTables(NpgsqlConnection connection, Guid catalogId, Guid contextId, CancellationToken ct)
+    // Every FX table revision a view's cutoff knows, each with its standing at the view's valuation instant (D590).
+    internal static async Task<ImmutableArray<JsonElement>> ReadTables(NpgsqlConnection connection, Guid catalogId, Guid contextId,
+        DateTimeOffset asOf, CancellationToken ct)
     {
-        var raw = await LifecycleNative.Read(connection, "SELECT security.read_fx_tables($1,$2)", ct, catalogId, contextId);
+        var raw = await LifecycleNative.Read(connection, "SELECT security.read_fx_tables($1,$2,$3)", ct, catalogId, contextId, asOf);
         return raw.ValueKind == JsonValueKind.Array ? [.. raw.EnumerateArray().Select(e => e.Clone())] : [];
+    }
+
+    internal static bool InForce(JsonElement table) => table.Text("standing") == "in_force";
+
+    // The revision of a table in force in a view. A table the view does not know is missing.
+    internal static JsonElement TableInForce(ImmutableArray<JsonElement> tables, Guid tableId)
+    {
+        var known = tables.Where(t => t.Id("tableId") == tableId).ToArray();
+        if (known.Length == 0)
+            throw new MarketDataException("fx_bundle_missing", "The selected FX table is unavailable in this view.");
+        return known.Where(InForce).Select(t => (JsonElement?)t).SingleOrDefault()
+            ?? throw new MarketDataException("fx_table_revision", $"No revision of FX table {known[0].Text("name")} is in force at this view's valuation time.");
+    }
+
+    // The revision a request names, which is the one in force in its view. Another revision is refused naming it.
+    internal static JsonElement RequireInForce(ImmutableArray<JsonElement> tables, Guid tableId, int revision)
+    {
+        var inForce = TableInForce(tables, tableId);
+        var current = inForce.GetProperty("revision").GetInt32();
+        return current == revision ? inForce : throw new MarketDataException("fx_table_revision",
+            $"Revision {revision} of FX table {inForce.Text("name")} is not in force in this view; revision {current} is.");
+    }
+
+    // The FX table read as a retained receipt states it: its content, without the standing that belongs to one view.
+    internal static JsonElement WithoutStanding(JsonElement table)
+    {
+        var node = JsonNode.Parse(table.GetRawText())!.AsObject();
+        node.Remove("standing");
+        return JsonSerializer.SerializeToElement(node);
     }
 
     internal static async Task<WorkerFxTableSet> ReadWorkerFxTables(
@@ -313,6 +368,20 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
             entries);
     }
 
+    // A view's context and the instant it values at (D590): the snapshot's instant, never later than the knowledge
+    // cutoff, or the cutoff where the view has no snapshot. Without an effective date the snapshot's UTC day is used.
+    private async Task<(ScheduleContext Context, DateTimeOffset AsOf)> ResolveView(NpgsqlConnection connection, InputFrame? selectedFrame,
+        string? effectiveOn, string? knownAt, string? knowledgeMode, CancellationToken ct)
+    {
+        var resolvedDay = string.IsNullOrWhiteSpace(effectiveOn) && selectedFrame is not null
+            ? DateOnly.FromDateTime(selectedFrame.At.UtcDateTime).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            : effectiveOn;
+        var ctx = await ResolveContext(connection, resolvedDay, knownAt, knowledgeMode, ct);
+        await PinnedContext.BindExact(connection, Catalog, ctx, ct);
+        var cutoff = SchedulePreview.ParseAt(ctx.KnownAt);
+        return (ctx, selectedFrame is not null && selectedFrame.At <= cutoff ? selectedFrame.At : cutoff);
+    }
+
     private async Task<ScheduleContext> ResolveContext(NpgsqlConnection connection, string? effectiveOn, string? knownAt, string? knowledgeMode, CancellationToken ct)
     {
         var day = string.IsNullOrWhiteSpace(effectiveOn)
@@ -325,14 +394,8 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
     private async Task<object> ReadWorkspace(NpgsqlConnection connection, InputFrame? selectedFrame,
         string? effectiveOn, string? knownAt, string? knowledgeMode, CancellationToken ct)
     {
-        var resolvedDay = string.IsNullOrWhiteSpace(effectiveOn) && selectedFrame is not null
-            ? DateOnly.FromDateTime(selectedFrame.At.UtcDateTime).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
-            : effectiveOn;
-        var ctx = await ResolveContext(connection, resolvedDay, knownAt, knowledgeMode, ct);
-        await PinnedContext.BindExact(connection, Catalog, ctx, ct);
+        var (ctx, asOf) = await ResolveView(connection, selectedFrame, effectiveOn, knownAt, knowledgeMode, ct);
         var contextId = ctx.ContextId!.Value;
-        var resolvedKnownAt = SchedulePreview.ParseAt(ctx.KnownAt);
-        var asOf = selectedFrame is not null && selectedFrame.At <= resolvedKnownAt ? selectedFrame.At : resolvedKnownAt;
 
         if (selectedFrame is not null)
         {
@@ -344,7 +407,7 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
             ? await MarketInputSelection.Root(database, connection, selectedFrame, ct)
             : await database.Read(connection, ct, observationIds: [], includeCalendarDays: false);
 
-        var tables = await ReadRawTables(connection, Catalog, contextId, ct);
+        var tables = await ReadTables(connection, Catalog, contextId, asOf, ct);
         var fxCurves = await LifecycleNative.Read(connection, "SELECT security.read_fx_curves($1,$2)", ct, Catalog, contextId);
         var discountDefaults = await LifecycleNative.Read(connection, "SELECT security.read_currency_discount_defaults($1,$2,$3)", ct, Catalog, contextId, asOf);
 
@@ -559,7 +622,7 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
         return await LifecycleNative.Read(connection, "SELECT security.save_fx_table($1,$2::jsonb)", ct, Catalog, Body(payload));
     }
 
-    private async Task<object> Convert(NpgsqlConnection connection, FxConvertRequest body, CancellationToken ct)
+    private async Task<object> Convert(NpgsqlConnection connection, FxConvertRequest body, InputFrame? selectedFrame, CancellationToken ct)
     {
         var valueDate = ParseIsoDate(body.ValueDate, "fx_convert_input", "valueDate");
         if (string.IsNullOrWhiteSpace(body.SourceCurrency) || string.IsNullOrWhiteSpace(body.TargetCurrency))
@@ -569,12 +632,8 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
         if (hasAmount == hasPrice)
             throw new MarketDataException("fx_convert_input", "Supply either a money amount or a unit price to convert.");
 
-        var ctx = await ResolveContext(connection, body.EffectiveOn, body.KnownAt, body.KnowledgeMode, ct);
-        await PinnedContext.BindExact(connection, Catalog, ctx, ct);
-        var rawTables = await ReadRawTables(connection, Catalog, ctx.ContextId!.Value, ct);
-        var raw = rawTables.FirstOrDefault(r => r.Id("tableId") == body.TableId && r.GetProperty("revision").GetInt32() == body.Revision);
-        if (raw.ValueKind == JsonValueKind.Undefined)
-            throw new MarketDataException("fx_bundle_missing", "The selected FX table revision is unavailable in this context.");
+        var (ctx, asOf) = await ResolveView(connection, selectedFrame, body.EffectiveOn, body.KnownAt, body.KnowledgeMode, ct);
+        var raw = RequireInForce(await ReadTables(connection, Catalog, ctx.ContextId!.Value, asOf, ct), body.TableId, body.Revision);
         var table = ParseObservedTable(Catalog, raw);
         var refRev = table.ReferenceRevision;
         var srcCurrency = new ReferenceKey(refRev, body.SourceCurrency);
@@ -686,16 +745,12 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
         };
     }
 
-    private async Task<object> SuggestTablePaths(NpgsqlConnection connection, FxTablePathsRequest body, CancellationToken ct)
+    private async Task<object> SuggestTablePaths(NpgsqlConnection connection, FxTablePathsRequest body, InputFrame? selectedFrame, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(body.ReportingCurrency))
             throw new MarketDataException("fx_path", "Supply reportingCurrency.");
-        var ctx = await ResolveContext(connection, body.EffectiveOn, body.KnownAt, body.KnowledgeMode, ct);
-        await PinnedContext.BindExact(connection, Catalog, ctx, ct);
-        var rawTables = await ReadRawTables(connection, Catalog, ctx.ContextId!.Value, ct);
-        var raw = rawTables.FirstOrDefault(r => r.Id("tableId") == body.TableId && r.GetProperty("revision").GetInt32() == body.Revision);
-        if (raw.ValueKind == JsonValueKind.Undefined)
-            throw new MarketDataException("fx_bundle_missing", "The selected FX table revision is unavailable in this context.");
+        var (ctx, asOf) = await ResolveView(connection, selectedFrame, body.EffectiveOn, body.KnownAt, body.KnowledgeMode, ct);
+        var raw = RequireInForce(await ReadTables(connection, Catalog, ctx.ContextId!.Value, asOf, ct), body.TableId, body.Revision);
         var table = ParseObservedTable(Catalog, raw);
         var refRev = table.ReferenceRevision;
         var target = new ReferenceKey(refRev, body.ReportingCurrency);
@@ -730,16 +785,12 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
     private async Task<object> SetCurrencyDiscountDefault(NpgsqlConnection connection, SetCurrencyDiscountDefaultRequest body, CancellationToken ct) =>
         await LifecycleNative.Read(connection, "SELECT security.set_currency_discount_default($1,$2::jsonb)", ct, Catalog, Body(body));
 
-    private async Task<object> ProjectDatedCash(NpgsqlConnection connection, FxDatedCashRequest body, CancellationToken ct)
+    private async Task<object> ProjectDatedCash(NpgsqlConnection connection, FxDatedCashRequest body, InputFrame? selectedFrame, CancellationToken ct)
     {
         if (body.Items.IsDefaultOrEmpty || body.Items.Length > 2048 || string.IsNullOrWhiteSpace(body.ReportingCurrency))
             throw new MarketDataException("fx_dated_cash_input", "Supply a reporting currency and between 1 and 2,048 dated cash items.");
-        var ctx = await ResolveContext(connection, body.EffectiveOn, body.KnownAt, body.KnowledgeMode, ct);
-        await PinnedContext.BindExact(connection, Catalog, ctx, ct);
-        var rawTables = await ReadRawTables(connection, Catalog, ctx.ContextId!.Value, ct);
-        var raw = rawTables.FirstOrDefault(r => r.Id("tableId") == body.TableId && r.GetProperty("revision").GetInt32() == body.Revision);
-        if (raw.ValueKind == JsonValueKind.Undefined)
-            throw new MarketDataException("fx_bundle_missing", "The selected FX table revision is unavailable in this context.");
+        var (ctx, asOf) = await ResolveView(connection, selectedFrame, body.EffectiveOn, body.KnownAt, body.KnowledgeMode, ct);
+        var raw = RequireInForce(await ReadTables(connection, Catalog, ctx.ContextId!.Value, asOf, ct), body.TableId, body.Revision);
         var table = ParseObservedTable(Catalog, raw);
         var refRev = table.ReferenceRevision;
         var reportingCurrency = new ReferenceKey(refRev, body.ReportingCurrency);
@@ -875,7 +926,7 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
             queries.Add(new(ccy, frame.At, knownAt, FxPnlRateUse.Endpoint));
         }
 
-        var prepared = await new FxReportingStore(database).Prepare(connection, selection, queries, ct);
+        var prepared = await new FxReportingStore(database).Prepare(connection, selection, queries, new(frame.At, knownAt), ct);
         var pvValues = new List<ExactMoney>();
         var pnlValues = new List<ExactMoney>();
         string? pvError = null;

@@ -73,12 +73,14 @@ export function setupPnlView(host:HTMLElement,o:Options){
  const result=node('div'),library=node('details'),libraryBody=node('div');library.append(node('summary','Saved P&L reports'),libraryBody);library.className='pnl-library';
  host.classList.add('pnl-view');host.replaceChildren(title,controls,advanced,note,result,library);
  let epoch=0,owner=o.identity(),current:Shown|undefined,currency=0,policies:Policies|undefined,chosen=false,bumpChosen=false,fxChosen=false,listed:Frame[]=[];
- let fxCatalog:{referenceRevision:{catalogId:string;revisionId:string};context?:{effectiveOn:string;knownAt:string;knowledgeMode?:string};currencies:{code:string;displayCode:string;name:string}[];fxTables:{tableId:string;revision:number;name:string;referenceCatalogId:string;referenceRevisionId:string;spotDate:string;entries:{baseCurrency:string;quoteCurrency:string}[]}[];policies:{numerical:string;currentPv:string};reportingDefault?:OfferedReportingDefault}|undefined;
+ let fxCatalog:{referenceRevision:{catalogId:string;revisionId:string};context?:{effectiveOn:string;knownAt:string;knowledgeMode?:string};currencies:{code:string;displayCode:string;name:string}[];fxTables:{tableId:string;revision:number;name:string;standing:string;referenceCatalogId:string;referenceRevisionId:string;spotDate:string;entries:{baseCurrency:string;quoteCurrency:string}[]}[];policies:{numerical:string;currentPv:string};reportingDefault?:OfferedReportingDefault}|undefined;
  // The person's saved default as the last FX read stated it, kept also where that read lists nothing to choose from.
  let fxOffered:OfferedReportingDefault|undefined;
  // What the form knows of the FX tables of its view: not read yet, read, refused to the person (reports here are in native
  // currencies), or unknown after a failed read. Only the newest read counts: a read that arrives after a later one is dropped.
  let fxState:'unread'|'read'|'refused'|'unknown'='unread',fxRead=0,fxApplied=0;
+ // The snapshot the FX tables were read at, whose view the report's table paths are suggested in.
+ let fxSnapshot='';
  const pending=new PendingCommand(refused);
  const transport=actorTransport<RequestCommand>(()=>'openetrm-pnl-save:'+o.identity(),()=>sessionStorage);
  function restore(){
@@ -228,16 +230,18 @@ export function setupPnlView(host:HTMLElement,o:Options){
    return true;
   }
   if(read!==fxRead)return false;
-  fxApplied=read;fxState='read';fxOffered=ws?.reportingDefault;
-  // A view that lists no FX table offers no reporting currency, and a run there is in native currencies. A saved default is
+  fxApplied=read;fxState='read';fxOffered=ws?.reportingDefault;fxSnapshot=snap??'';
+  // A view with no FX table in force offers no reporting currency, and a run there is in native currencies. A saved default is
   // still named, with why it is not offered; a choice made on the page is kept for a view that lists it again.
-  if(!ws?.currencies?.length||!ws?.fxTables?.length){fxCatalog=undefined;fxCurrencyField.hidden=true;startFx();return true;}
+  if(!ws?.currencies?.length||!ws?.fxTables?.some(t=>t.standing==='in_force')){fxCatalog=undefined;fxCurrencyField.hidden=true;startFx();return true;}
   fxCatalog=ws;
   const prevCcy=fxCurrency.value,prevTbl=fxTable.value;
   fxCurrency.replaceChildren(new Option('Native currencies only',''),...ws.currencies.map(c=>new Option(`${c.displayCode} · ${c.name}`,c.code)));
   fxCurrency.value=ws.currencies.some(c=>c.code===prevCcy)?prevCcy:'';
-  fxTable.replaceChildren(new Option('Choose an FX table…',''),...ws.fxTables.map(t=>new Option(`${t.name} (Rev ${t.revision})`,`${t.tableId}:${t.revision}`)));
-  fxTable.value=ws.fxTables.some(t=>`${t.tableId}:${t.revision}`===prevTbl)?prevTbl:'';
+  // A report names the revision of its table in force in the closing view; the server refuses any other.
+  const usable=ws.fxTables.filter(t=>t.standing==='in_force');
+  fxTable.replaceChildren(new Option('Choose an FX table…',''),...usable.map(t=>new Option(`${t.name} (Rev ${t.revision})`,`${t.tableId}:${t.revision}`)));
+  fxTable.value=usable.some(t=>`${t.tableId}:${t.revision}`===prevTbl)?prevTbl:'';
   fxCurrencyField.hidden=false;
   startFx();
   return true;
@@ -247,20 +251,20 @@ export function setupPnlView(host:HTMLElement,o:Options){
   if(fxState==='unknown')return 'the FX tables could not be read';
   if(fxState==='refused')return 'the FX tables cannot be read here';
   if(fxCatalog&&fxCurrency.value)return '';
-  if(!fxCatalog&&fxChosen&&fxCurrency.value)return 'this view lists no FX table';
+  if(!fxCatalog&&fxChosen&&fxCurrency.value)return 'no FX table is in force in this view';
   return reportingDefaultGap(fxOffered);
  }
  // What a run sends for the reporting currency, to tell whether a result on screen still matches the form.
  const fxSent=()=>fxState==='unknown'?'unknown':fxCatalog&&fxCurrency.value?`${fxCurrency.value} ${fxTable.value}`:'';
- // Until the person chooses, the FX fields show their saved default as this view resolves it: the newest revision of its
- // table known here, or nothing where it cannot be offered. A choice made on the page stands. The report sends what the fields show.
+ // Until the person chooses, the FX fields show their saved default as this view resolves it: the revision of its table
+ // in force here, or nothing where it cannot be offered. A choice made on the page stands. The report sends what the fields show.
  function startFx(){
   const start=fxCatalog&&!fxChosen?reportingDefaultStart(fxOffered):null;
   if(fxCatalog&&!fxChosen){fxCurrency.value=start?.currency??'';fxTable.value=start?.table??'';}
   fxTableField.hidden=!fxCatalog||!fxCurrency.value;
   fxDefault.textContent=fxState==='unknown'?'The FX tables could not be read, so the reporting currency of this view is not known. Run P&L reads them again first.':
    fxState==='refused'?'The FX tables cannot be read here, so reports here are in native currencies.':
-   !fxCatalog&&fxChosen&&fxCurrency.value?'This view lists no FX table, so reports here are in native currencies. The reporting currency you chose returns with its table.':
+   !fxCatalog&&fxChosen&&fxCurrency.value?'No FX table is in force in this view, so reports here are in native currencies. The reporting currency you chose returns with its table.':
    reportingDefaultNote(fxOffered,!!start&&!!fxCurrency.value&&!!fxTable.value,!!fxCatalog);
   fxDefault.hidden=!fxDefault.textContent;
  }
@@ -273,7 +277,7 @@ export function setupPnlView(host:HTMLElement,o:Options){
   const target=fxCurrency.value;
   const rev={catalogId:table.referenceCatalogId||fxCatalog.referenceRevision.catalogId,revisionId:table.referenceRevisionId||fxCatalog.referenceRevision.revisionId};
   const suggested=await o.api<{pathsByCurrency:{currencyCode:string;suggestedPaths:{legs:{baseCurrency:string;quoteCurrency:string;inverse:boolean}[]}[]}[]}>('fx/tables/paths',{
-   tableId,revision:Number(revText),reportingCurrency:target,
+   tableId,revision:Number(revText),reportingCurrency:target,...(fxSnapshot?{snapshotId:fxSnapshot}:{}),
    effectiveOn:fxCatalog.context?.effectiveOn,knownAt:cutoff,knowledgeMode:'at',
   });
   if(!guarded(version))return null;

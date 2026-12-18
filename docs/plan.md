@@ -440,8 +440,26 @@ the FX markets page's own table form, which is not offered because the
 workspace read asks for its write permissions outside a write, so the D589
 browser flow records its FX table through the API; the fixing and discount
 default forms read the same permissions. The same branch shows the FX markets
-page, which opened blank before it, and no browser check in the application
-reaches the page's other tabs yet. D551 implements configured
+page, which opened blank before it.
+[D590](decisions.md#d590--the-fx-table-revision-in-force-in-the-view)
+(implemented on branch `claude/fx-table-in-force`, stacked on D589, pending
+review and merge) has every calculation read the revision of each FX table in
+force in its view, with migration 0547: the latest effective at or before the
+view's valuation instant among those visible under its cutoff. Each request still
+names its revision and any other is refused; Trading P&L reads each rate from
+the revision in force at its own instant and cutoff. Its browser flow reaches
+the FX markets table list and converter as well as the dated cash calculator;
+the curves and discount defaults tabs are still reached by no browser check.
+Open after it: the reporting-currency forms above; a check that runs a
+view without a market snapshot through every FX route; requiring an explicit
+view (snapshot or effective date, and knowledge mode) on FX workspace and
+calculator requests, which are still read on the current UTC date under current
+knowledge when they name none; one context for both FX table checks of a
+blotter request; a Trading P&L check with a payment between the closes, an
+earlier unconverted flow and a table revision on a second reference revision;
+and risk job submission that
+looks up its request identity before checking the request, so that a retry
+across a release that tightens a rule receives its first outcome (D238). D551 implements configured
 native price and volatility shocks;
 see [curve risk settings](curve-risk-settings.md). These plans do not qualify a
 populated installation or authorize deployment; executed component checks and

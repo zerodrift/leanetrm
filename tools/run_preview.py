@@ -2599,7 +2599,7 @@ def main():
                     url, query, manifest, run_worker=risk_worker_runner()
                 )
                 if args.browser_check:
-                    # The flow starts from a desk FX table with two revisions.
+                    # The flow starts from a desk FX table with three revisions.
                     from reporting_default_fixture import record_desk_table
 
                     record_desk_table(url, manifest)

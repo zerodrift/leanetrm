@@ -24,8 +24,17 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (546 contiguous migrations on this branch):
+Recent schema groups and their contracts (547 contiguous migrations on this branch):
 
+- [0547](migrations/0547_fx_table_in_force.sql) replaces
+  `security.read_fx_tables(catalog, context)` with
+  `security.read_fx_tables(catalog, context, as_of)`, which states each visible
+  revision's standing at the view's valuation instant (in force, superseded,
+  effective later), adds `security.fx_table_standings`, and has the job
+  admission trigger `risk.retain_fx_tables()` admit only pinned table revisions
+  in force at the job's valuation instant. It refuses to run if either replaced
+  function differs from the one installed before it, and rewrites no row (D590,
+  `-- module: core`).
 - [0546](migrations/0546_reporting_fx_default.sql) adds
   `presentation.reporting_fx_choices`: one default reporting currency and FX
   table per person and catalog, with foreign keys to the person's workspace

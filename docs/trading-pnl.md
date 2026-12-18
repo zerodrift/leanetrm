@@ -69,21 +69,33 @@ date, at a report date" and gives the withheld holding a plain reason. A saved
 report translated under an earlier policy says so. See
 [discount timing of an endpoint value](fx-reporting-design.md#discount-timing-of-an-endpoint-value).
 
+Under an FX table (D590, implemented on branch `claude/fx-table-in-force`,
+pending review and merge), the run names the table revision in force in the
+closing view, and each rate reads the revision of that table in force at its
+own instant under its own cutoff. A correction known by the closing cutoff and
+effective at or before the opening instant is stated on the opening FX
+correction line. "Applied FX rates" names the revision each rate read. Where
+the revision in force for a rate is recorded on other reference data than the
+reporting currency's, that rate is unavailable and the page says so plainly; the
+figures resting on it are withheld. A run that names a revision not in force in
+the closing view is refused and names the revision to choose. See
+[the FX table revision in force](fx-reporting-design.md#the-fx-table-revision-in-force).
+
 The reporting currency and FX table are chosen under Advanced settings and sent
 with each run; left on "Native currencies only", a run is not translated. A
 person may save a default for both in their profile (D589, implemented on branch
 `claude/reporting-fx-default`, pending review and merge). The form then starts
-on that currency and on the newest revision of that table known in the view, and
+on that currency and on the revision of that table in force in the view, and
 the closed Advanced settings line reads, for example, "reporting currency EUR
 with Desk FX EOD (Rev 2), your default". A choice made on the page stands until
 the person presses "Restore offered values", changes the Risk scope or the
 header date, or another person signs in. Changing the current date on the form
 reads the FX tables of that date: unchosen fields follow the default to the
-revision known there, and a chosen revision the date does not list is asked for
-again. Saving a different default in the profile while the page is open moves
+revision in force there, and a chosen revision that is not in force there is
+asked for again. Saving a different default in the profile while the page is open moves
 unchosen fields to it and clears a result run under the earlier fields. Choosing "Native currencies only" over a default gives
 a native-currency run. A default the view cannot offer preselects nothing and
-the line says why, also where the view lists no FX table at all. Only the newest
+the line says why, also where no FX table is in force in the view at all. Only the newest
 read of the FX tables is shown. When the FX tables cannot be read for a reason
 other than the person's access, the line reads "reporting currency not known"
 and Run reads them again and stops, so that a run is never sent in native

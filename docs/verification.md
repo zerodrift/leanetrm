@@ -1,5 +1,79 @@
 # Local verification and continuous integration
 
+## The FX table revision in force (D590, `claude/fx-table-in-force` branch)
+
+Verified on 18 December 2026 on branch `claude/fx-table-in-force` (stacked on
+`claude/reporting-fx-default` at `0592042`, over `master` at `1a9571f8`;
+pending review and merge), on Ubuntu 24.04.5 (x86_64, 4 cores) with PostgreSQL
+`19.0`, .NET SDK `10.0.402`, Node `24.22.0` and Python `3.13.18`, against
+isolated disposable PostgreSQL 19 clusters and synthetic data. Nothing below ran
+on a GitHub runner.
+
+Each check was written first and seen to fail on the unmodified tree at
+`0592042`. The FX workspace check ran 101 `PASS` lines and then failed on its
+first new step, because the workspace read stated no standing for a table
+revision (`KeyError: 'standing'`). Run with its Trading P&L step first, it
+failed on the opening value: with a revision effective between the two closes,
+the base translated the opening at that later revision's 1.20 instead of the
+1.24 in force at the opening instant (opening value 68.61 against an expected
+66.40). Against the base page code, 7 of the 85 page tests of the three
+affected files failed: six on the new wording and one on a date whose read lists
+a revision as effective later, which the base still offered. The page test
+added for the standing column and the in-force-only lists failed on the base,
+which has no Standing column.
+
+An independent adversarial review read the migration, every changed route, the
+page code and the checks, and found no high-severity defect. It found one
+defect of medium severity: Trading P&L reads each rate from the revision in
+force at its own instant, and a revision recorded on other reference data than
+the reporting currency's refused the whole report, so a report across a change
+of reference data could never run. The rate step was moved into a function a
+check calls directly. The check failed on the earlier code, which refused with
+`fx_bundle`, and a page test failed with "Unavailable" where the plain reason
+belongs. Such a rate is now missing (`fx_table_reference`) and only the figures
+resting on it are withheld; the revision the request names must still be on the
+reporting currency's reference data. The case is checked on the rate step, not
+against a database with a second sealed reference revision.
+
+The review's coverage findings were closed with checks on the database: a read
+asked about an instant after the knowledge cutoff values at the cutoff (a
+revision effective in 2199 stays effective later); a queued job pinning an
+effective-later revision is refused, as one pinning a superseded revision is;
+and a Trading P&L report whose table has no revision in force at the opening
+under either of two cutoffs withholds the opening value and its correction.
+These cover behavior already implemented and were not run against code without
+it. The review read the code as stating such a correction as zero; the check
+showed that only an earlier unconverted cash flow follows that rule, and the
+endpoint correction is withheld, as it is for an opening cutoff before the
+table. That flow rule with no revision under either cutoff, and a payment
+between the two closes, are still not exercised: the check has no flows. The review also found
+that the job admission trigger's own context lookup duplicated the standings
+function's, now removed, and asked for the visibility rule, a pilot query for
+selections that name the newest revision, and the limits below to be recorded;
+D590 and the pilot operations guide now state them. Three findings were not
+fixed here and are recorded as remaining work: a retried risk job submission
+across the upgrade is checked before its request identity is looked up, so it
+is refused rather than returned (D238); a calculator request that names neither
+a snapshot nor a date is still read on the current date under current
+knowledge; and the blotter checks its two FX tables in contexts built from
+different dates.
+
+| Check | Result |
+|---|---|
+| FX workspace against PostgreSQL 19 with its browser flow (`tools/run_preview.py --fx-workspace-check --browser-check`) | Exit 0, 121 `PASS` lines: 103 before the browser flow and its 18 in the browser, among them the FX tables list's three standings and the in-force-only converter, dated cash and Trading P&L fields. |
+| `OpenEtrm.Api.Checks --fx-reporting-selection` | All four `PASS` lines, including the rate on other reference data. |
+| Page tests of the three affected files | 86 of 86. |
+| Web client, whole suite (`npm run build`, `tsc --noEmit`, `node --test`) | Build and type check exit 0; 3,042 tests, 3,033 passed, 9 failed. The 9 are typed-day-quantity cases of `tests/deal-ticket-browser.test.mjs`, which also fail on `1a9571f8` here. |
+| Repository Python unit suite (`python3 -m unittest discover -s tests -p 'test_*.py'`) | 491 tests, `OK`. |
+| Frozen migrations (`tools/check_frozen_migrations.py --allow-shallow`) and module boundaries (`tools/check_module_boundaries.py`) | Exit 0. |
+| `OpenEtrm.Api` build | 0 warnings, 0 errors. |
+| Pinned ruff and ty on the changed Python | `tools/check_fx_workspace.py` and `tools/reporting_default_fixture.py` pass ruff check, ruff format check and ty in full. |
+
+Not run: `tools/check_all.py` as a whole, and a populated upgrade check through
+0547. The populated FX upgrade check stops at migration 0531, and 0547 changes
+no stored row; the full preview applies every migration, including 0547 and its
+guard, to a fresh database.
+
 ## A person's default reporting currency and FX table (D589, `claude/reporting-fx-default` branch)
 
 Verified on 17 December 2026 on branch `claude/reporting-fx-default` (stacked on
