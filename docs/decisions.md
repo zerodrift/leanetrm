@@ -3742,7 +3742,7 @@ stay out of VaR and scenario risk: tenors are configuration, and any future rate
 risk would be shocked through market instruments.
 
 Amended 2026-12-16 by
-[D586](#d586--rate-curves-are-parallel-scenario-inputs-not-statistical-risk-factors):
+[D609](#d609--rate-curves-are-parallel-scenario-inputs-not-statistical-risk-factors):
 the sentence above is superseded for scenario risk. A rate curve is a scenario
 input under the parallel policy `parallel_annual_zero_rate_additive_v1` (D551,
 D565). It remains outside VaR and every statistical factor set, and has no tenor
@@ -10799,12 +10799,12 @@ the settlement clock/time are required inputs (`fx_source_local_date_explicit_sp
 Additional source day-roll rules require another supported policy.
 
 Amended 2026-12-16 by
-[D585](#d585--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates):
+[D608](#d608--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates):
 the failure scope gains one stated case, an earlier flow whose rate neither
 cutoff can read from the same retained source, which is a listed zero adjustment;
 the fee bridge measures every line and stops when its lines do not reconcile; and
 the cash fixing `fx_scheduled_final_mid_v2` is selected. It is implemented by
-[D587](#d587--scheduled-fx-cash-fixing-at-the-anchor) beside
+[D610](#d610--scheduled-fx-cash-fixing-at-the-anchor) beside
 `fx_scheduled_final_mid_v1`, which stays a supported earlier version.
 
 ## D512 — Volatility surfaces as priced market objects
@@ -13309,7 +13309,7 @@ plan's list until a change of their own deals with them (see
 
 | Version | Checks | What needs it |
 | --- | --- | --- |
-| Scheduled FX cash fixing `fx_scheduled_final_mid_v1` ([D587](#d587--scheduled-fx-cash-fixing-at-the-anchor)) | `FxFixingScheduleChecks` and the cash fixing cases of `FxForwardCurveChecks`, which state its selection beside version 2's; `tools/check_fx_cash_fixing_upgrade.py`, which keeps a sealed definition under it unchanged | Sealed FX curve definitions recorded under it, and the FX source evidence of results saved from them. A definition revision may also still name it |
+| Scheduled FX cash fixing `fx_scheduled_final_mid_v1` ([D610](#d610--scheduled-fx-cash-fixing-at-the-anchor)) | `FxFixingScheduleChecks` and the cash fixing cases of `FxForwardCurveChecks`, which state its selection beside version 2's; `tools/check_fx_cash_fixing_upgrade.py`, which keeps a sealed definition under it unchanged | Sealed FX curve definitions recorded under it, and the FX source evidence of results saved from them. A definition revision may also still name it |
 
 ### Each change ships its transition
 
@@ -16461,7 +16461,7 @@ round-trip reductions rather than a general production latency SLA. See
 [historical context](context.md#curves-load-batching-and-pure-read-finalization-d584)
 and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).
 
-## D585 — Translated P&L across knowledge cutoffs: measured fee lines, cash recognized at both endpoints and corrected opening rates
+## D608 — Translated P&L across knowledge cutoffs: measured fee lines, cash recognized at both endpoints and corrected opening rates
 
 Decided by the owner, 2026-12-16. Implemented on branch
 `claude/beautiful-ritchie-dy3i05`, pending review and merge; deployment
@@ -16570,13 +16570,13 @@ version 1 fee bridge keeps its stored figures; the page states that those fee
 balances were translated by an earlier method and does not lay them out, and
 running the report again gives the current lines. There is no required stop and
 nothing to recover beyond the ordinary release backup. The
-[pilot operations guide](hosted-pilot.md#translated-pl-result-shape-d585) records
+[pilot operations guide](hosted-pilot.md#translated-pl-result-shape-d608) records
 this.
 
 Remaining, selected by the owner: the cash fixing `fx_scheduled_final_mid_v2`,
 which converts cash with the bundle of the latest scheduled anchor at or before
 the cash instant so that cash and a holding at one instant read one rate
-(implemented by [D587](#d587--scheduled-fx-cash-fixing-at-the-anchor), pending
+(implemented by [D610](#d610--scheduled-fx-cash-fixing-at-the-anchor), pending
 review and merge); and a rate on the date basis of date-discounted values, not
 implemented.
 An as-known report still reads a rate under both cutoffs for every unchanged
@@ -16589,7 +16589,7 @@ needs in order to open. The
 [FX design](fx-reporting-design.md#pl-revisions-and-fees) defines the lines and
 the acceptance cases.
 
-## D586 — Rate curves are parallel scenario inputs, not statistical risk factors
+## D609 — Rate curves are parallel scenario inputs, not statistical risk factors
 
 Recorded 2026-12-16 to reconcile the record; no behavior changes. D359 said rate
 curves "are not risk factors and stay out of VaR and scenario risk". D551 and
@@ -16617,10 +16617,10 @@ application and is superseded as follows.
 D359 and [curve definitions](curve-definitions.md#rate-curves-at-a-close-d359)
 are amended to say so.
 
-## D587 — Scheduled FX cash fixing at the anchor
+## D610 — Scheduled FX cash fixing at the anchor
 
 Decided by the owner on 2026-12-16; implemented on branch
-`claude/fx-cash-anchor-v2`, stacked on D585 and pending review and merge. It
+`claude/fx-cash-anchor-v2`, stacked on D608 and pending review and merge. It
 refines the fixing choice of
 [D511](#d511--fx-first-delivery-contracts).
 
@@ -16676,7 +16676,7 @@ it. A definition revision may also still name it: a revision that carries a
 definition forward cannot be told from one that chooses it, so the schema admits
 both values and refuses any other.
 
-**Transition (D541).** Migration `0545_fx_cash_fixing_at_anchor.sql` replaces the
+**Transition (D541).** Migration `0556_fx_cash_fixing_at_anchor.sql` replaces the
 check on `fixing_policy` so that it admits both values. It rewrites no row and
 changes the meaning of none, supports every starting release that has migration
 0462, needs no intermediate stop and no recovery step beyond the ordinary
@@ -16712,4 +16712,4 @@ shown in the FX workspace. A schedule that cannot be evaluated at a payment
 instant, because the calendar does not cover it or the selected day's local time
 is ambiguous, fails the whole translation instead of leaving that one rate
 unavailable. Date-discounted holdings still convert with an instant-anchored
-rate (D585).
+rate (D608).

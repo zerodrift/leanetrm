@@ -1,6 +1,6 @@
 # Local verification and continuous integration
 
-## Scheduled FX cash fixing at the anchor (D587, `claude/fx-cash-anchor-v2` branch)
+## Scheduled FX cash fixing at the anchor (D610, `claude/fx-cash-anchor-v2` branch)
 
 Verified on 17 December 2026 on branch `claude/fx-cash-anchor-v2` (stacked on
 `claude/beautiful-ritchie-dy3i05`, over `master` at `1a9571f8`; pending review
@@ -11,7 +11,7 @@ PostgreSQL 19 clusters and synthetic data. Nothing below ran on a GitHub runner.
 The schedule checks and the cash fixing checks were written first. With the
 policy only made nameable they failed on behavior: the schedule still expected
 the earlier bundle at the later anchor, and cash at the closing instant still
-selected the previous bundle. Before migration 0545 the upgrade check's own
+selected the previous bundle. Before migration 0556 the upgrade check's own
 fixture shows the schema refusing the anchor policy.
 
 An independent review of the change found one defect and gaps in the checks and
@@ -37,7 +37,7 @@ cash fixing column in the FX workspace, all made.
 | `OpenEtrm.Rates.Checks`, whole suite | Exit 0, `107 rate convention checks passed`. |
 | `OpenEtrm.MarketData.Checks`, whole suite | Exit 0, `889 managed core checks passed`. |
 | `OpenEtrm.Api` build | 0 warnings, 0 errors. |
-| Populated upgrade over migration 0545 (`tools/check_fx_cash_fixing_upgrade.py`) | Exit 0. A sealed synthetic FX curve definition under `fx_scheduled_final_mid_v1` is unchanged by the migration, column for column, and refuses an update like every sealed definition; the table's other constraints are unchanged and the replaced one reads exactly `fixing_policy = ANY (ARRAY['fx_scheduled_final_mid_v1', 'fx_scheduled_final_mid_v2'])`; a new definition revision names either policy and seals; `security.read_fx_curves`, called as an authorized reader, states the policy of each of the three revisions; `fx_scheduled_final_mid_v3` and a locally changed constraint are refused. The fixture holds no saved report. |
+| Populated upgrade over migration 0556 (`tools/check_fx_cash_fixing_upgrade.py`) | Exit 0. A sealed synthetic FX curve definition under `fx_scheduled_final_mid_v1` is unchanged by the migration, column for column, and refuses an update like every sealed definition; the table's other constraints are unchanged and the replaced one reads exactly `fixing_policy = ANY (ARRAY['fx_scheduled_final_mid_v1', 'fx_scheduled_final_mid_v2'])`; a new definition revision names either policy and seals; `security.read_fx_curves`, called as an authorized reader, states the policy of each of the three revisions; `fx_scheduled_final_mid_v3` and a locally changed constraint are refused. The fixture holds no saved report. |
 | FX workspace against PostgreSQL 19 with all 545 migrations (`tools/run_preview.py --fx-workspace-check`) | Exit 0, 101 `PASS` lines. It reads no scheduled bundle. |
 | Web client (`npm run build`; `node --test --test-concurrency=1 tests/*.test.mjs`) | 3,015 tests: 3,005 passed and 10 failed, the typed-day-quantity cases of `tests/deal-ticket-browser.test.mjs` that also fail on an unmodified checkout of `1a9571f8` here. `tests/fx-workspace-browser.test.mjs` passed 3 of 3: the curve list offers "Latest released fixing" and "Fixing of the latest anchor" under "Cash fixing" for two definition revisions and shows no policy identifier. That assertion failed before the column was added. |
 | Repository Python unit suite (`python3 -m unittest discover -s tests -p 'test_*.py'`), including the pinned list of suite checks, decision-number uniqueness and the frozen-migration and module-boundary tests | 491 tests, `OK`. |
@@ -52,7 +52,7 @@ against a database under either policy, which no check in the repository covers
 because no interface authors an FX curve definition. Nothing was measured for
 performance.
 
-## Translated P&L across knowledge cutoffs (D585, D586, `claude/beautiful-ritchie-dy3i05` branch)
+## Translated P&L across knowledge cutoffs (D608, D609, `claude/beautiful-ritchie-dy3i05` branch)
 
 Verified on 16 December 2026 on branch `claude/beautiful-ritchie-dy3i05` (over
 `master` at `1a9571f8`; pending review and merge), on Ubuntu 24.04.5 (x86_64, 4

@@ -1,5 +1,5 @@
 -- module: core
--- A second scheduled FX cash fixing policy (D587). An FX curve definition names
+-- A second scheduled FX cash fixing policy (D610). An FX curve definition names
 -- how the payment instant of a cash flow selects its scheduled bundle:
 -- fx_scheduled_final_mid_v1 takes the latest bundle whose scheduled release has
 -- passed, fx_scheduled_final_mid_v2 the latest whose scheduled anchor has passed.

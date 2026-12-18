@@ -736,7 +736,7 @@ def run_checks(
         suite="database",
     )
     check(
-        "populated scheduled FX cash fixing upgrade (0545)",
+        "populated scheduled FX cash fixing upgrade (0556)",
         [
             sys.executable,
             "tools/check_fx_cash_fixing_upgrade.py",

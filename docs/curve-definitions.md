@@ -134,7 +134,7 @@ curve changes it. A rate curve is not a statistical risk factor: it has no
 factor history, no place in VaR and no tenor or key-rate shocks. It is a scenario
 input under one policy, a parallel shift of every annual zero-rate tenor, which
 Trading P&L rate rho and FX hedge valuation use
-([D586](decisions.md#d586--rate-curves-are-parallel-scenario-inputs-not-statistical-risk-factors),
+([D609](decisions.md#d609--rate-curves-are-parallel-scenario-inputs-not-statistical-risk-factors),
 [curve risk settings](curve-risk-settings.md)).
 
 ## Contract curves in a revision (D362)

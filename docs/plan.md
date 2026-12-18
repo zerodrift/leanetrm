@@ -397,15 +397,15 @@ persisted `fx_convert` nodes (`0529`), regional intake (`0530`) and bookable
 FX hedges (`0531`). Full population replay and FX maturity cash-settlement
 lifecycle (`fx_delivery_due`) remain open; component checks are not installation
 qualification.
-[D585](decisions.md#d585--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates)
+[D608](decisions.md#d608--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates)
 (implemented on branch `claude/beautiful-ritchie-dy3i05`, pending review and
 merge) measures every translated fee-bridge line, reads no rate for cash both
 endpoints recognize unchanged, lists earlier cash with no readable rate on stated
 evidence and states a corrected opening rate within gross P&L.
-[D587](decisions.md#d587--scheduled-fx-cash-fixing-at-the-anchor) (implemented
-on branch `claude/fx-cash-anchor-v2`, stacked on D585, pending review and merge)
+[D610](decisions.md#d610--scheduled-fx-cash-fixing-at-the-anchor) (implemented
+on branch `claude/fx-cash-anchor-v2`, stacked on D608, pending review and merge)
 adds the cash fixing `fx_scheduled_final_mid_v2`, so that cash and a holding at
-one instant read one rate, with migration 0545 and its upgrade check; version 1
+one instant read one rate, with migration 0556 and its upgrade check; version 1
 stays a supported earlier version. Open after it: an interface that authors FX
 curve definitions, whether a new definition revision may still name version 1,
 a way to carry an FX history across the definition revision that adopts version
