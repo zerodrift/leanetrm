@@ -188,9 +188,10 @@ expiry and permitted login flow before supplying verified claims. Invited human
 login and password-reset flows are implemented in the private pilot.
 Admin-issued scoped programmatic API bearer tokens for enabled `human` and
 `service` principals are merged on master in PR #484 (D531,
-deployment qualification is separate). External OIDC/OAuth workload federation,
-mTLS and automated credential rotation remain work; credential rotation should
-preserve principal identity. Never log raw credentials or capability tokens.
+deployment qualification is separate). External enterprise SSO / OIDC / OAuth
+workload federation and mTLS are outside this repository's plan (built-in
+accounts, roles and scoped bearer tokens cover core authentication); credential
+rotation preserves principal identity. Never log raw credentials or capability tokens.
 There are no seeded users, passwords, grants or universal administrator accounts
 in the migrations. The owned disposable preview fixture separately provisions
 seven clearly labeled synthetic test identities and scoped grants; these never
@@ -287,6 +288,14 @@ separate netting capability. D444/D460's human trade-reader prerequisites also
 supply `ReadPhysical`, `ReadRecInventory` and `ReadGasOwnedHoldings`; these roles
 receive no physical, REC or owned-gas write/setup capability and no automatic
 principal assignment. See the [netting contract](cross-trade-swap-netting.md).
+The opt-in [Commercial gas storage settlement role](gas-storage-contract.md#recorded-actuals-and-settlement)
+(D600) holds the same trade-reader prerequisites, market and trade reads,
+`ReadGasOperations` and `PostGasStorageSettlements`. Installation grants the role
+to no principal. It cannot record measurements or manage inventory.
+Storage title transfers require the owned-gas write permission and the
+current account policy for receipt or dispatch, plus loss authority for
+positive fuel. The writer admits the exact business date, instant and
+knowledge source independently of the preceding read.
 Migration 0467 adds `ReadSettlementStatements` and the opt-in Settlement
 statements role (D515). The role holds that permission, `ReadTradeParties` and
 the same human trade-reader prerequisites, with no write capability and no
@@ -299,6 +308,13 @@ Migration 0474 adds `IssueSettlementDocuments`, `ManageDocumentSeries` and
 `ReadSettlementStatements` and the same human trade-reader prerequisites, with no
 issuing capability and no automatic principal assignment. Issuing is refused to
 scheduled runs. See [counterparty documents](settlement-documents.md).
+Migration 0547 adds `ManageRemittanceDetails` (D603) in a new opt-in Remittance
+instructions role (`remittance_administrator`) with the same human trade-reader
+prerequisites and no automatic principal assignment; no other role holds it. A
+proposed revision prints only after a different human approves it, which an
+operation check and a database trigger both enforce. Proposing and deciding are
+refused to agents' delegated requests and to scheduled runs. See
+[remittance instructions](settlement-documents.md#remittance-instructions).
 
 Users & access serves role names/permissions from the stored catalog. The native
 directory returns a null permission aggregate for a role with no permission rows.
@@ -319,7 +335,8 @@ current role and has no authority; Users & access still lists it but no longer c
 it, and it is not an agent of agent administration. Users & access lists agents and the
 agent reader role but creates and changes no agent and grants no one that role
 (`agent_managed`); agents are created and retired through agent administration
-([ai-assistant.md](ai-assistant.md) §5.4). Hosted provisioning grants its owner the
+([ai-assistant.md](ai-assistant.md) §5.4), which an agent's Edit in Users & access
+opens for an administrator who holds `ManageAgents`. Hosted provisioning grants its owner the
 six human roles by name.
 
 Migration 0011 adds explicit `ReadTrades` to Trader and Risk Analyst. The bounded
@@ -422,7 +439,9 @@ mode:
   `/api/iso/ftr/funding-factors/record`, `/api/iso/ftr/bids/save`,
   `/api/iso/ftr/options/determinants/record`, D561/D567), `6 MiB` for
   `/api/market-data/curve-grids`, `8 MiB` for `/api/interval-series/revise`, or
-  `12 MiB` for `/api/market-data/curve-grid-slabs` (P48B).
+  `12 MiB` for `/api/market-data/curve-grid-slabs` (P48B), `/api/desk/agreement`
+  and `/api/documents/file` (a base64 PDF of at most 8 MiB; the
+  [document register](document-register.md), D607, pull request branch).
 
 Behind the hosted gateway, `deploy/nginx.conf.template` keeps the same body limits and
 answers a larger `/api` body with 413 and the same `request_too_large` code and

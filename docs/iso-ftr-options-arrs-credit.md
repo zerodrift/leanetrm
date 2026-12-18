@@ -103,10 +103,12 @@ TypeScript remains presentation-only with plain domain labels (`display-labels.t
 
 ## 6. Explicit remaining limitations (Slices 5–7)
 
-- **Virtuals and convergence bids** (INCs, DECs, PJM UTC, ERCOT DAM PTP) are implemented locally in **Slice 4** on branch `iso-slice-4-virtuals-and-utc` ([iso-virtuals-and-utc.md](iso-virtuals-and-utc.md), D574, migration `0538_iso_virtuals_and_utc.sql`).
+- **Virtuals and convergence bids** (INCs, DECs, PJM UTC, ERCOT DAM PTP) are merged on `master` in **Slice 4** (PR #560, [iso-virtuals-and-utc.md](iso-virtuals-and-utc.md), D574, migration `0538_iso_virtuals_and_utc.sql`; deployment qualification remains separate).
 - **ISO settlement statements, charge-code reconciliation, resettlements and disputes** remain **Slice 5**.
 - **Capacity markets** (PJM RPM, NYISO ICAP, ISO-NE FCM, MISO PRA, CAISO RA) and **ancillary services** remain **Slice 6**.
 - **DA/RT physical energy schedules, IBTs and transmission scheduling** remain **Slice 7**.
 - ERCOT **Option with Refund** (`option_with_refund`) is explicitly refused until a dedicated refund-cap protocol contract is scoped and verified.
 - ISO credit calculators (`pjm_ftr_credit_v1`, `ercot_crr_credit_v1`) are internal analytical estimates (`MarginResultKind.InternalEstimate`), not official ISO collateral statements, and do not submit collateral postings or persist historical credit runs yet.
 - FTR option payment liquidation schedules (`iso_ftr_payments`) remain scoped to obligations; option acquisition settlement recording and external live ISO portal bid/award upload remain future work.
+
+At a recorded close, holdings whose sealed ISO definition revision defines no series and no curve members, and so is never listed by a close, are read at the close's instant under the selected context's knowledge cutoff without pins (D602); background risk jobs still refuse them. See [ISO FTR obligations](iso-ftr-obligations.md).
