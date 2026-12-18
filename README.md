@@ -9,6 +9,10 @@ of that workflow. NGL operations, full parcel/cargo accounting, ISO charge
 reconciliation remain planned, alongside
 the accounting gaps below. See the [practitioner coverage map](docs/front-to-back-coverage.md).
 
+Choose **Theme** in the workspace header for Daybreak Grid (the default),
+Foundry Daybreak or Energy Grid. All three are free and each has a light and
+dark mode. See the [visual system](docs/blotter-desk.md#visual-system).
+
 LeanETRM runs on a standard, unmodified PostgreSQL database. Exact quantity and
 cash arithmetic, explicit numerical policies and retained source lineage make
 calculations auditable; corrections never overwrite history. Traders, schedulers,
@@ -64,7 +68,7 @@ recorded in [the plan](docs/plan.md).
 
 Scoped API access (`D531`), bounded market reads (`D530`, `D560`), exchange file
 intake and live `Risk → Margin` views (`D532`), crude parcels and custody
-measurement (`D533`), landed-cost stages F1–F4 (`D544`, `D554`, `D566`), ISO
+measurement (`D533`), landed-cost stages F1–F5 (`D544`, `D554`, `D566`, `D573`), ISO
 topology/LMPs and FTR/CRR obligations, options, ARRs and credit (`D548`, `D561`,
 `D567`), Raw SVI volatility surfaces with static-arbitrage checks (`D559`), and
 timezone presentation are merged on `master`. Margin estimates retain exact
@@ -208,7 +212,10 @@ linked guide defines the supported contract and limits.
 
 - **Physical gas:** multi-month delivery with independent fixed/indexed payment
   Sides, explicit quantity/fuel links, separate receipt/delivery locations and
-  versioned delivery setup. Pre-delivery PV and interactive/queued risk retain
+  versioned delivery setup. A named monthly payment can roll the 25th forward
+  on its payment calendar. [AECO / AB-NIT](docs/aeco-7a.md) includes physical
+  7A price scenarios and a read-only listed option expiry check.
+  Pre-delivery PV and interactive/queued risk retain
   independent physical and payment forecasts; started trades retain remaining
   value, accrued unsettled cash and payments under the selected policy. Running
   amendments preserve earlier bindings and facts, and eligible service accounts
@@ -257,6 +264,14 @@ linked guide defines the supported contract and limits.
   lists and prints them. A document records the bills it covers and creates no
   payable. Remittance instructions, full credit notes and dispatch are not built.
   See [counterparty documents](docs/settlement-documents.md).
+- **Document register (D607, implemented on its pull request branch; pending review, not merged or
+  deployed):** agreement files, agreement supporting documents, term sheets and
+  trade confirmation files in one filterable list, each a revisioned record with
+  exact links to its agreement, trades or confirmation and its own reader
+  permission. Every stored file, the agreement upload included, first passes a
+  malware scan; without an answering scanner nothing is stored. PDF only, up to
+  8 MB. Office file formats, received invoices and copies of issued documents
+  are not built. See [document register](docs/document-register.md).
 - **Gas delivery desk:** before-flow, intraday and retro nominations, separate
   counterparty/pipeline acknowledgments, reviewed schedule adoption, statement
   balances and after-flow imbalance transfers. Two-location confirmations and
@@ -291,18 +306,15 @@ linked guide defines the supported contract and limits.
   See [capacity](docs/gas-transport.md), [routes](docs/gas-transport-routes.md) and
   [delivery workbench](docs/delivery-workbench.md).
 - **Gas storage.** Book capacity with inventory limits, daily injection and
-  withdrawal ratchets, fuel and charges. Value a recorded plan before the term
-  starts, or compare it with a plan proposed from daily forward prices. Recording
-  the proposal makes it available for valuation. On branch
-  `gas-storage-extrinsic-8b` ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-  pending review, merge and deployment), contracts can also adopt an explicit
-  versioned stochastic valuation policy (1-factor mean-reverting trinomial
-  lattice, 2-factor Least-Squares Monte Carlo, or rolling intrinsic plus
-  calendar spread option basket) consuming Slice 8A curve-volatility term
-  structures through shared `ConnectedScenario` Delta, Gamma, Vega and Joint
-  Risk while retaining the separate `gas_storage_extrinsic_present_value`
-  measure and an explicit revert back to deterministic plan valuation. See the
-  [gas storage contract](docs/gas-storage-contract.md).
+  withdrawal ratchets, fuel and charges. Compare a recorded plan with a
+  proposal based on daily forward prices. In the [storage workbench](docs/gas-storage-contract.md#storage-workbench),
+  reconcile measurements with the plan, trace facility allocations and
+  review monthly service fees or bundled commodity cash. Corrections
+  preserve prior postings and show the signed adjustment. The
+  [storage contract](docs/gas-storage-contract.md) describes remaining-term
+  valuation, extrinsic models and the link to Owned Gas Holdings. New
+  transfers require the account's action policies. Superseded allocations
+  require reconciliation before new settlements or transfers.
 - **Storage asset operations:** versioned physical inventory bounds and ratchets,
   opening inventory evidence, chosen activities, complete-window actuals and
   explicit allocations. Assess inventory paths and rate breaches without clipping
@@ -324,8 +336,8 @@ linked guide defines the supported contract and limits.
   agreements. Compose independent delivery/payment Sides, optional charges and
   certificate legs, with asset forecast/meter or flat/TOU quantities, 15/60-minute
   energy and flat, stepped or anniversary prices. Book, amend, extend eligible
-  forward terms, terminate and inspect retained schedules. See
-  [PPA coverage](docs/ppa-phase-c.md).
+  forward terms, terminate and inspect retained schedules. See the
+  [PPA overview](docs/ppa-overview.md) and [PPA coverage](docs/ppa-phase-c.md).
 - **PPA delivered and overdue measures:** retain future/held value, known and
   estimated overdue cash, and realised delivery value separately. Asset forecasts,
   eligible meters and contractual profiles keep their selected quantity policies.
@@ -349,15 +361,20 @@ linked guide defines the supported contract and limits.
   The result is an unsaved calculation, not an accepted settlement or payment.
   See [interval delivery value](docs/power-preview.md#collected-interval-delivery-value).
 
+- [Thermal dispatch and dark spread previews](docs/structured-power-trading.md#scenario-tolls-and-dark-spreads)
+  value binding startup notices, ramp times and overnight restart decisions
+  on a supplied price tree. Coal-fired dark spread and clean dark spread
+  swaps, calls and puts support joint power, coal and carbon scenarios.
+  Both previews are read-only API calculations on this branch.
+
 - **Thermal tolls:** supplied-plan feasibility covers minimum/maximum output,
   ramps, startup/shutdown limits, minimum up/down times, startup notice, start
   budgets and fuel consumption. Guaranteed and modeled fuel remain separate.
   Book the supported right and inspect its independent economic Sides. Search
   exact facility versions and inspect battery/thermal/solar diagrams of saved
-  operating limits; live telemetry remains separate. On branch
-  `power-tolling-extrinsic-8c`
-  ([D577](docs/decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c),
-  pending review, merge and deployment), booked thermal tolls can also adopt an
+  operating limits; live telemetry remains separate. Merged in PR #572
+  ([D577](docs/decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c);
+  deployment qualification remains separate), booked thermal tolls can also adopt an
   explicit versioned stochastic valuation policy (2-factor correlated power/fuel
   lattice DP, 2-factor deterministic antithetic out-of-sample LSMC, or 1-factor
   arithmetic OU spark-spread lattice DP) consuming Slice 8A curve-volatility
@@ -372,9 +389,9 @@ linked guide defines the supported contract and limits.
 - **Battery and solar rights:** battery plans enforce stored-energy and power
   limits, separate charge/discharge efficiencies, terminal energy and optional
   throughput budgets. Solar rights use an explicit production plan and entitlement.
-  On branch `battery-storage-extrinsic-8d`
-  ([D579](docs/decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d),
-  pending review, merge and deployment), booked battery operating rights can also
+  Merged in PR #573
+  ([D579](docs/decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d);
+  deployment qualification remains separate), booked battery operating rights can also
   adopt an explicit versioned stochastic optimization and cycling degradation
   policy (1-factor arithmetic OU lattice DP, 2-factor short/long deterministic
   antithetic out-of-sample LSMC, or rolling intrinsic + capacity-conserving
@@ -425,17 +442,20 @@ linked guide defines the supported contract and limits.
   movements**; see [crude parcels and measurement](docs/crude-parcels-and-measurement.md).
   See [the contract](docs/physical-crude.md) and [operations](docs/physical-crude-operations.md).
   Marine voyages/laytime/demurrage, pipeline apportionment/linefill, tank
-  blending, COGS and cost-based realised margins remain open. F1–F4 (D544, D554,
-  D566) provide an exact landed-cost/correction calculator, explicit receipt
-  enrollment with pending native dispatch participation, reviewed acquisition
-  and incurred freight adoption, sale/stock allocations, invoice-void evidence
-  repair, [retained operational cost statements](docs/crude-parcel-cost.md),
-  and reviewed replacement freight revisions with relational adjustment bridges
-  preserving earlier statements; F5 on branch `crude-parcel-cost-f5` (pending integration, D573) embeds the
-  presentation-only operational cost panel inside **Parcels & movements**
-  (strictly hidden from native operators without `ReadParcelCosts`) and enables
-  operating-date `crude_parcels` assistant operations; cost-phase qualification,
-  financial journals and book close remain F6–F11 work.
+  blending, COGS and cost-based realised margins remain open. F1–F5 (D544, D554,
+  D566, D573; merged through PR #565) provide an exact landed-cost/correction
+  calculator, explicit receipt enrollment with pending native dispatch
+  participation, reviewed acquisition and incurred freight adoption, sale/stock
+  allocations, invoice-void evidence repair,
+  [retained operational cost statements](docs/crude-parcel-cost.md), reviewed
+  replacement freight revisions with relational adjustment bridges preserving
+  earlier statements, the presentation-only operational cost panel embedded
+  inside **Parcels & movements** (strictly hidden from native operators without
+  `ReadParcelCosts`) and operating-date `crude_parcels` assistant operations;
+  F6 operational cost-phase qualification (D599, CP01–CP26, populated
+  `0491`→`HEAD` upgrade preservation, live assistant E2E and CI routing) is
+  implemented on branch `codex/parcel-f6-20261214`, pending integration; accruals,
+  AP/AR matching, financial journals and book close remain F7–F11 work.
 - **Physical LNG:** future cargo booking with separate loading/discharge terms,
   explicit discharge-energy quantity or retained mass-to-energy conversion,
   Incoterms and fixed consideration. Retained trading views and interactive/queued
@@ -488,7 +508,9 @@ statement reconciliation and financial-accounting work for each.
   ranges, plus chart drawing tools. Missing observations remain gaps. See
   [the Markets desk](docs/markets-desk.md).
 - **Price and volatility marks:** publish direct point TraderMarks with review,
-  predecessor checks and immutable corrections. The volatility/correlation editor
+  predecessor checks and immutable corrections. Import a forward-curve file or pasted
+  spreadsheet rows of curve, delivery period and value, with every row checked
+  and the file published atomically (branch-local API; page control to come). The volatility/correlation editor
   offers monthly grids, pair matrices, term strips, TSV paste, atomic batch
   publication and history. Missing marks remain visible gaps. See
   [point marks](docs/point-trader-marks.md) and
@@ -805,9 +827,9 @@ statement reconciliation and financial-accounting work for each.
   listed futures options and heat-rate calls alongside default exact-rational
   repricing) and `SealedCurveModelCache`, Side-level sparse CSR dispatch with
   intra-hub spread cancellation skipping, `LowRankFactorMonteCarlo`, and the
-  `.NET 10` SoA curve DAG and FTR compute kernel (`FtrSoaEngine`; wiring
-  persisted FTR/FX trades to `CalculateBinary64` and `FtrSoaEngine` remains
-  in flight). Specific multi-minute, two-node synthetic workloads are qualified;
+  `.NET 10` SoA curve DAG and FTR compute kernel (`FtrSoaEngine`; further
+  ultra-scale persistence wiring, distributed sharding and native kernels are
+  outside this repository's plan beyond baseline exact-rational risk). Specific multi-minute, two-node synthetic workloads are qualified;
   general capacity remains unqualified.
   See [risk execution](docs/risk-engine.md),
   [FTR-scale architecture](docs/ftr-scale-architecture-design.md),
@@ -936,33 +958,29 @@ statement reconciliation and financial-accounting work for each.
 Development status as of **2026-12-08**; these workstreams are separate from the
 implemented inventory above and do not establish deployed capabilities.
 
-- **Assistant/agent browser and Python terminal:** execution tools are in progress,
-  separate from the existing page reads, typed navigation and reviewed business
-  proposals. Execution boundaries and qualification remain in the
-  [assistant tools design](docs/assistant-tools-design.md).
 - **Storage extrinsic modeling (Slice 8B):** Slice 8B commercial gas storage extrinsic
   valuation (`gas_storage_1f_trinomial_dp_v1`, `gas_storage_2f_lsmc_v1`, and
   `gas_storage_rolling_intrinsic_cso_v1` consuming Slice 8A curve-volatility
   term structures through shared `ConnectedScenario` Delta, Gamma, Vega and
-  Joint Risk) is implemented on branch `gas-storage-extrinsic-8b`
-  ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-  pending review, merge and deployment); multi-curve/smile-surface storage
-  extensions and in-term dynamic re-optimization remain open. See
-  [storage model scope](docs/gas-storage-contract.md#extrinsic-valuation-d576).
+  Joint Risk) is merged on `master` in PR #564
+  ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b);
+  deployment qualification remains separate); multi-curve/smile-surface storage
+  extensions remain open. See the [model scope](docs/gas-storage-contract.md#extrinsic-valuation-d576)
+  and [remaining-term valuation](docs/gas-storage-contract.md#started-term-valuation-and-in-term-plans-d602).
 - **Heat-rate/toll & battery extrinsic modeling (Slices 8C–8D):** Slice 8C
   extrinsic thermal power tolling (`thermal_toll_2f_lattice_dp_v1`,
   `thermal_toll_2f_lsmc_v1`, and `thermal_toll_1f_spark_lattice_dp_v1`
   consuming Slice 8A curve-volatility term structures and cross-curve
   correlations through shared `ConnectedScenario` Power/Fuel Delta, Gamma, Vega
-  and Joint Risk) is implemented on branch `power-tolling-extrinsic-8c`
+  and Joint Risk) is merged on `master` in PR #572
   ([D577](docs/decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c)),
   and Slice 8D extrinsic battery storage optimization
   (`battery_1f_ou_lattice_dp_v1`, `battery_2f_lsmc_v1`, and
   `battery_rolling_intrinsic_spread_v1` with explicit cycling degradation and
   interactive Workbench visuals across Battery, Thermal, Gas Storage, and
-  Operating Facilities) is implemented on branch `battery-storage-extrinsic-8d`
-  ([D579](docs/decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d),
-  both pending review, merge and deployment); ISO ancillary reserve
+  Operating Facilities) is merged on `master` in PR #573
+  ([D579](docs/decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d);
+  deployment qualification remains separate for both); ISO ancillary reserve
   co-optimization (coupled to ISO Slice 6) and started-term metered
   thermal/battery dispatch lifecycles remain open. Existing daily heat-rate
   calls remain their separate European spread-call strip product. See
@@ -970,12 +988,6 @@ implemented inventory above and do not establish deployed capabilities.
   [extrinsic battery storage](docs/structured-power-trading.md#extrinsic-battery-storage-optimization-d579),
   [heat-rate scope](docs/heat-rate-call-option.md#extrinsic-modeling-scope)
   and [operating rights](docs/operating-facilities.md).
-- **Compute-grid & FTR-scale wiring:** P48A–D kernels and persisted `binary64`
-  receipts are merged; wiring persisted FTR and FX portfolios into
-  `CalculateBinary64` and `FtrSoaEngine`, persisted low-rank MC jobs, and
-  multi-node workload measurement remain in progress. See
-  [FTR-scale architecture](docs/ftr-scale-architecture-design.md) and
-  [managed risk workers](docs/managed-risk-pool.md).
 
 ## What's not built yet
 
@@ -1015,16 +1027,20 @@ cash are separate capabilities; none is established by an LMP feed alone.
 **Crude parcel and LNG cargo accounting:** receipt lots and certified cash,
 Slice 1 independent crude/liquids parcels, splits, API MPMS 11.1 custody
 measurement and many-to-many trade allocations
-([D533](docs/crude-parcels-and-measurement.md)), and landed-cost stages F1–F4
+([D533](docs/crude-parcels-and-measurement.md)), and landed-cost stages F1–F5
 (cost calculator, accounting-book enrollment, reviewed acquisition/freight
-adoption, immutable operational cost statements and late freight replacement
-bridges; [D544, D554, D566](docs/crude-parcel-cost.md)) are merged on `master`;
-F5 shared workspace components and assistant parity (D573) are implemented on
-branch `crude-parcel-cost-f5`, pending integration.
+adoption, immutable operational cost statements, late freight replacement
+bridges, embedded **Parcels & movements** operational cost UI and operating-date
+`crude_parcels` assistant parity;
+[D544, D554, D566, D573](docs/crude-parcel-cost.md), merged through PR #565)
+are merged on `master`; F6 operational cost-phase qualification (D599, CP01–CP26,
+populated `0491`→`HEAD` upgrade preservation, live assistant E2E and CI routing)
+is implemented on branch `codex/parcel-f6-20261214`, pending integration.
 Parcel combinations, full in-transit/terminal inventory, pipeline apportionment
-and linefill, tank blending, shared finance UI, accruals/AP/AR/journals/COGS/close
-(F6–F11), voyage/charter charges, laytime/demurrage, LNG heel/boil-off and
-LNG cargo landed-cost/inventory allocation remain open. See
+and linefill, tank blending, accruals/AP/AR/journals/COGS/close and consolidated
+cross-asset settlement/close UI (F7–F11), voyage/charter charges,
+laytime/demurrage, LNG heel/boil-off and LNG cargo landed-cost/inventory
+allocation remain open. See
 [parcel and cargo accounting](docs/parcel-cargo-accounting.md) and the
 [crude parcel delivery plan](docs/crude-parcel-plan.md).
 
@@ -1074,27 +1090,27 @@ Off-anchor / OTC volatility surface coordinates (explicit
 strike interpolation, strike extrapolation, strictly same-underlying time
 interpolation, shared time-bracketed scenario risk and
 `POST /api/vol-surfaces/coordinate` inspection/pricing) (Increment 7) are
-implemented on branch `vol-surface-otc-coordinates`
-([D575](docs/decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7),
-pending review, merge and deployment). Extrinsic commercial gas storage
+merged on `master` in PR #563
+([D575](docs/decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7);
+deployment qualification remains separate). Extrinsic commercial gas storage
 valuation (`gas_storage_1f_trinomial_dp_v1`, `gas_storage_2f_lsmc_v1`,
 `gas_storage_rolling_intrinsic_cso_v1`, shared `ConnectedScenario` risk and
 `gas_storage_extrinsic_present_value` measure) (Increment 8 Slice 8B) is
-implemented on branch `gas-storage-extrinsic-8b`
-([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-pending review, merge and deployment). Extrinsic thermal power tolling
+merged on `master` in PR #564
+([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b);
+deployment qualification remains separate). Extrinsic thermal power tolling
 valuation (`thermal_toll_2f_lattice_dp_v1`, `thermal_toll_2f_lsmc_v1`,
 `thermal_toll_1f_spark_lattice_dp_v1`, shared `ConnectedScenario` risk and
 `thermal_toll_extrinsic_present_value` measure) (Increment 8 Slice 8C) is
-implemented on branch `power-tolling-extrinsic-8c`
-([D577](docs/decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c),
-pending review, merge and deployment). Extrinsic battery storage optimization
+merged on `master` in PR #572
+([D577](docs/decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c);
+deployment qualification remains separate). Extrinsic battery storage optimization
 (`battery_1f_ou_lattice_dp_v1`, `battery_2f_lsmc_v1`,
 `battery_rolling_intrinsic_spread_v1`, explicit cycling degradation policy,
 shared `ConnectedScenario` risk and `battery_extrinsic_present_value` measure)
-(Increment 8 Slice 8D) is implemented on branch `battery-storage-extrinsic-8d`
-([D579](docs/decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d),
-pending review, merge and deployment). ISO ancillary reserve co-optimization
+(Increment 8 Slice 8D) is merged on `master` in PR #573
+([D579](docs/decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d);
+deployment qualification remains separate). ISO ancillary reserve co-optimization
 for batteries, and fuller vomma, skew-slope, correlation and non-parallel rate
 effects in P&L explain remain planned increments in
 [D512](docs/decisions.md#d512--volatility-surfaces-as-priced-market-objects).
@@ -1121,11 +1137,14 @@ separate identities; an IM result is not proof of collateral movement.
 
 **Inventory costing and financial accounting:** WACOG means **weighted
 average cost of gas**. Owned-gas quantity lots exist, but WACOG cost pools,
-withdrawal/COGS allocation and cost-based realized margins do not. Crude F1–F4
-delivers operational parcel landed-cost allocation and late freight revision
-bridges, while accrual accounting journals, AP/AR matching, COGS recognition,
-accounting-period close (F5–F11), financial statements and qualified
-US GAAP/FASB or hedge-accounting policies are not implemented. Full shadow P&L
+withdrawal/COGS allocation and cost-based realized margins do not. Crude F1–F5
+(merged through PR #565, with F6 cost-phase qualification D599 on branch
+`codex/parcel-f6-20261214`, pending integration) delivers operational parcel
+landed-cost allocation, late freight revision bridges, embedded workspace UI and
+operating-date assistant parity, while accrual accounting journals, AP/AR
+matching, COGS recognition, accounting-period close (F7–F11), financial
+statements and qualified US GAAP/FASB or hedge-accounting policies are not
+implemented. Full shadow P&L
 reconciliation against anticipated and received physical statements remains open,
 including monetary differences caused by settled quantities differing from
 booked notionals. See [accounting scope](docs/accounting-policy-boundary.md#current-gas-accounting-coverage).
@@ -1329,8 +1348,8 @@ Read the [project instructions](AGENTS.md), [architecture](docs/architecture.md)
   command passes its explicit `--browser` selection to these checks.
 - [Local verification and CI](docs/verification.md) has the complete check command
   and hosted-runner boundaries.
-- [Feature evidence](docs/feature-evidence.md) describes the synthetic UI video
-  pilot, shared acceptance flows and bounded remote PR follow-up.
+- [Feature evidence](docs/feature-evidence.md) covers short UI recordings, shared
+  acceptance flows and local PR follow-up.
 
 ## Contributing
 
@@ -1348,7 +1367,8 @@ security vulnerabilities privately under the [security policy](SECURITY.md).
 
 Copyright (c) 2026 Trusty Genius LLC.
 
-Licensed under the [Apache License, Version 2.0](LICENSE).
+Licensed under the [Apache License, Version 2.0](LICENSE); see [NOTICE](NOTICE)
+for required attribution notices.
 
 LeanETRM is software, not trading, financial, legal or accounting advice. As
 sections 7 and 8 of the license state, it is provided "as is", without

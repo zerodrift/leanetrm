@@ -471,7 +471,8 @@ test('the FX tables list states each revision\'s standing, and the calculators o
  await waitFor(evaluate,"!!document.querySelector('[data-fx=\"convert-run\"]')");
  const standings=await evaluate(`[...(document.querySelector('select[aria-label="Filter Standing"]')?.options??[])].map(o=>o.textContent)`);
  assert.deepEqual(standings.slice(1).sort(),['Effective later','In force','Superseded']);
- assert.deepEqual(await evaluate(`[...document.querySelector('[data-fx="convert-table"]').options].map(o=>o.textContent)`),['Desk FX EOD (Rev 2 · spot Nov 5, 2026)']);
+ const converterTables=`[...document.querySelector('[data-fx="convert-table"]').options].map(o=>o.textContent)`;
+ assert.deepEqual(await evaluate(converterTables),['Choose an FX table…','Desk FX EOD (Rev 2 · spot Nov 5, 2026)']);
  await evaluate(`(()=>{
   document.querySelector('[data-fx="convert-src-ccy"]').value='eur';
   document.querySelector('[data-fx="convert-dst-ccy"]').value='usd';
@@ -481,8 +482,75 @@ test('the FX tables list states each revision\'s standing, and the calculators o
  await waitFor(evaluate,"window.__calls.some(c=>c.path==='fx/tables/convert')");
  const convert=await evaluate("window.__calls.find(c=>c.path==='fx/tables/convert').body");
  assert.deepEqual([convert.revision,convert.snapshotId,convert.effectiveOn,convert.knownAt],[2,'snapshot-1','2026-11-05','2026-11-05T18:00:00Z'],'the conversion runs in the view the tables were read in');
+ // Opening the superseded revision in the list leaves the converter unchosen, not on another revision or table.
+ await evaluate(`[...document.querySelectorAll('#host .tabulator-row.openable-row')].find(r=>r.textContent.includes('Rev 1')).click()`);
+ await waitFor(evaluate,"document.body.textContent.includes('Desk FX EOD · Revision 1')");
+ assert.deepEqual(await evaluate(`(s=>[s.value,s.selectedOptions[0].textContent])(document.querySelector('[data-fx="convert-table"]'))`),['','Choose an FX table…']);
+ assert.deepEqual(await evaluate(converterTables),['Choose an FX table…','Desk FX EOD (Rev 2 · spot Nov 5, 2026)']);
  await evaluate(`document.querySelector('[data-fx-tab="dated-cash"]').click()`);
  await waitFor(evaluate,"!!document.querySelector('[data-fx=\"cash-table\"]')");
  assert.deepEqual(await evaluate(`[...document.querySelector('[data-fx="cash-table"]').options].map(o=>o.textContent)`),['Choose an FX table…','Desk FX EOD (Rev 2)']);
  assert.doesNotMatch(await evaluate('document.body.textContent'),/in_force|effective_later|superseded/);
+}));
+
+test('Empty FX tables render explicit selector placeholders, fail closed on convert, and gate write forms on permissions',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage('<div id="host"></div>',async evaluate=>{
+ const res=await evaluate(`(async()=>{
+  const {setupFxWorkspace}=await import('/fx-workspace.js');
+  const host=document.querySelector('#host');
+  const emptyWriter={...${JSON.stringify(fxWorkspaceFixture())},fxTables:[],fxCurves:[],currencyDiscountDefaults:[],
+   permissions:{canWriteTables:true,canImportFixings:true,canSealDefaults:false}};
+  const emptyReader={...emptyWriter,permissions:{canWriteTables:false,canImportFixings:false,canSealDefaults:false}};
+  let current=emptyWriter;
+  let lastError='';
+  const ui=setupFxWorkspace(host,{
+   api:async path=>path.startsWith('fx/workspace')?structuredClone(current):{},
+   zone:()=>'America/New_York',
+   busy:()=>false,
+   act:async fn=>{try{await fn();}catch(e){lastError=String(e?.message??e);}},
+   snapshotId:()=>null,
+  });
+  await ui.load();
+  const convSel=document.querySelector('[data-fx="convert-table"]');
+  const writerHasEditor=!!document.querySelector('[data-fx="table-save"]');
+  const emptyMsg=document.body.textContent.includes('No FX tables recorded in this knowledge view.');
+  const convOptions=[...convSel.options].map(o=>({text:o.textContent,value:o.value}));
+  document.querySelector('[data-fx="convert-run"]').click();
+  await new Promise(r=>setTimeout(r,30));
+  const convertError=lastError;
+  document.querySelector('[data-fx-tab="dated-cash"]').click();
+  const cashSel=document.querySelector('[data-fx="cash-table"]');
+  const cashOptions=[...cashSel.options].map(o=>({text:o.textContent,value:o.value}));
+
+  current=emptyReader;
+  ui.reset();
+  await ui.load();
+  const readerHasEditor=!!document.querySelector('[data-fx="table-save"]');
+
+  // The table chosen in the list (desk_fx_alt is latest[0] by code sort, index 1 in fxTables) does not choose the
+  // dated-cash table, and reloading to a subset without reset() reconciles stale selectedTableKey.
+  const twoTables={...${JSON.stringify(fxWorkspaceFixture())},fxTables:[
+   ${JSON.stringify(fxWorkspaceFixture().fxTables[0])},
+   {...${JSON.stringify(fxWorkspaceFixture().fxTables[0])},tableId:'40000000-0000-4000-8000-000000000002',id:'40000000-0000-4000-8000-000000000022',code:'desk_fx_alt',name:'Desk FX Alt',revision:2},
+  ]};
+  current=twoTables;
+  await ui.load();
+  document.querySelector('[data-fx-tab="dated-cash"]').click();
+  const cashSelected=document.querySelector('[data-fx="cash-table"]').value;
+  document.querySelector('[data-fx-tab="tables"]').click();
+  // Reload directly to a response that no longer contains desk_fx_alt (without calling reset()).
+  current=${JSON.stringify(fxWorkspaceFixture())};
+  await ui.load();
+  const reconciledHasDetail=document.body.textContent.includes('Desk FX EOD · Revision 1');
+  const reconciledConvValue=document.querySelector('[data-fx="convert-table"]').value;
+  return{emptyMsg,writerHasEditor,readerHasEditor,convOptions,cashOptions,convertError,cashSelected,reconciledHasDetail,reconciledConvValue};
+ })()`);
+ assert.equal(res.emptyMsg,true);
+ assert.equal(res.writerHasEditor,true,'authorized writers must see the FX table authoring form even when no FX tables exist yet');
+ assert.equal(res.readerHasEditor,false,'read-only actors must not see the FX table authoring form');
+ assert.deepEqual(res.convOptions,[{text:'No FX tables available',value:''}]);
+ assert.deepEqual(res.cashOptions,[{text:'No FX tables available',value:''}]);
+ assert.equal(res.convertError,'Select an FX table first.');
+ assert.equal(res.cashSelected,'','with no saved default the dated-cash FX table starts unchosen, not on the table chosen in the list (D612)');
+ assert.equal(res.reconciledHasDetail,true,'reloading without reset() must reconcile stale selectedTableKey to available table');
+ assert.equal(res.reconciledConvValue,'40000000-0000-4000-8000-000000000001:1');
 }));

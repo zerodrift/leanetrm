@@ -127,7 +127,9 @@ and a calculation reads, for each table, the revision in force in its view:
 markets page shows it. The forms offer only the revision in force. A request
 names its revision, and every route refuses one that is not in force with
 `fx_table_revision`, naming the revision that is; a table with no revision in
-force is refused the same way. Nothing is substituted. A custom curve
+force is refused the same way. Nothing is substituted. The calculators read
+in the page's view, its historical context or live snapshot and its market
+snapshot, as the workspace read does. A custom curve
 `fxSource` given as a code reads the revision in force, and one given as
 `code@revision` must name it. A queued risk job is admitted only if each
 pinned revision is in force at the job's valuation instant.
@@ -148,9 +150,9 @@ Remaining: the blotter, Portfolio Risk and the FX trade ticket name a revision
 through the API only. Trading P&L lists FX tables as known at the Risk scope's
 cutoff, so a cutoff typed on the form can leave the listed revision not in
 force in the closing view; the report is then refused with the revision to
-choose. A request to the FX workspace or its calculators that names neither a
-snapshot nor an effective date is read on the current UTC date, under current
-knowledge where it names no knowledge mode, as before; see
+choose. In working data, a request to the FX workspace or its calculators
+that names neither a snapshot nor an effective date is read on the current UTC
+date, under current knowledge where it names no knowledge mode, as before; see
 [D613](decisions.md#d613--the-fx-table-revision-in-force-in-the-view) for this
 and the other limits.
 

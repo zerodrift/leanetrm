@@ -209,7 +209,9 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
   const wrap=el('div',undefined,'fx-tab-stack');
   const latest=latestTables(ws.fxTables),usable=inForce(ws.fxTables);
   const first=usable[0]??latest[0];
-  if(!selectedTableKey&&first)selectedTableKey=`${first.tableId}:${first.revision}`;
+  if(!first)selectedTableKey=null;
+  else if(!selectedTableKey||!ws.fxTables.some(t=>`${t.tableId}:${t.revision}`===selectedTableKey))
+   selectedTableKey=`${first.tableId}:${first.revision}`;
 
   // 1. FX Tables Grid
   const listCard=el('section',undefined,'card');
@@ -275,12 +277,18 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
   convCard.append(el('h3','Currency and unit price converter'));
   const convForm=el('div',undefined,'fx-form-grid');
   const tblSel=el('select'); tblSel.dataset.fx='convert-table';
-  for(const t of usable)tblSel.add(new Option(`${t.name} (Rev ${t.revision} · spot ${displayDate(t.spotDate)})`,`${t.tableId}:${t.revision}`,false,`${t.tableId}:${t.revision}`===selectedTableKey));
+  // The converter starts on the revision opened in the list only when it is in force; otherwise nothing is chosen.
+  const convTable=usable.find(t=>`${t.tableId}:${t.revision}`===selectedTableKey);
+  if(!usable.length)tblSel.add(new Option('No FX tables available',''));
+  else{
+   tblSel.add(new Option('Choose an FX table…','',!convTable,!convTable));
+   for(const t of usable)tblSel.add(new Option(`${t.name} (Rev ${t.revision} · spot ${displayDate(t.spotDate)})`,`${t.tableId}:${t.revision}`,false,t===convTable));
+  }
   const modeSel=el('select'); modeSel.dataset.fx='convert-mode';
   modeSel.add(new Option('Money amount','money'));
   modeSel.add(new Option('Unit price (currency + unit + multiplier)','price'));
   const valDate=el('input'); valDate.type='date'; valDate.dataset.fx='convert-date';
-  valDate.value=selected?.spotDate??ws.context.effectiveOn;
+  valDate.value=convTable?.spotDate??ws.context.effectiveOn;
   const srcCcy=el('select'); srcCcy.dataset.fx='convert-src-ccy'; fillCurrencySelect(srcCcy,ws.currencies[0]?.code);
   const dstCcy=el('select'); dstCcy.dataset.fx='convert-dst-ccy'; fillCurrencySelect(dstCcy,ws.currencies[1]?.code??ws.currencies[0]?.code);
   const valueInput=el('input'); valueInput.type='text'; valueInput.inputMode='decimal'; valueInput.dataset.fx='convert-value'; valueInput.placeholder='e.g. 1000 or 3.45';
@@ -444,7 +452,9 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
 
  function renderCurvesTab(ws:FxWorkspacePayload){
   const wrap=el('div',undefined,'fx-tab-stack');
-  if(!selectedCurveKey&&ws.fxCurves.length)selectedCurveKey=`${ws.fxCurves[0].definitionRevisionId}:${ws.fxCurves[0].code}`;
+  if(!ws.fxCurves.length)selectedCurveKey=null;
+  else if(!selectedCurveKey||!ws.fxCurves.some(c=>`${c.definitionRevisionId}:${c.code}`===selectedCurveKey))
+   selectedCurveKey=`${ws.fxCurves[0].definitionRevisionId}:${ws.fxCurves[0].code}`;
   const card=el('section',undefined,'card');
   card.append(el('h3','Covered interest parity FX curves'));
   const hostGrid=el('div');
@@ -607,8 +617,9 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
   const controls=el('div',undefined,'fx-form-grid');
   // Both start on the person's saved default where this view offers it, and otherwise on nothing: the projection asks for them.
   const start=reportingDefaultStart(ws.reportingDefault);
-  const tblSel=el('select'); tblSel.dataset.fx='cash-table'; tblSel.add(new Option('Choose an FX table…',''));
-  for(const t of inForce(ws.fxTables))tblSel.add(new Option(`${t.name} (Rev ${t.revision})`,`${t.tableId}:${t.revision}`));
+  const cashTables=inForce(ws.fxTables);
+  const tblSel=el('select'); tblSel.dataset.fx='cash-table'; tblSel.add(new Option(cashTables.length?'Choose an FX table…':'No FX tables available',''));
+  for(const t of cashTables)tblSel.add(new Option(`${t.name} (Rev ${t.revision})`,`${t.tableId}:${t.revision}`));
   tblSel.value=start?.table??'';
   const repCcy=el('select'); repCcy.dataset.fx='cash-rep-ccy'; fillCurrencySelect(repCcy); repCcy.add(new Option('Choose a reporting currency…',''),0);
   repCcy.value=start?.currency??'';

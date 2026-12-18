@@ -108,7 +108,7 @@ on the shared ECharts component, which preserves gaps between periods.
   A priced point with no priced neighbour gets a dot, since a line joins only
   neighbours. Hovering shows the exact backend string for the instant, for the
   price and every overlay series, never a rounded number.
-- **Theme.** Colors, fonts and grid come from the CSS tokens of the app's one dark theme (D383).
+- **Theme.** Colors, fonts and grid follow the [selected appearance](blotter-desk.md#visual-system) (D383, amended).
 - **Overlays.** The overlay menu lists the backend's overlay catalog. Choosing an
   overlay through its Show switch asks for its parameters (the window, with no prefilled value), sends
   them with the read, and draws the values the backend returns as a registered
@@ -508,16 +508,14 @@ presentation-only workspace over the `/api/fx/*` operations:
   review and merge):** the table list states each revision's standing in the
   view (In force, Superseded, Effective later), and the converter and the dated
   cash calculator offer only the revision in force and run in the page's view,
-  at its market snapshot. A request naming another revision is refused with the
+  at its market snapshot. The converter starts on the revision opened in the
+  list only when it is in force, and otherwise asks for a table. A request naming another revision is refused with the
   revision to choose. See
   [the design](fx-reporting-design.md#the-fx-table-revision-in-force).
 
-Before the D612 branch the application did not show this page: the workspace was
-drawn into a section that no code showed, so **Markets → FX markets** opened
-blank. That branch shows the section with its page, and its browser flow checks
-that the dated cash calculator is displayed. The D613 branch's flow also reads
-the table list and the converter. The curves and discount defaults tabs have
-page tests against supplied reads only, and the table form is still not offered
+The D612 browser flow checks that the dated cash calculator is displayed, and
+the D613 branch's flow also reads the table list and the converter. The curves
+and discount defaults tabs have page tests against supplied reads only
 ([plan](plan.md)).
 
 See [FX curves and reporting-currency P&L](fx-reporting-design.md) and

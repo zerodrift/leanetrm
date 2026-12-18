@@ -346,6 +346,53 @@ close or produces a listed earlier flow through a database; and a feature record
 flow reaches the reporting-currency section of the Trading P&L page. Nothing was
 measured for performance.
 
+## Feature video build limit (`claude/youthful-edison-1v3np0`)
+
+Verified on 17 December 2026 on branch `claude/youthful-edison-1v3np0` over
+`1a9571f` (local, not yet reviewed or merged), in a Linux x86_64 cloud container
+with 4 cores, .NET SDK `10.0.402`, Node `22.23.5` and Python `3.13.18`. No
+database, browser, recording or `tools/check_all.py` group ran.
+
+`build_assets` in `tools/owned_lifecycle_browser.py` gave each package restore,
+.NET build and the frontend build 120 seconds. The `Record dashboard-widgets`
+job of Feature video run 49981767181 failed when the build of
+`tests/OpenEtrm.Api.Checks` reached that limit; its re-run built in 118.6
+seconds.
+
+The job logs of the nine Feature video runs from 9 to 17 December 2026 hold 76
+recording jobs. Eleven failed before building, when the PostgreSQL bundle
+download returned 404 on 9 and 10 December, and one at the build limit. The
+other 64 ran on hosted `ubuntu-24.04` runners with the NuGet and npm caches
+restored:
+
+| Step | Minimum | Median | 95th percentile | Maximum |
+|---|---|---|---|---|
+| Restore for the API checks | 1.8 s | 2.9 s | 3.6 s | 4.5 s |
+| Build of the API checks | 59.9 s | 80.1 s | 116.7 s | 118.6 s |
+| Restore for the worker | 1.2 s | 1.4 s | 2.3 s | 2.3 s |
+| Build of the worker | 2.0 s | 2.5 s | 3.7 s | 3.7 s |
+| Frontend build | 6.1 s | 6.8 s | 9.9 s | 10.2 s |
+
+Build times are MSBuild's `Time Elapsed`; restore and frontend times are the
+gaps between log timestamps, so they include tool start-up. The jobs fall into
+two groups: 46 built the API checks in 60 to 88 seconds and 18 in 99 to 119
+seconds, with slower frontend builds as well, so the 120-second limit sat at
+the top of the slower runners' ordinary range. Each .NET build now has 600
+seconds, five times the slowest measured build; restores and the frontend
+build keep 120 seconds.
+
+| Check | Result |
+|---|---|
+| Flow selection and recording failure paths (`python3 -m unittest discover -s tests -p test_feature_video.py`) | 18 passed before and after the change. |
+| `uv run --locked ruff check tools/owned_lifecycle_browser.py` | No findings on the changed lines. The 22 remaining findings are in the import block, `api_artifact` and `run`, which this change does not touch. |
+| `uv run --locked ty check --output-format concise` on `tools/owned_lifecycle_browser.py` | Passed. |
+| The same on the 21 other files that reference `build_assets` | The same 8 diagnostics before and after the change. |
+| `build_assets` with the pinned SDK, starting from an empty NuGet package cache | Completed in 105 seconds; the API checks built in 92.65 seconds and the worker in 3.45 seconds. |
+
+The Feature video workflow did not run for this record; it records every flow
+on this change's pull request because `tools/owned_lifecycle_browser.py` is in
+the recorder set.
+
 ## Feature recordings through a page reload (`fix/feature-video-capture-across-reload`)
 
 Verified on 15 December 2026 on branch `fix/feature-video-capture-across-reload`
@@ -440,6 +487,22 @@ hosted startup was not measured.
 `tools/check_all.py` itself was not run: it refuses to start on this machine,
 whose Node `24.22.3` differs from the `24.22.0` that `.node-version` pins.
 
+## FX workspace permissions, historical/close context and shell visibility (`fix/fx-workspace-permissions-and-context`, PR branch)
+
+Verified on 14 December 2026 on branch `fix/fx-workspace-permissions-and-context`
+(based on `origin/master` at `3e35321a`; pending review, merge and deployment) on
+macOS arm64 with stock PostgreSQL `19.0`, .NET SDK `10.0.402`, Node `24.22.3`,
+Python `3.13.18` and Google Chrome, against isolated disposable PostgreSQL 19
+clusters and synthetic data.
+
+| Check | Result |
+|---|---|
+| Live HTTP API + PostgreSQL 19 + durable `risk-worker` FX workspace suite (`tools/run_preview.py --pg-bin /opt/homebrew/opt/postgresql@19/bin --dotnet ~/.dotnet/dotnet --no-build --fx-workspace-check`, Debug API) | Passed (exit 0): full upgrade-guard matrix + all 9 live FX groups. Baseline TDD checks reproduced `editor` receiving all-`False` write flags before `PinnedContext.BindExact` ordering was fixed and `POST /api/fx/tables/convert` leaking Rev 2 in a historical session; post-fix checks pass for `editor`/`approver`/`viewer` working permissions, unified historical-session isolation across `/api/fx/workspace`, `/tables/convert`, `/tables/paths` and `/dated-cash`, replaced-close `422 close_replaced` refusal, forward/split `effectiveOn` `422 temporal_context` refusal, `403` precedence for unauthorized historical writes, parent-bound sub-cutoff reads without `certify_knowledge`, duplicate/invalid query-parameter refusals, recorded-close hydration, and durable `risk-worker` parity. Disposable cluster removed. |
+| Headless Google Chrome browser checks (`web/tests/fx-workspace-browser.test.mjs`, `web/tests/fx-trade-browser.test.mjs`, `web/tests/pnl-view-browser.test.mjs`) | Passed (`64/64`, `0` failed, `0` skipped): includes TDD-reproduced empty-table selector placeholders (`No FX tables available`), fail-closed conversion, permission-gated authoring forms, `cash-table` selection sync, and reload reconciliation without `reset()`. |
+| Focused frontend unit checks (`web/tests/fx-workspace-app.test.mjs`, `account-read-refresh.test.mjs`, `navigation-groups.test.mjs`, `live-context.test.mjs`, `readable-labels.test.mjs`, `risk-scenarios.test.mjs`) | Passed (`64/64`, `0` failed): includes TDD-reproduced `app.ts` shell checks for `#fx-markets-page` visibility in `setPage`, `pageStatus`, `refreshLiveScreen`, and `returnToWorking` fallback reloads. |
+
+Remaining gaps: full repository CI (`tools/check_all.py`) and hosted deployment qualification were not run in this bounded pass.
+
 ## Volatility dynamics follow-ups (`claude/vol-dynamics-followups`, PR branch)
 
 Verified on 9 December 2026 on branch `claude/vol-dynamics-followups` (based
@@ -473,6 +536,47 @@ synthetic data. PostgreSQL 19 was not available on the machine for these runs.
 
 `tools/check_all.py` itself was not run: it refuses to start on this machine,
 whose Node `24.22.3` differs from the `24.22.0` that `.node-version` pins.
+## Sidebar entries open a visible page — 2026-12-11
+
+Local commits after `master` `4e7b201`; not merged and not deployed. **Markets →
+FX markets** opened a blank screen: the page switch in `web/src/app.ts` showed
+and hid every top-level page except `fx-markets-page`, so the workspace read
+its data into a section that stayed hidden. The switch now shows it like the
+others.
+
+`tests/browser/page-visibility.mjs` opens, as each account of the standard
+fixture, every entry the running sidebar offers that account and requires a
+page with a rendered box and no error. It reads the entries from the sidebar,
+so a later entry is covered without being listed. Four entries are offered to
+no account of the standard fixture (`nav-facilities-crude`,
+`nav-rec-inventory`, `nav-settlement-statements`, `nav-settlement-documents`);
+the scenario names exactly those and fails when that set changes. It runs in
+the standard browser suites, at the end of the market navigation suite and in
+that suite's browser.
+
+Run in a Linux x86-64 cloud container (4 vCPUs), as an unprivileged user, with
+.NET SDK `10.0.402`, Node.js `v22.23.5`, PostgreSQL `19.0` and Chrome for
+Testing `158.0.8127.88`, against disposable PostgreSQL clusters and synthetic
+data. PostgreSQL was the conda-forge `19.0` build, not the package pinned in
+`tools/ci/postgresql.lock.json`, which this container could not download.
+
+The first two rows ran the scenario before it learned to open saved Blotter
+views, which the interactive preview does not list; the full run used it as
+checked in.
+
+| Check | Result |
+| --- | --- |
+| The scenario against the application before the fix (interactive `tools/run_preview.py`) | **Failed as intended**: `viewer sees a page after opening FX markets`, observed title `FX markets`, no page shown, no error |
+| The scenario against the same preview after the fix | Passed: 154 checks across the seven accounts, FX markets shown for the six accounts offered it |
+| `python3 tools/run_preview.py --check --browser-check` | Passed (exit 0): 1,493 owned browser checks, 445 of them in market navigation including 136 from this scenario, and the HTTP checks that follow the browser suites |
+| `node --test --test-concurrency=1 tests/*.test.mjs` in `web/` | 2,975 of 2,985 passed. The 10 failures are the typed day-quantity tests of `deal-ticket-browser.test.mjs`; the same 10 fail on the unchanged tree in this container |
+
+Remaining limits: `tools/check_all.py`, the managed checks and hosted CI were
+not run. The scenario proves that a page is shown, not that its content is
+right. Entries offered only in other fixtures, the four above included, are
+not opened. No recording was made: the change restores an existing page and
+adds no workflow.
+
 ## Page benchmark setup repaired (`claude/page-benchmark-setup`, PR branch)
 
 Verified on 9 December 2026 from the working tree of branch
@@ -640,6 +744,45 @@ hardening in `check_frozen_migrations.py`, detached candidate worktree, and
 | Repository lint, type, workflow YAML, decision, migration, module-boundary, and standalone checks | `uv run --locked ruff check`, `ruff format --check`, and `ty check --output-format concise` passed with **0 diagnostics** across all 5 new Python files; Ruby `YAML.load_file` passed on both workflows; `tools/check_frozen_migrations.py --allow-shallow` verified **534** contiguous migrations (`deploy-eb769d92` 464 migrations unchanged); `test_decision_numbers.py`, `test_migration_identity.py`, `test_ci_impact.py`, `test_module_boundaries.py`, and `tools/check_standalone.py` passed |
 
 Remaining limits noted explicitly: the seeded trial book is small (35 trades across futures, monthly/daily swaps, heat-rate swaps, and GBP/EUR/CAD discounted swaps) and does not yet cover listed options, PPAs, physical gas/crude/LNG, FX trades, ISO FTRs, or large-book scale; `README.md` is intentionally unchanged until `v0.1.0` is actually tagged; adding `Frozen released migrations` to the `master` branch ruleset and tagging `v0.1.0` remain pending.
+
+## Reusing migrated clusters and build outputs (D597, 13 December 2026)
+
+Local branch checks on macOS 27.2.1 arm64, 14 logical processors and 48 GiB
+of memory, using Python 3.13.18, PostgreSQL 19.0, .NET SDK 10.0.402 and Node
+24.22.0. These results cover the local change before integration.
+
+- All 500 Python tests passed. The frontend suite ran with two workers and
+  Chrome enabled. All 2,985 tests passed with zero skips.
+- Recording the commands before and after the change matched all 397 entries
+  in the complete gate, including their order and membership in the 20 groups.
+  The 124 managed runs used `--no-build` in place of `--no-restore`.
+- Two concurrent index display checks passed. One prepared the native template
+  and the other copied it. The populated index upgrade stopped at its own
+  migration and passed. The reference import preview prepared the standard
+  template and the PPA preview passed on its own copy.
+- The managed group passed with all 124 managed runs. The lifecycle split
+  covered the original 39 commands once each, 18 in actions and 21 in
+  delivery. The full local Python suite passed with 504 tests. All 52
+  impact tests passed after adding a partial-matrix case.
+- Two concurrent native checks exercised the shared prefix on PostgreSQL
+  19. The gas source ancestry check prepared the template through 0261.
+  The lifecycle actions check copied it. Both passed their own remaining
+  upgrade probes and fixture assertions.
+- The preview interruption test reaches `initdb` and removes its private
+  directory with either a `+VERSION` timezone marker or a `tzdata.zi` file
+  alone. Only the required binaries and build outputs are simulated.
+- A clean release build produced the web assets, API and worker. Injected
+  failures at install, build, restore and publish each failed the build step.
+
+In a separate timing sample, the native harness stopped at fixture loading.
+The first start including bootstrap, 540 migrations, upgrade probes, snapshot
+and restart took 26.950 s. The next two starts in separate data directories
+took 1.630 s and 1.895 s, with zero migrations replayed. No contracts or
+valuation scenarios were evaluated in this sample. Peak resident memory was
+33.5 MiB for the harness and 56.25 MiB for the largest waited child. These
+figures exclude the detached database server. Other checks were running on
+the machine. This measures setup only. A full hosted matrix and deployment
+remain unverified.
 
 ## Concurrent verification lanes (D571, PR #474 branch)
 
@@ -922,6 +1065,24 @@ repository `global.json` remains untouched at `10.0.402`).
 
 Remaining limits noted explicitly: database, live HTTP API, worker, browser, arm64 cross-architecture, and pinned SDK `10.0.402` CI checks were not run on this branch; API/database job-receipt persistence for `low_rank_factor_mc_binary64_v1` and first-class FTR `Side` definitions remain planned work.
 
+## Feature evidence follow-up — 2026-12-14
+
+[PR #535](https://github.com/trustygenius/leanetrm/pull/535) merged on
+7 December. At final head `e1392b19`, [CI](https://github.com/trustygenius/leanetrm/actions/runs/47879241515)
+passed all 20 verification groups and the aggregate. DCO,
+[Feature video](https://github.com/trustygenius/leanetrm/actions/runs/47879241233)
+and [Feature evidence](https://github.com/trustygenius/leanetrm/actions/runs/47896577695)
+passed. Hosted release publication was skipped on the PR.
+
+The two push runs on merge `efc2bd9e` showed
+[queued](https://github.com/trustygenius/leanetrm/actions/runs/47899893532)
+and [startup failure](https://github.com/trustygenius/leanetrm/actions/runs/47908606252)
+with zero jobs each at inspection. The
+[next master run](https://github.com/trustygenius/leanetrm/actions/runs/47923250344)
+passed with unchanged `ci.yml`. The cause of the earlier statuses is unknown.
+The Cloud checks below describe the original pilot. Current work follows
+[local PR follow-up](feature-evidence.md#local-pr-follow-up).
+
 ## Feature evidence requirement and per-flow recording — 2026-12-07
 
 Commits `712258f` and `cb89e84`, after `ca491206` on PR #535's branch, make the
@@ -1038,7 +1199,7 @@ the browser executable. This follow-up did not rerun the full database/party
 integration suite locally; the existing recording and hosted CI identify that
 evidence separately.
 
-The [current starting-head video run](https://github.com/zerodrift/leanetrm/actions/runs/47839462538)
+The [pilot starting-head video run](https://github.com/zerodrift/leanetrm/actions/runs/47839462538)
 passed against clean merge `3a329afb2bfdbbad60d19c23526468801e973dc6`, whose
 parents are base `777f2cee` and PR head `6023ba67`. The downloaded
 [bundle](https://github.com/zerodrift/leanetrm/actions/runs/47839462538/artifacts/16068173723)
@@ -7309,7 +7470,10 @@ include whole-portfolio/worker, physical delivery and HTTP/agent/browser workflo
 
 D354 adds the owned `--context-read-check --browser-check` consumer for the
 grouped header, context explanations, failed-Apply recovery and retained knowledge
-across pages. The `--regional-closes-check` consumer also runs managed native
+across pages. Why its failed-Apply recovery stopped at times until 15 December 2026
+is recorded in
+[market-dashboard.md](market-dashboard.md#place-kept-when-read-again--2026-12-15).
+The `--regional-closes-check` consumer also runs managed native
 point/frame/fact reads, predecessor/dependency guards and adversarial SQL. It
 checks strict-subset frame completeness, actual two-frame grant expiry and fresh
 successor reads, hidden anchors, full-close validity and concurrent replacement
@@ -9309,7 +9473,10 @@ data and a retained context, and refuse a record without its frame, of another c
 naming another frame or in an unknown mode. They check the offered tools and their
 permissions; that each schema requires every member it states, with no top-level
 composition; that each tool accepts every member, its view's own as stated and the
-others null, and refuses every other input, a member left out included, keeping none,
+others null, and refuses every other input, a member left out included, keeping none;
+that a model's request may leave out a member read as null or an array read as empty,
+still needs each member its view takes a value for, and is refused with a detail that
+names the member and what it takes without repeating the request (D585),
 and that the largest accepted input fits a step's 8 KiB; the closed set of page
 reports, ask's refusals and Read current page's dispatch; how a read's refusal,
 denial, stop or failure is named and the fixed texts, and that a request
@@ -15610,6 +15777,29 @@ started-term metered battery dispatch lifecycle, non-linear cycle-life/rainflow
 degradation, correlation-shock axes in `RiskEngine`, and production activation
 remain future work.
 
+### F6 operational landed-cost qualification (D599)
+
+The original 2026-12-09 run at `ee3d63ec` covered CP01–CP26 with synthetic
+fixtures on PostgreSQL 19, .NET 10 and headless Chrome. It included the
+populated 0491 through 0538 upgrade, parcel and delivery workbench regressions,
+fixed and indexed crude checks, and a 76.13-second recording of the shared
+`crude-parcel-costs` flow. These results describe that revision only.
+
+On 2026-12-14 the integration based on `3e35321a` used disposable PostgreSQL
+19, .NET 10.0.402 and headless Chrome. The 0491 upgrade checks passed through
+0543 (52 migrations), including the physical trade ledger and both current
+and retained indexed balances. The live HTTP and assistant checks, direct SQL
+checks, history limits and the shared browser flow passed. The browser flow
+recovered a dropped reply through a historical view and **Working data**
+without duplicating the adjustment. The SQL and browser parts were verified
+separately after correcting the browser fixture to select an explicit date.
+
+The run also passed 889 managed core checks, the parcel, cost and assistant
+prompt API selections, 74 targeted web tests, 492 Python tests, module
+boundaries, standalone checks, frozen migration checks and roadmap generation.
+This is local evidence for the operational phase. Release and production
+qualification remain separate.
+
 ### Composed gas header read by key — 2026-12-11
 
 The `gas` group's "gas payment entries, named index pricing and exercise rights"
@@ -15633,3 +15823,103 @@ synthetic data, with statement and plan logging added for the measurement only:
 No new automated check: the registered check above is the one that fails, and
 only under runner load. Not run: hosted CI, `OpenEtrm.Api.Checks`, and the other
 groups. The header read still runs six times in one catalog request.
+
+### Risk runs and Open Lifecycle under a server update — 2026-12-15
+
+An update from the server dropped two things a person had asked for in the
+Blotter, without saying so. Both were shown first on the unchanged client, in
+Chrome 158 against a disposable preview (PostgreSQL 19.0, synthetic data, macOS
+on Apple silicon):
+
+- **A risk run still being calculated.** The run's answer was held while another
+  account's roles were changed, which the server reports as an update. The page
+  read the new values, gave the run up and emptied its setup, and showed no
+  message. A message already on the page was hidden by the next update.
+- **Open Lifecycle.** While the update's values were read, this button stayed on
+  in an option's details and every other one was off. A press did nothing, and
+  the page said nothing.
+
+Checks, each seen to fail without the part of the change it covers and to pass
+with it:
+
+- `tests/browser/risk.mjs`: an update stops the run, says so and gives its setup
+  back; the next update leaves the message, and the late answer draws nothing;
+  the setup runs again and takes the message away; Refresh stops a run and says so.
+- `tests/browser/futures-options.mjs`: Open Lifecycle is off during an update and
+  on after it.
+- `tests/browser/blotter-popout.mjs`: an update leaves the window's last message.
+- Web tests for the report's state, the refresh plan and the button.
+
+During a held update, the details of one position of each kind in the two examples
+(future, futures option, option premium, financial swap, heat rate and physical
+gas) were read on every tab. The only controls left on were the tabs, filters and
+pager of a gas schedule's own table, which ask nothing of the page.
+
+The complete web suite passed (3,008 tests, none skipped). `--blotter-updates`,
+which no automatic run includes, stops at its retry check with and without this
+change: an update whose read fails once is not read again until the next change
+or Refresh.
+
+`tools/run_preview.py --check --exchange-check --browser-check` passed (620
+checks in 548 s), the two checks of Open Lifecycle among them.
+
+Not run to the end on this change: the complete standard, risk-job and assistant
+browser suites, hosted CI, and an independent review.
+
+### Stored surface revised-input read — 2026-12-16
+
+The `risk` group's "bound option surfaces, sticky moneyness and statistical
+risk" check failed on hosted CI on 16 December with `503 request_cancelled` from
+the first `vol-surfaces/read` after the first fit, and passed when re-run. The
+hosted runner's planner statistics were not observed. Local measurement on
+Linux, 4 CPUs, PostgreSQL 19.0, .NET SDK 10.0.402, synthetic data:
+
+- **Before**, on `master` `ed3d23ee`:
+  `tools/run_preview.py --check --vol-surface-valuation-check` failed at that
+  read in 2 of 2 runs, with SQLSTATE `57014` from
+  `security.vol_surface_inputs_revised` at the 15 s request limit. With
+  statement printing added for the measurement only, the statistics of
+  `market_data.observations` and `market_data.knowledge_events` at that moment
+  described 420 and 422 rows of the baseline catalog alone, from one
+  autoanalyze during the load; the exchange catalog held 1,320 observations and
+  `trading.vol_surface_inputs` had never been analyzed. The plan for the
+  literal exchange catalog estimated one row for each table and nested
+  catalog-wide index scans of both observation aliases and of the knowledge
+  events, with the knowledge-visibility test as a filter on every observation
+  of the catalog.
+- The same statement with only its later revisions moved to a materialized
+  step, still planned for the literal catalog, ran that nested plan in the
+  owning role with 8,531,164 buffer hits for no rows, and the preview check
+  failed in 4 of 4 runs.
+- **After** migration `0545` (the materialized step under a generic plan):
+  the preview check passed in 2 of 2 runs (142 PASS; 288 s and 300 s).
+- `tools/check_vol_surface_inputs_revised.py --pg-bin
+  /usr/lib/postgresql/19/bin`: **11/11 PASS** with the migration. Without it
+  the check fails at its first read with the planner's index and hash
+  strategies disabled (statement bound of 10 s). With the materialized step
+  alone it fails at its first read under statistics gathered before the
+  exchange catalog was loaded; with the generic plan alone it fails at the
+  disabled-strategy read. The function as it stood on `master` answers this
+  check's stale-statistics reads within the bound, so the original failure is
+  shown by the preview check above, not by this one.
+- An independent review compared the earlier and new definitions on one
+  cluster: the same answers at contexts before and after a revision, under the
+  default and the restricted planner, and no read by the new definition over
+  0.1 s in the statistics states it tried (never analyzed, analyzed before the
+  catalog, the preview's state restored by hand, analyzed in full, analyzed
+  while empty). `plan_cache_mode` was back at the caller's value after a return and
+  after a refused call.
+- The other native volatility-surface checks passed with the migration
+  applied: `check_vol_surface_bindings.py` (33 PASS), `_definitions` (44),
+  `_shocks` (17), `_close_sweeps` (55, with a locally built worker),
+  `_sticky_moneyness` (19), `_model_slice_vegas` (18), `_admission_expiry` (3),
+  `_svi_arbitrage` (19) and `_otc_coordinates` (13).
+  `tools/check_module_boundaries.py`, `tools/check_frozen_migrations.py
+  --allow-shallow` and `tests/test_check_all.py`,
+  `tests/test_frozen_migrations.py`, `tests/test_module_boundaries.py`,
+  `tests/test_migration_identity.py` and
+  `tests/test_migration_spliced_conditions.py` passed.
+
+Not run: hosted CI, the remaining `tools/check_all.py` groups, the browser
+suites and `OpenEtrm.Api.Checks`. The hosted failure's statistics were not
+observed; the local failure has the same response, SQLSTATE and frames.

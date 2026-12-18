@@ -149,8 +149,8 @@ The default arrangement, top to bottom:
   adjustment), booked LSE ARRs appear with the `ARR` badge and `ISO ARR PV`
   strip tile (showing remaining cash ARR MW, zero PV once fully converted, and
   linked zero-cost FTR conversion history), and the ISO FTR/CRR ticket adds a
-  capability-gated Obligation vs. Option right-kind switch. On
-  branch `iso-slice-4-virtuals-and-utc` ([D574](iso-virtuals-and-utc.md)),
+  capability-gated Obligation vs. Option right-kind switch. Under
+  [D574](iso-virtuals-and-utc.md) (merged on `master`, PR #560),
   booked daily ISO virtual and convergence strips (`INC`, `DEC`, PJM `UTC`,
   ERCOT `DAM PTP`) appear with the `VIRTUAL` badge, half-open `[operatingDate,
   operatingDate + 1d)` delivery range, `ISO virtual DART P&L` summary strip
@@ -281,6 +281,10 @@ positions and native booking operations remain in the common Blotter.
   a term invalidates that review. The amendment reason appears before the
   terms. Swap **Price** shows an estimate and local validation errors; its
   result explains the separate preview, confirmation and save steps.
+- What the pane asks of the page is off while the page is busy, as it is while it
+  reads an update from the server: a busy page opens nothing, so a press would be
+  lost without a word. **Open Lifecycle** in an option's details follows this too.
+  The tabs, filters and pages of a schedule's own tables stay usable.
 - The inline row expansion (`position-expansion.ts`) and the grid's detail
   row support in `data-grid.ts` (`detailRow`, `resizeDetail`, the virtual
   buffer workarounds) are removed.
