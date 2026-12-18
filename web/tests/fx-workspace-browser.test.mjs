@@ -169,6 +169,7 @@ test('FX workspace renders human labels, backend CSV save, triangulation path ch
  const cashCall=await evaluate("window.__calls.find(c=>c.path==='fx/dated-cash')");
  assert.deepEqual(cashCall.body.paths[0].currency.revision,refRev);
  assert.equal(cashCall.body.paths[0].legs[0].baseCurrency,'eur');
+ assert.equal(cashCall.body.numericalPolicy,'fx_reporting_exact_rational_4096_v1','Dated cash must send the numerical policy the workspace read states');
 }));
 
 test('FX markets draws only the open tab as selected and shows that tab',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage('<link rel="stylesheet" href="/app.css"><div id="host"></div>',async evaluate=>{

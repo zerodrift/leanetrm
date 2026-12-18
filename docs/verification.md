@@ -24,8 +24,22 @@ Source revision, the fixing form's own caption.
 | Recording of the flow at `29c549b`, clean tree (`tools/record_feature_video.py --flow fx-markets`) | Recorded, 64.0 seconds at 1440 × 1000; the flow's 39 checks passed. Frames of each tab were inspected: no raw codes, raw UTC instants or IDs in primary columns. |
 | Frontend tests (`npm --prefix web test`) | 3,011 of 3,021 passed. The 10 failures are the typed day-quantity tests of `web/tests/deal-ticket-browser.test.mjs`. Run alone, that file fails 10 of its 27 tests both on this branch and on `claude/exciting-curie-dd5mfl` at `da432e73` (9 on one earlier run there). |
 
-Not run: `tools/check_all.py`, the other pages' browser flows, and any check
-through hosted sign-in. No Python changed, so ruff and ty had nothing in scope.
+On 18 December 2026, on top of `9756016` and in the same environment,
+`POST /api/fx/dated-cash` was made to refuse a request that selects no supported
+numerical policy instead of substituting one
+([numerical policy](fx-reporting-design.md#numerical-policy)).
+
+| Check | Result |
+|---|---|
+| New HTTP check that dated cash refuses a request naming no numerical policy, against the unfixed API (`tools/run_preview.py --fx-workspace-check`) | Failed as intended at its first case: the request was answered (HTTP 200) under the substituted `fx_reporting_leaf_half_even_18_v1`. The run stopped there, so its other cases were not tried against the unfixed API. |
+| The same check expecting HTTP 422 `fx_numeric_policy` for a missing or null policy, with the fix | Failed: the endpoint's serializer refuses a missing or null required field as malformed, HTTP 400 `request_format`, as for the request's other required fields. The check and documentation were corrected to that contract. |
+| FX workspace acceptance check (`tools/run_preview.py --fx-workspace-check --browser-check`), with the fix, before it was committed | Passed (exit 0): every HTTP section and 63 browser checks. A missing or null policy is refused with 400 `request_format`. An unsupported policy, the supported one in capitals and a blank one are refused with 422 `fx_numeric_policy`, both when an item would be translated and when none would. With the supported policy and no paths, the request is answered, states that policy and marks every item unavailable. |
+| FX workspace page test (`node --test web/tests/fx-workspace-browser.test.mjs`), with an added assertion that the dated cash request sends the policy the workspace read states | 9 of 9 passed. The assertion pins existing page behavior: every version of the page sends it, so it did not fail first. |
+| `uv run --locked ruff check`, `ruff format --range` over the changed blocks, and `uv run --locked ty check --output-format concise`, on `tools/check_fx_workspace.py` | All passed. |
+
+Not run: `tools/check_all.py`, the C# check suites, the other pages' browser
+flows, a new recording (the page did not change), and any check through hosted
+sign-in.
 
 ## FX markets page layout (`claude/serene-dijkstra-7x7psc`)
 

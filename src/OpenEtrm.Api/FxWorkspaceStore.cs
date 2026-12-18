@@ -80,7 +80,7 @@ public sealed record FxDatedCashRequest(
     string ReportingCurrency,
     ImmutableArray<FxTablePathSelection> Paths,
     ImmutableArray<FxDatedCashItemRequest> Items,
-    string? NumericalPolicy = null,
+    string NumericalPolicy,
     string? EffectiveOn = null,
     string? KnownAt = null,
     string? KnowledgeMode = null);
@@ -717,6 +717,8 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
     {
         if (body.Items.IsDefaultOrEmpty || body.Items.Length > 2048 || string.IsNullOrWhiteSpace(body.ReportingCurrency))
             throw new MarketDataException("fx_dated_cash_input", "Supply a reporting currency and between 1 and 2,048 dated cash items.");
+        FxReportingNumerics.Select(body.NumericalPolicy);
+        var policy = body.NumericalPolicy;
         var ctx = await ResolveContext(connection, body.EffectiveOn, body.KnownAt, body.KnowledgeMode, ct);
         await PinnedContext.BindExact(connection, Catalog, ctx, ct);
         var rawTables = await ReadRawTables(connection, Catalog, ctx.ContextId!.Value, ct);
@@ -729,7 +731,6 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
         var knownAt = SchedulePreview.ParseAt(ctx.KnownAt);
         if (table.KnownAt > knownAt)
             throw new MarketDataException("fx_bundle_knowledge", "The selected FX table revision is not known at the reporting knowledge cutoff.");
-        var policy = string.IsNullOrWhiteSpace(body.NumericalPolicy) ? FxReportingNumerics.Policy : body.NumericalPolicy;
 
         var pathDict = new Dictionary<ReferenceKey, ImmutableArray<FxTableLeg>>();
         if (!body.Paths.IsDefault)
