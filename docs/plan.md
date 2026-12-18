@@ -452,8 +452,27 @@ after it: reporting-currency forms on the trade blotter and on Portfolio Risk,
 which take a selection through their APIs only and will start on the same
 default; reading the FX tables again when a knowledge cutoff is typed on the
 Trading P&L form; triangulation paths, which the default does not hold; and
-a browser check in the application of the FX markets page's other tabs, which
-the D612 browser flow does not open. D551 implements configured
+a browser check in the application of the FX markets page's curves and
+discount defaults tabs.
+[D613](decisions.md#d613--the-fx-table-revision-in-force-in-the-view)
+(implemented on branch `claude/fx-table-in-force`, stacked on D612, pending
+review and merge) has every calculation read the revision of each FX table in
+force in its view, with migration 0558: the latest effective at or before the
+view's valuation instant among those visible under its cutoff. Each request still
+names its revision and any other is refused; Trading P&L reads each rate from
+the revision in force at its own instant and cutoff. Its browser flow reaches
+the FX markets table list and converter as well as the dated cash calculator;
+the curves and discount defaults tabs are still reached by no browser check.
+Open after it: the reporting-currency forms above; a check that runs a
+view without a market snapshot through every FX route; requiring an explicit
+view (snapshot or effective date, and knowledge mode) on FX workspace and
+calculator requests, which are still read on the current UTC date under current
+knowledge when they name none; one context for both FX table checks of a
+blotter request; a Trading P&L check with a payment between the closes, an
+earlier unconverted flow and a table revision on a second reference revision;
+and risk job submission that
+looks up its request identity before checking the request, so that a retry
+across a release that tightens a rule receives its first outcome (D238). D551 implements configured
 native price and volatility shocks;
 see [curve risk settings](curve-risk-settings.md). These plans do not qualify a
 populated installation or authorize deployment; executed component checks and

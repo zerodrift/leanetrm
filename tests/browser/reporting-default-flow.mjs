@@ -1,6 +1,7 @@
 // A person's default reporting currency and FX table (D612): saved in the profile, then what Trading P&L and the dated
-// cash FX calculator start on. The fixture supplies a second currency and the FX table "Desk FX rates" in two revisions
-// (tools/reporting_default_fixture.py). All data is synthetic.
+// cash FX calculator start on, at the revision of the table in force at the chosen date (D613). The fixture supplies a
+// second currency and the FX table "Desk FX rates" in three revisions: at the flow's date the first is superseded, the
+// second is in force and the third is effective later (tools/reporting_default_fixture.py). All data is synthetic.
 const profile=name=>`#profile-reporting-default [data-reporting-default="${name}"]`;
 const value=selector=>`document.querySelector(${JSON.stringify(selector)}).value`;
 const chosen=selector=>`document.querySelector(${JSON.stringify(selector)}).selectedOptions[0].textContent`;
@@ -11,6 +12,13 @@ const cash={table:'[data-fx="cash-table"]',currency:'[data-fx="cash-rep-ccy"]',n
 const profileOpen=`document.querySelector('#profile-dialog').open&&!document.querySelector(${JSON.stringify(profile('currency'))}).disabled`;
 const started=/^Starts on your default reporting currency and FX table\./;
 const shown=selector=>`document.querySelector(${JSON.stringify(selector)}).getClientRects().length>0`;
+// The revisions of the flow's table a form offers: exactly the one in force at the date.
+const offeredText=selector=>`JSON.stringify([...document.querySelector(${JSON.stringify(selector)}).options].map(o=>o.textContent).filter(t=>t.startsWith('Desk FX rates')))`;
+const offered=selector=>`(t=>t.length===1&&t[0].startsWith('Desk FX rates (Rev 2'))(JSON.parse(${offeredText(selector)}))`;
+// The FX tables list, apart from the grid of the selected table's pillars on the same tab.
+const list='#fx-markets-page section:has(#column-filters-fx-tables-grid)';
+const tables={search:`${list} .table-search`,convert:'[data-fx="convert-table"]',grid:list,
+ rows:`[...document.querySelectorAll(${JSON.stringify(list+' .tabulator-row')})].map(r=>[...r.querySelectorAll('.tabulator-cell')].slice(0,3).map(c=>c.textContent))`};
 
 async function openDate({evaluate,set,wait,idle}){
  const frame=await evaluate("(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();return w.frames.find(f=>f.at.startsWith('2020-12-18')&&w.initialFrameIds.includes(f.id)).id;})()");
@@ -51,13 +59,14 @@ export async function runReportingDefaultFlow(browser,step=async()=>{}){
  await step('In the profile, choose a default reporting currency and a default FX table.','#profile-reporting-default');
  await submit('#preferences-form');await wait("!document.querySelector('#profile-dialog').open&&"+idle);
  await wait(`/your default$/.test(${summary})&&`+idle);
- await check('saving the default moves the open Trading P&L form to it, on the newest revision of the table, and the closed Advanced settings line says so',
+ await check('saving the default moves the open Trading P&L form to it, on the revision of the table in force at the date, and the closed Advanced settings line says so',
   `!document.querySelector('#risk-pnl-view .pnl-advanced').open&&${summary}.endsWith(' · reporting currency EUR with Desk FX rates (Rev 2), your default')`,summary);
- await step('Trading P&L now starts on the default and says so, with the newest revision of the table.','#risk-pnl-view .pnl-advanced');
+ await step('Trading P&L now starts on the default and says so, with the revision of the table in force at this date.','#risk-pnl-view .pnl-advanced');
 
  await evaluate("document.querySelector('#risk-pnl-view .pnl-advanced').open=true");
  await check('the fields show the exact currency and table revision a run will send, and that they are the default',
   `${value(pnl.currency)}==='eur'&&${chosen(pnl.table)}==='Desk FX rates (Rev 2)'&&${started}.test(${note(pnl.note)})`,note(pnl.note));
+ await check('the FX table field offers only the revision in force at the date, not the superseded or the later one',offered(pnl.table),offeredText(pnl.table));
  await step('Advanced settings show the currency and the exact table revision a run will send.',pnl.note);
 
  await set(pnl.currency,'');
@@ -77,7 +86,16 @@ export async function runReportingDefaultFlow(browser,step=async()=>{}){
  await check('the FX markets page shows the dated cash FX calculator',`${shown(cash.table)}&&${shown(cash.currency)}`);
  await check('the dated cash FX calculator starts on the same default and says so',
   `${chosen(cash.table)}==='Desk FX rates (Rev 2)'&&${value(cash.currency)}==='eur'&&${started}.test(${note(cash.note)})`,note(cash.note));
+ await check('the calculator offers only the revision of the table in force at the date',offered(cash.table),offeredText(cash.table));
  await step('The dated cash FX calculator starts on the same default.',cash.note);
+
+ // Each revision of the table states its standing at the date; the converter offers only the one in force.
+ await click('[data-fx-tab="tables"]');await wait(`!!document.querySelector(${JSON.stringify(tables.search)})&&`+idle);
+ await set(tables.search,'Desk FX rates');await wait(`${tables.rows}.length===3`);
+ await check('the FX tables list states each revision\'s standing at the date: superseded, in force, effective later',
+  `JSON.stringify(${tables.rows}.sort((a,b)=>a[1].localeCompare(b[1])))===${JSON.stringify(JSON.stringify([['Desk FX rates','Rev 1','Superseded'],['Desk FX rates','Rev 2','In force'],['Desk FX rates','Rev 3','Effective later']]))}`,`JSON.stringify(${tables.rows})`);
+ await check('the converter offers only the revision in force at the date',offered(tables.convert),offeredText(tables.convert));
+ await step('FX tables state each revision\'s standing at this date. Calculations use the revision in force.',tables.grid);
 
  // The default is the person's saved record: a reloaded page reads it again.
  await command('Page.reload');await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);

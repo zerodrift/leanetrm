@@ -1,5 +1,5 @@
 import {emptyGridLayout,renderDataGrid,type GridLayout} from './data-grid.js';
-import {auditDetails,fxCashFixingLabel} from './display-labels.js';
+import {auditDetails,fxCashFixingLabel,fxTableStandingLabel} from './display-labels.js';
 import {displayDate,friendly} from './market-view.js';
 import {zonedField} from './user-time.js';
 import {refreshUserTimes,userTime} from './user-time-display.js';
@@ -15,8 +15,12 @@ export type FxTableRecord={
  tableId:string;id:string;code:string;name:string;revision:number;previousId:string|null;
  referenceCatalogId:string;referenceRevisionId:string;spotDate:string;
  interpolationPolicy:string;extrapolationPolicy:string;effectiveAt:string;knownAt:string;reason:string;
+ // In the view read: the revision in force at its valuation time, one the revision in force replaced, or one effective after it.
+ standing:'in_force'|'superseded'|'effective_later';
  entries:FxTableEntry[];
 };
+// A calculation offers only the revision of each table in force in the view; the server refuses any other.
+const inForce=(tables:FxTableRecord[])=>tables.filter(t=>t.standing==='in_force');
 export type FxFixingRecord={
  observationId:string;firstObservationId:string;correctsObservationId:string|null;
  anchorAt:string;publishedAt:string;knownAt:string;value:string;sourceEventId:string;sourceRevisionId:string;
@@ -102,6 +106,10 @@ type FxTab='tables'|'curves'|'defaults'|'dated-cash';
 export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
  let epoch=0;
  let data:FxWorkspacePayload|null=null;
+ // The snapshot the shown workspace was read at. Its calculations run in that same view: at the snapshot's time under
+ // the workspace's knowledge cutoff, so they use the FX table revisions it lists as in force.
+ let snapshot:string|null=null;
+ const view=(ws:FxWorkspacePayload)=>({...(snapshot?{snapshotId:snapshot}:{}),effectiveOn:ws.context.effectiveOn,knownAt:ws.context.knownAt,knowledgeMode:'at'});
  let activeTab:FxTab='tables';
  let selectedTableKey:string|null=null;
  let selectedCurveKey:string|null=null;
@@ -199,10 +207,11 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
 
  function renderTablesTab(ws:FxWorkspacePayload){
   const wrap=el('div',undefined,'fx-tab-stack');
-  const latest=latestTables(ws.fxTables);
-  if(!latest.length)selectedTableKey=null;
+  const latest=latestTables(ws.fxTables),usable=inForce(ws.fxTables);
+  const first=usable[0]??latest[0];
+  if(!first)selectedTableKey=null;
   else if(!selectedTableKey||!ws.fxTables.some(t=>`${t.tableId}:${t.revision}`===selectedTableKey))
-   selectedTableKey=`${latest[0].tableId}:${latest[0].revision}`;
+   selectedTableKey=`${first.tableId}:${first.revision}`;
 
   // 1. FX Tables Grid
   const listCard=el('section',undefined,'card');
@@ -217,6 +226,7 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
     return [
      t.name,
      `Rev ${t.revision}`,
+     fxTableStandingLabel(t.standing),
      displayDate(t.spotDate),
      String(pairs.size),
      String(t.entries.length),
@@ -226,8 +236,8 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
     ];
    });
    renderDataGrid(gridHost,'fx-tables-grid','fx',
-    ['Table','Revision','Spot date','Pairs','Pillars','Interpolation','Extrapolation','Effective time'],
-    rows,[3,4],o.busy,{
+    ['Table','Revision','Standing','Spot date','Pairs','Pillars','Interpolation','Extrapolation','Effective time'],
+    rows,[4,5],o.busy,{
      keys,layout:layout('fx-tables-grid'),onLayout:v=>{layouts['fx-tables-grid']=v;},
      onRowOpen:i=>{selectedTableKey=keys[i];render();},
      onRowSelect:i=>{selectedTableKey=keys[i];render();},
@@ -267,13 +277,18 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
   convCard.append(el('h3','Currency and unit price converter'));
   const convForm=el('div',undefined,'fx-form-grid');
   const tblSel=el('select'); tblSel.dataset.fx='convert-table';
-  if(!ws.fxTables.length)tblSel.add(new Option('No FX tables available',''));
-  else for(const t of ws.fxTables)tblSel.add(new Option(`${t.name} (Rev ${t.revision} · spot ${displayDate(t.spotDate)})`,`${t.tableId}:${t.revision}`,false,`${t.tableId}:${t.revision}`===selectedTableKey));
+  // The converter starts on the revision opened in the list only when it is in force; otherwise nothing is chosen.
+  const convTable=usable.find(t=>`${t.tableId}:${t.revision}`===selectedTableKey);
+  if(!usable.length)tblSel.add(new Option('No FX tables available',''));
+  else{
+   tblSel.add(new Option('Choose an FX table…','',!convTable,!convTable));
+   for(const t of usable)tblSel.add(new Option(`${t.name} (Rev ${t.revision} · spot ${displayDate(t.spotDate)})`,`${t.tableId}:${t.revision}`,false,t===convTable));
+  }
   const modeSel=el('select'); modeSel.dataset.fx='convert-mode';
   modeSel.add(new Option('Money amount','money'));
   modeSel.add(new Option('Unit price (currency + unit + multiplier)','price'));
   const valDate=el('input'); valDate.type='date'; valDate.dataset.fx='convert-date';
-  valDate.value=selected?.spotDate??ws.context.effectiveOn;
+  valDate.value=convTable?.spotDate??ws.context.effectiveOn;
   const srcCcy=el('select'); srcCcy.dataset.fx='convert-src-ccy'; fillCurrencySelect(srcCcy,ws.currencies[0]?.code);
   const dstCcy=el('select'); dstCcy.dataset.fx='convert-dst-ccy'; fillCurrencySelect(dstCcy,ws.currencies[1]?.code??ws.currencies[0]?.code);
   const valueInput=el('input'); valueInput.type='text'; valueInput.inputMode='decimal'; valueInput.dataset.fx='convert-value'; valueInput.placeholder='e.g. 1000 or 3.45';
@@ -309,7 +324,7 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
     sourceCurrency:srcCcy.value,targetCurrency:dstCcy.value,
     ...(modeSel.value==='money'?{amount:val}:{price:val,sourceQuantity:srcQty.value,sourceMultiplier:srcMult.value.trim()||'1',targetQuantity:dstQty.value,targetMultiplier:dstMult.value.trim()||'1'}),
     ...(explicitLegs?{legs:explicitLegs}:{useUniqueSuggestedPath:true}),
-    effectiveOn:ws.context.effectiveOn,knownAt:ws.context.knownAt,knowledgeMode:'at',
+    ...view(ws),
    };
    const res=await o.api<ConvertResult>('fx/tables/convert',payload);
    if(version!==epoch)return;
@@ -602,8 +617,9 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
   const controls=el('div',undefined,'fx-form-grid');
   // Both start on the person's saved default where this view offers it, and otherwise on nothing: the projection asks for them.
   const start=reportingDefaultStart(ws.reportingDefault);
-  const tblSel=el('select'); tblSel.dataset.fx='cash-table'; tblSel.add(new Option(ws.fxTables.length?'Choose an FX table…':'No FX tables available',''));
-  for(const t of ws.fxTables)tblSel.add(new Option(`${t.name} (Rev ${t.revision})`,`${t.tableId}:${t.revision}`));
+  const cashTables=inForce(ws.fxTables);
+  const tblSel=el('select'); tblSel.dataset.fx='cash-table'; tblSel.add(new Option(cashTables.length?'Choose an FX table…':'No FX tables available',''));
+  for(const t of cashTables)tblSel.add(new Option(`${t.name} (Rev ${t.revision})`,`${t.tableId}:${t.revision}`));
   tblSel.value=start?.table??'';
   const repCcy=el('select'); repCcy.dataset.fx='cash-rep-ccy'; fillCurrencySelect(repCcy); repCcy.add(new Option('Choose a reporting currency…',''),0);
   repCcy.value=start?.currency??'';
@@ -645,8 +661,7 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
    const paths:unknown[]=[];
    if(needed.length){
     const suggested=await o.api<TablePathsResult>('fx/tables/paths',{
-     tableId,revision:Number(revText),reportingCurrency:repCcy.value,sourceCurrencies:needed,
-     effectiveOn:ws.context.effectiveOn,knownAt:ws.context.knownAt,knowledgeMode:'at',
+     tableId,revision:Number(revText),reportingCurrency:repCcy.value,sourceCurrencies:needed,...view(ws),
     });
     if(version!==epoch)return;
     const ambiguous:{currencyCode:string;suggestedPaths:{legs:ConvertLeg[]}[]}[]=[];
@@ -679,7 +694,7 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
    const res=await o.api<DatedCashResult>('fx/dated-cash',{
     tableId,revision:Number(revText),reportingCurrency:repCcy.value,paths,
     items:items.map(i=>({id:i.id.value.trim(),amount:i.amount.value.trim(),currencyCode:i.ccy.value,paymentDate:i.date.value})),
-    numericalPolicy:ws.policies.numerical,effectiveOn:ws.context.effectiveOn,knownAt:ws.context.knownAt,knowledgeMode:'at',
+    numericalPolicy:ws.policies.numerical,...view(ws),
    });
    if(version!==epoch)return;
    outHost.replaceChildren();
@@ -711,13 +726,13 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
   const qs=snap?`?snapshotId=${encodeURIComponent(snap)}`:'';
   const loaded=await o.api<FxWorkspacePayload>(`fx/workspace${qs}`);
   if(version!==epoch)return;
-  data=loaded;
+  data=loaded;snapshot=snap;
   render();
  }
 
  return{
   load,
-  reset(){epoch++;data=null;activeTab='tables';selectedTableKey=null;selectedCurveKey=null;pendingRequests.clear();status.textContent='';body.replaceChildren();},
+  reset(){epoch++;data=null;snapshot=null;activeTab='tables';selectedTableKey=null;selectedCurveKey=null;pendingRequests.clear();status.textContent='';body.replaceChildren();},
   refresh(){refreshUserTimes(host,o.zone());},
  };
 }

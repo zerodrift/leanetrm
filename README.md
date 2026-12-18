@@ -543,7 +543,10 @@ statement reconciliation and financial-accounting work for each.
   (D612, migration `0557`, pending review and merge), a person can save a
   default reporting currency and FX table in their profile; Trading P&L and the
   dated cash FX calculator start on it and each report still sends its own
-  selection. Cross-currency commodity settlement,
+  selection. On branch `claude/fx-table-in-force` (D613, migration `0558`,
+  pending review and merge), every calculation reads the revision of each FX
+  table in force in its view, and the FX markets page states each revision's
+  standing. Cross-currency commodity settlement,
   quanto/compo/cross-currency HRCO pricing (Phase 4A) and FX maturity
   cash-settlement lifecycle remain open. See
   [currency contracts](docs/currency-and-price-units.md),
