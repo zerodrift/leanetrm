@@ -1096,6 +1096,13 @@ class CheckAllTests(unittest.TestCase):
                 1 if group in ("all", "portfolio") else 0,
                 group,
             )
+            # Its browser flow reads the default reporting currency (D612).
+            for command in http_fx:
+                self.assertEqual(
+                    command[-3:],
+                    ["--browser-check", "--browser", str(Path("/browser"))],
+                    group,
+                )
 
     def test_exchange_connectors_and_margin_adapters_run_once_in_managed(self) -> None:
         expected = [

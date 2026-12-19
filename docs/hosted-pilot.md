@@ -653,6 +653,36 @@ no required stop. Any starting release is supported.
 - **Recovery.** Nothing beyond the ordinary release backup; the change writes no
   business data.
 
+### A person's default reporting currency and FX table (D612, migration 0557)
+
+Implemented on branch `claude/reporting-fx-default`, stacked on the change above
+and pending review and merge. No stored business-data change and no required
+stop. Any starting release is supported.
+
+- **Migration.** `0557_reporting_fx_default.sql` adds
+  `presentation.reporting_fx_choices` and the functions
+  `security.reporting_fx_choice` and `security.choose_reporting_fx`. It rewrites
+  no row. It takes the write epoch and the shared advisory lock, with a
+  five-second lock timeout.
+- **Affected interfaces.** `GET /api/fx/workspace` gains `reportingDefault`.
+  `POST /api/fx/reporting-default` is new and needs `ReadMarketData`. No request
+  changes meaning: a report request that names no reporting selection is still a
+  native-currency request, whatever the caller has saved.
+- **Behavior.** A person saves the default in their profile. Trading P&L and the
+  dated cash FX calculator start on it, with the newest revision of the table
+  known in the view, and say so. The dated cash FX calculator no longer
+  preselects an FX table and currency for a person with no default: it asks
+  for both, and the table chosen in the FX table list does not choose it.
+  Saving the default is not refused in a historical or live view.
+- **Saved state.** No saved profile, layout or report is reset or converted. The
+  default is one row per person and catalog, kept apart from the preference
+  profile.
+- **Agents.** An agent acting under a delegation has no default and cannot save
+  one; it states the selection of each report it asks for.
+- **Recovery.** Nothing beyond the ordinary release backup. Restoring a backup
+  from before the migration loses the saved defaults only; each person saves
+  theirs again.
+
 ## Page assistant
 
 The page assistant runs under `--hosted-pilot` ([ai-assistant.md](ai-assistant.md) §11,

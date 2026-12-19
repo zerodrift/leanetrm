@@ -441,8 +441,20 @@ and a measurement of the timing evidence on a large book. The FX
 workspace check runs Trading P&L with a table-backed FX selection against a
 database. Also open: database-backed checks of scheduled-bundle reads and of the
 translated fee bridge over recorded commissions, which no check in the
-repository runs today, and a recorded browser flow that reaches the
-reporting-currency section of the Trading P&L page. D551 implements configured native price and volatility shocks;
+repository runs today, and a recorded browser flow that runs a translated
+Trading P&L report and reads its reporting-currency section.
+[D612](decisions.md#d612--a-persons-default-reporting-currency-and-fx-table)
+(implemented on branch `claude/reporting-fx-default`, stacked on D611, pending
+review and merge) lets a person save a default reporting currency and FX table
+in their profile, with migration 0557; Trading P&L and the dated cash FX
+calculator start on it and every report still sends its own selection. Open
+after it: reporting-currency forms on the trade blotter and on Portfolio Risk,
+which take a selection through their APIs only and will start on the same
+default; reading the FX tables again when a knowledge cutoff is typed on the
+Trading P&L form; triangulation paths, which the default does not hold; and
+a browser check in the application of the FX markets page's other tabs, which
+the D612 browser flow does not open. D551 implements configured
+native price and volatility shocks;
 see [curve risk settings](curve-risk-settings.md). These plans do not qualify a
 populated installation or authorize deployment; executed component checks and
 unrun gates are distinguished in the qualification plan.
