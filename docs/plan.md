@@ -412,7 +412,15 @@ observed FX table persistence (`0520`), unpaid/paid fee balance bridge
 persisted `fx_convert` nodes (`0529`), regional intake (`0530`) and bookable
 FX hedges (`0531`). Full population replay and FX maturity cash-settlement
 lifecycle (`fx_delivery_due`) remain open; component checks are not installation
-qualification. D551 implements configured native price and volatility shocks;
+qualification. On branch `claude/exciting-curie-dd5mfl` (pending review and
+merge) FX fixing corrections can be recorded (migration `0556`) and the
+**Markets → FX markets** tables draw their columns; the FX workspace check seeds
+a synthetic EUR/USD CIP curve, records and corrects a fixing on it, and shows
+each person's write forms in a browser
+([write forms and fixing corrections](fx-reporting-design.md#fx-markets-workspace-write-forms-and-fixing-corrections)).
+The ordinary preview defines no CIP curve and so offers no fixing form, and with
+no snapshot selected the page reads today's UTC date instead of asking for one.
+D551 implements configured native price and volatility shocks;
 see [curve risk settings](curve-risk-settings.md). These plans do not qualify a
 populated installation or authorize deployment; executed component checks and
 unrun gates are distinguished in the qualification plan.
@@ -3093,6 +3101,16 @@ Record environment, versions, latency distribution, memory, throughput, database
 reads and actual curve/pricer execution counts. Agree measurable budgets after
 collecting the first representative results. Measure core CPU work separately
 from database, serialization and end-to-end latency.
+
+Catalog-scoped reads must also answer when table statistics list other catalogs'
+values but not a catalog's own: after a bulk load into analyzed tables until
+autovacuum analyzes them again, and for a small catalog in a large table. A
+volatility surface read failed that way in hosted CI; migration `0545` plans its
+probe generically, and the volatility surface check, pending on
+`claude/exciting-curie-dd5mfl`, reads a surface under such statistics
+([verification](verification.md#volatility-surface-reads-under-statistics-that-predate-the-catalog)).
+Other catalog-scoped readers that plan for the requested catalog have not been
+audited for the same exposure.
 
 Business-page readiness has a less-than-one-second target (D142), including the
 authorized data a person can use. The owned `tools/benchmark_pages.py` workload
