@@ -350,7 +350,7 @@ def check_translated_pnl(
             fx["currencyLabel"],
             fx["totalError"],
         ) == (
-            "fx_gross_pnl_translation_v1",
+            "fx_gross_pnl_translation_v2",
             "fx_reporting_leaf_half_even_18_v1",
             "EUR",
             None,

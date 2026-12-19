@@ -482,9 +482,10 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
         FxReportingPrepared? fx=null;FxPnlReport? fxReport=null;FxCommissionReport? fxCommissionBridge=null;
         if(request.Fx is {} conversion)
         {
+            var (fxOpening,fxClosing)=(FxReportingStore.Point(openingPoint,conversion,ct),FxReportingStore.Point(closingPoint,conversion,ct));
             fx=await new FxReportingStore(database).Prepare(connection,conversion,
-                FxReportingPnl.Queries(openingPoint,closingPoint).Concat(FxCommissionPnl.Queries(first.Commissions,last.Commissions)),ct);
-            fxReport=FxReportingPnl.Compare(FxReportingStore.Point(openingPoint),FxReportingStore.Point(closingPoint),fx.Market);
+                FxReportingPnl.Queries(fxOpening,fxClosing).Concat(FxCommissionPnl.Queries(first.Commissions,last.Commissions)),ct);
+            fxReport=FxReportingPnl.Compare(fxOpening,fxClosing,fx.Market);
             fxCommissionBridge=FxCommissionPnl.Compare(commissions,fx.Market);
         }
         var named=NamedDynamics(request,first.Prepared);

@@ -426,8 +426,18 @@ stays a supported earlier version. Open after it: an interface that authors FX
 curve definitions, whether a new definition revision may still name version 1,
 a way to carry an FX history across the definition revision that adopts version
 2 (a report spanning the adoption has no consolidated total), and stating the
-cash fixing policy on the P&L report itself. Selected by the owner and not yet implemented: a rate on the date basis of
-date-discounted values. The FX
+cash fixing policy on the P&L report itself.
+[D611](decisions.md#d611--endpoint-fx-rate-on-the-discount-timing-of-the-value)
+(implemented on branch `claude/fx-date-basis-rate`, stacked on D610, pending
+review and merge) converts each endpoint value under a scheduled bundle with the
+rate on its own discount timing, read from the factors its valuation resolved,
+and withholds a value whose timing is mixed or unstated. Open after it:
+translating a holding with payments on both timings, which every funded futures
+option with margin still due is; the owner's decision on whether a dated holding
+converts with the dated rate on its last payment day, which would amend D511;
+timing evidence for an amount carried at face with no declared discount input;
+the same check in the reporting-currency columns of the FX workspace blotter;
+and a measurement of the timing evidence on a large book. The FX
 workspace check runs Trading P&L with a table-backed FX selection against a
 database. Also open: database-backed checks of scheduled-bundle reads and of the
 translated fee bridge over recorded commissions, which no check in the

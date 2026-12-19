@@ -74,12 +74,18 @@ Known gaps in reporting-currency P&L, recorded with D608:
   so one instant has one rate. A definition that still names version 1 keeps the
   gap. No interface in the repository authors an FX curve definition under
   either policy; see [fixing selection](#fixing-selection-and-carry).
-- **Date-discounted values.** Swaps, options, FX forwards and PPAs discount by
-  date, with a factor of one on the close's date, while the endpoint rate is
-  anchored at the close instant. Converting such a value with that rate mixes two
-  timing bases. The owner has selected a rate built from the same bundle's
-  date-based factors for those holdings; it is not implemented, and the
-  translation does not yet check the timing basis of a declared current PV.
+- **Date-discounted values.** Swaps and FX forwards and swaps discount by UTC
+  date, with a factor of one on the close's date, while the endpoint rate of
+  D511 is measured from the close instant. D611 (implemented on branch
+  `claude/fx-date-basis-rate`, pending review and merge) converts each endpoint
+  value under a scheduled bundle with the rate on that value's own
+  [discount timing](#discount-timing-of-an-endpoint-value). A holding with
+  payments on both timings, or on one its factors do not state, is unavailable
+  unless it is already in the reporting currency; a funded futures option with
+  margin still due is one.
+  The reporting-currency columns of the FX workspace blotter do not make this
+  check: they convert with the rate measured from the instant and do not read
+  the declared value basis.
 - **As-known history.** An as-known run reads a rate under both cutoffs for every
   unchanged earlier flow, within the 4,096-query limit of one report.
 - **Database-backed checks.** The FX workspace check runs Trading P&L with a
@@ -100,7 +106,7 @@ unit factor under a selected zero-rate policy.
 
 | Native result | Selected treatment |
 | --- | --- |
-| Remaining PV at valuation instant t | Convert with valuation-effective X(t), retaining the native PV and its contract |
+| Remaining PV at valuation instant t | Convert with the valuation-effective rate on the value's own discount timing, X(t) or X_d(t) ([discount timing](#discount-timing-of-an-endpoint-value)), retaining the native PV and its contract |
 | Deterministic nominal cash N payable at exact T > t | Report forward-converted future cash N × F(t,T), clearly labelled with T; PV is N × F(t,T) × D_Q(t,T) under an explicitly selected compatible funding context |
 | Due or overdue unpaid cash, T <= t | Reuse the native due/unpaid valuation policy and convert its current remaining PV with X(t); the existing nominal policy gives N × X(t) |
 | Generic undiscounted model value, stochastic payoff aggregate, execution P&L or horizon value | No automatic conversion into remaining PV; translated P&L is unavailable until that measure has a qualified conversion contract |
@@ -126,6 +132,58 @@ Future cash from different dates is not summed and labelled present value.
 Existing currency-specific rates and Side cash schedules supply the calculation.
 The converted reporting projection never changes native economic terms or
 discounting. Forward/PV equality requires matching funding conventions.
+
+### Discount timing of an endpoint value
+
+A remaining PV is a value at its valuation instant under one of two timing laws.
+Exact-instant discounting (`linear_utc_day_discount_ratio_v1`) measures each
+factor from the valuation instant. Dated discounting measures whole UTC days from
+the valuation date, so its factor is one for the whole of that date. X(t) is built
+from exact-instant factors. Converting a dated value with it mixes the two laws:
+a covered receivable sold at the bundle's own dated forward, worth nothing in
+either currency, would translate to an amount that is not zero.
+
+Under a scheduled bundle, translated Trading P&L (`fx_gross_pnl_translation_v2`,
+D611) converts each endpoint value on the timing its own valuation used. The
+timing is read from the discount factors resolved by the exact prepared source
+that valued the holding, never from the instrument type:
+
+| Remaining payments of the holding | Endpoint rate |
+| --- | --- |
+| All discounted from the valuation instant | X(t) |
+| All discounted by UTC date | X_d(t), the [dated anchor rate](#forward-and-immediate-conversion) of the same bundle |
+| None left to discount: each is due on the valuation date, or the value holds no discounted payment | X(t), as for due unpaid cash |
+| Some on each timing | Unavailable, `fx_value_timing` |
+| A factor that states no timing: a supplied scalar, a declared payment carried at its face amount inside a value declared present, or payment inputs the engine cannot establish | Unavailable, `fx_value_timing` |
+| Any of the above, when the value is already in the reporting currency | No rate is read; stated at face |
+
+- Both rates come from one bundle: the same fixing, pinned rates and
+  conventions. The endpoint rule is the same for both: the bundle anchored at the
+  endpoint instant, under the endpoint's own knowledge cutoff.
+- A holding's opening FX correction is measured on the timing its opening value
+  carries, as the opening rate of that timing under the two cutoffs.
+- A funded futures option with margin still due has payments on both timings:
+  its expiry is discounted by UTC date and its margin dues from the valuation
+  instant. In a foreign currency it is unavailable under a scheduled bundle,
+  cash-settled or physically delivered, and so is the consolidated total of a
+  scope holding one.
+- A dated holding whose last payments fall due on the valuation date has no dated
+  factor that day and converts with X(t) at that endpoint, as due unpaid cash
+  does. The same due amount inside a holding with a later dated payment converts
+  with X_d(t), because a holding converts as one value. The two rates differ by
+  the interest differential over the part of a day between the anchor time and
+  the settlement time.
+- The timing is read from the payment inputs a valuation declares. An amount
+  carried at face with no declared input is not seen: a funded physical future
+  under nominal carrying converts on the timing of its margin due.
+- An unavailable holding withholds the consolidated total (`fx_pnl_incomplete`)
+  and leaves native figures unchanged.
+- An observed table states one rate for a date and no discount timing. Under a
+  table every declared current PV converts at the table's rate for the endpoint
+  date, as before.
+- A value that is not a declared current PV stays unavailable with
+  `fx_value_basis` under either source. An FX forward or FX swap booked
+  undiscounted declares none, like an undiscounted swap.
 
 ## Fixing and curve bundle
 
@@ -225,7 +283,18 @@ F(a,T) = S(a,s) × [D_B(a,T)/D_B(a,s)] / [D_Q(a,T)/D_Q(a,s)]
 X(a)   = S(a,s) × D_Q(a,s)/D_B(a,s)
 X_carried(u) = F(a,u)
 X(a) × D_B(a,T) = F(a,T) × D_Q(a,T)
+X_d(a) = S(a,s) × Dd_Q(a,s)/Dd_B(a,s)
+X_d(a) × Dd_B(a,T) = F_d(a,T) × Dd_Q(a,T)
 ```
+
+D(a,T) measures time from the anchor instant. Dd(a,T) is the same curve's factor
+for the whole UTC days from the anchor's date to the date of T, one on the
+anchor's own date, and F_d is the forward built from those factors. X_d is the
+dated anchor rate, for a value discounted by UTC date
+([discount timing](#discount-timing-of-an-endpoint-value)). For EUR at 5% and USD
+at 3%, simple Act/365, spot 1.1 settling in two days, an anchor at 16:00 UTC and
+settlement at 22:00 UTC, EUR 1,000,000 converts to USD 1,100,135.57 with X and
+USD 1,100,120.53 with X_d.
 
 A current bundle has a=t. The same retained factors supply every route; dates
 outside either curve's coverage are unavailable. Zero-basis covered interest
@@ -323,7 +392,9 @@ Unavailable optional Greeks affect explanation only, not a complete actual P&L.
 ## P&L, revisions and fees
 
 Use original endpoint PVs and event-effective cash conversions
-(`fx_gross_pnl_translation_v1`, stated on each result; D608):
+(`fx_gross_pnl_translation_v2`, stated on each result; D608, D611). Each endpoint
+PV converts on its own
+[discount timing](#discount-timing-of-an-endpoint-value):
 
 ```text
 gross P&L = closing value - opening value + period economic cash

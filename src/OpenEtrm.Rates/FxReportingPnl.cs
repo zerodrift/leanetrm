@@ -5,7 +5,10 @@ using OpenEtrm.MarketData.Trading;
 
 namespace OpenEtrm.Rates;
 
-public enum FxPnlValueBasis { CurrentPresentValue=1,Unsupported }
+// A current present value states how it measures time to the payments it discounts. CurrentPresentValue measures from the
+// valuation instant, or discounts no payment still to come. DatedPresentValue measures whole UTC days, with a factor of one
+// on the valuation date. UnstatedTiming is a current present value that is neither: it mixes the two or names no basis.
+public enum FxPnlValueBasis { CurrentPresentValue=1,Unsupported,DatedPresentValue,UnstatedTiming }
 public sealed record FxPnlPoint(PnlAccountingPoint Accounting,ImmutableDictionary<AccountingPositionKey,FxPnlValueBasis> ValueBases);
 public sealed record FxPnlAmounts(ExactMoney OpeningValue,ExactMoney ClosingValue,ExactMoney ValueMovement,ExactMoney PeriodCash,
     ExactMoney PriorCashKnowledgeAdjustment,ExactMoney NonEarningTransfers,ExactMoney EconomicPnl);
@@ -24,18 +27,22 @@ public sealed record FxPnlReport(PnlAccountingReport Native,ReferenceKey Currenc
 
 public static class FxReportingPnl
 {
-    public const string Policy="fx_gross_pnl_translation_v1";
+    public const string Policy="fx_gross_pnl_translation_v2";
     private static readonly ExactDecimal Minus=ExactDecimal.Parse("-1");
 
-    // Every conversion Compare can read for these endpoints. A holding it then withholds for its value basis or an
-    // estimated native value is still asked here, where neither is known.
-    public static IEnumerable<FxPnlRateQuery> Queries(PnlAccountingPoint opening,PnlAccountingPoint closing)
+    // Every conversion Compare can read for these endpoints. A holding it then withholds for an estimated native value,
+    // which is not known here, is still asked; one it withholds for its declared value basis reads no rate and asks none.
+    public static IEnumerable<FxPnlRateQuery> Queries(FxPnlPoint from,FxPnlPoint to)
     {
-        if(opening is null||closing is null)throw new MarketDataException("fx_pnl_context","Supply both native accounting points.");
-        foreach(var point in new[]{opening,closing})
-            foreach(var held in point.Positions)yield return new(held.RemainingValue.Currency,point.At,point.KnownAt,FxPnlRateUse.Endpoint);
-        if(opening.KnownAt!=closing.KnownAt)
-            foreach(var held in opening.Positions)yield return new(held.RemainingValue.Currency,opening.At,closing.KnownAt,FxPnlRateUse.Endpoint);
+        if(from?.Accounting is not {} opening||to?.Accounting is not {} closing||from.ValueBases is null||to.ValueBases is null)
+            throw new MarketDataException("fx_pnl_context","Supply both native accounting points and their declared value bases.");
+        foreach(var point in new[]{from,to})
+            foreach(var held in point.Accounting.Positions)
+                if(EndpointUse(point,held.Position) is {} use)
+                {
+                    yield return new(held.RemainingValue.Currency,point.Accounting.At,point.Accounting.KnownAt,use);
+                    if(ReferenceEquals(point,from)&&opening.KnownAt!=closing.KnownAt)yield return new(held.RemainingValue.Currency,opening.At,closing.KnownAt,use);
+                }
         var first=new Endpoint(opening);var last=new Endpoint(closing);
         foreach(var position in first.Flows.Select(g=>g.Key).Union(last.Flows.Select(g=>g.Key)))
             foreach(var cash in Recognized(first,last,position))
@@ -83,9 +90,13 @@ public static class FxReportingPnl
             ExactMoney Value(FxPnlPoint point,Endpoint endpoint,DateTimeOffset knownAt)
             {
                 if(!endpoint.Positions.TryGetValue(row.Position,out var held))return ExactMoney.Parse("0",market.Currency);
-                if(!point.ValueBases.TryGetValue(row.Position,out var basis)||basis!=FxPnlValueBasis.CurrentPresentValue)
-                    throw new MarketDataException("fx_value_basis","The native endpoint value has no qualified current-PV conversion contract.");
-                return market.Convert(held.RemainingValue,point.Accounting.At,knownAt,FxPnlRateUse.Endpoint);
+                var unstated=point.ValueBases.GetValueOrDefault(row.Position)==FxPnlValueBasis.UnstatedTiming;
+                // A current present value already in the reporting currency reads no rate, so its discount timing selects none.
+                var use=unstated&&held.RemainingValue.Currency==market.Currency?FxPnlRateUse.Endpoint:EndpointUse(point,row.Position);
+                if(use is {} read)return market.Convert(held.RemainingValue,point.Accounting.At,knownAt,read);
+                throw unstated
+                    ?new MarketDataException("fx_value_timing","The native endpoint value discounts its payments on no single stated timing basis.")
+                    :new MarketDataException("fx_value_basis","The native endpoint value has no qualified current-PV conversion contract.");
             }
             FxPnlLine Line(Func<List<ExactMoney>> leaves,List<ExactMoney> all)
             {
@@ -135,7 +146,12 @@ public static class FxReportingPnl
             Total(r=>r.OpeningFxCorrection,allCorrections,"fx_opening_correction_incomplete","One or more opening FX corrections are unavailable."),
             unconverted.ToImmutable(),market);
     }
-    private static bool Unavailable(MarketDataException error)=>error.Code is "fx_rate_missing" or "fx_value_basis" or "fx_numeric_range";
+    private static bool Unavailable(MarketDataException error)=>error.Code is "fx_rate_missing" or "fx_value_basis" or "fx_value_timing" or "fx_numeric_range";
+    // The endpoint rate a held value converts with, on the timing basis it declares. Other values convert with none.
+    private static FxPnlRateUse? EndpointUse(FxPnlPoint point,AccountingPositionKey position)=>point.ValueBases.GetValueOrDefault(position) switch
+    {
+        FxPnlValueBasis.CurrentPresentValue=>FxPnlRateUse.Endpoint,FxPnlValueBasis.DatedPresentValue=>FxPnlRateUse.DatedEndpoint,_=>null
+    };
 
     // One flow as the endpoints recognize it: Was under the opening cutoff, Now under the closing cutoff, or both when both
     // recognize the same amount at the same effective instant. Before and After are the conversions those leaves read.
