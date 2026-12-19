@@ -43,8 +43,25 @@ merged tree (546 migrations) the FX workspace acceptance check with
 `--browser-check` passed again (exit 0): every HTTP section, the dated cash
 policy refusals included, and 63 browser checks.
 
-Not run: `tools/check_all.py`, the C# check suites, the other pages' browser
-flows, a new recording (the page did not change), and any check through hosted
+On 19 December 2026, on top of `8507bf6` and in the same environment, money
+conversion through `POST /api/fx/tables/convert` was made to refuse a request
+that selects no supported numerical policy, and the page to name the workspace's
+policy on money conversions
+([numerical policy](fx-reporting-design.md#numerical-policy)).
+
+| Check | Result |
+|---|---|
+| New HTTP check of the converter's policy, against the unfixed API (`tools/run_preview.py --fx-workspace-check`) | Failed as intended at its first case: a money conversion naming no policy was converted (HTTP 200) and its result stated no policy. The run stopped there, so its other cases were not tried against the unfixed API. |
+| Page test, extended to require the workspace's policy on both money conversion requests and none on a unit price conversion, against the unchanged page (`node --test --test-name-pattern="renders human labels" web/tests/fx-workspace-browser.test.mjs`) | Failed as intended: both money conversions sent no policy. |
+| FX workspace acceptance check (`tools/run_preview.py --fx-workspace-check --browser-check`), with the fix, before it was committed | Passed (exit 0): every HTTP section and 63 browser checks. A money conversion naming no policy, a null, empty, blank or unsupported one, or the supported one in capitals, is refused with 422 `fx_numeric_policy`, and one naming no policy for a table revision that does not exist is refused the same way, so the refusal comes before any read. A non-string policy is refused as malformed (400 `request_format`). A unit price conversion naming a policy is refused with 422 `fx_convert_input`. The money conversion naming the supported policy states it, and the money, forward, triangulation and AECO and NBP unit price conversions still give their expected values. The dated cash policy checks still pass. After the independent review below, the empty, unknown-table and non-string cases were added and this check was run again. |
+| Independent adversarial review of the change, by reading the code | Found no way to convert money without naming the supported policy, no rounding on the unit price path and no other caller of the endpoint. Its findings were applied: the rollback case and the non-string refusal are documented, the pilot entries carry their pending branch, and the check gained the cases above. A blank quote multiplier converted as 1 and a parameter default in FX portfolio risk are listed as open in the [plan](plan.md#lifecycle-pl-and-fx-qualification). |
+| FX workspace page test (`node --test web/tests/fx-workspace-browser.test.mjs`) | 9 of 9 passed. |
+| Market data checks (`dotnet run --no-restore --project tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj`), after `FxReportingNumerics.Select` began returning the policy | 889 passed (exit 0), with no build warnings. |
+| Rate checks (`dotnet run --no-restore --project tests/OpenEtrm.Rates.Checks/OpenEtrm.Rates.Checks.csproj`) | 103 passed (exit 0). |
+| `uv run --locked ruff check`, `ruff format --range` over the changed blocks, and `uv run --locked ty check --output-format concise`, on `tools/check_fx_workspace.py` | All passed. |
+
+Not run: `tools/check_all.py`, the other C# check suites and argument sets, the
+other pages' browser flows, a new local recording, and any check through hosted
 sign-in.
 
 ## Volatility surface reads under statistics that predate the catalog

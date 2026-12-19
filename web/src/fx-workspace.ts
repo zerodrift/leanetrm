@@ -295,7 +295,7 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
    const payload:Record<string,unknown>={
     tableId,revision:Number(revText),valueDate:valDate.value,
     sourceCurrency:srcCcy.value,targetCurrency:dstCcy.value,
-    ...(modeSel.value==='money'?{amount:val}:{price:val,sourceQuantity:srcQty.value,sourceMultiplier:srcMult.value.trim()||'1',targetQuantity:dstQty.value,targetMultiplier:dstMult.value.trim()||'1'}),
+    ...(modeSel.value==='money'?{amount:val,numericalPolicy:ws.policies.numerical}:{price:val,sourceQuantity:srcQty.value,sourceMultiplier:srcMult.value.trim()||'1',targetQuantity:dstQty.value,targetMultiplier:dstMult.value.trim()||'1'}),
     ...(explicitLegs?{legs:explicitLegs}:{useUniqueSuggestedPath:true}),
     effectiveOn:ws.context.effectiveOn,knownAt:ws.context.knownAt,knowledgeMode:'at',
    };

@@ -340,7 +340,8 @@ the backup taken before the upgrade.
   responses for `POST /api/market-data/curve-grids` and
   `POST /api/market-data/curve-grid-slabs`; re-render the gateway configuration
   when deploying curve-grid write routes.
-- **Dated cash FX requests that select no supported numerical policy (D552).**
+- **Dated cash FX requests that select no supported numerical policy (D552,
+  pending on branch `claude/keen-cray-tr78ky`).**
   `POST /api/fx/dated-cash` requires `numericalPolicy`: a request that leaves it
   out or names it null is refused as malformed (`request_format`, HTTP 400), and
   before projecting anything a request that names any other policy than
@@ -352,6 +353,25 @@ the backup taken before the upgrade.
   read states (`policies.numerical`), as the **Markets → FX markets** page does.
   No migration and nothing stored: dated cash is a read. Every version of the
   page names the policy, so no open page is refused. Prerequisite: none.
+- **FX money conversions that select no supported numerical policy (D552,
+  pending on branch `claude/keen-cray-tr78ky`).**
+  Before reading anything, `POST /api/fx/tables/convert` refuses with
+  `fx_numeric_policy` (HTTP 422) a money conversion (`amount`) that names no
+  `numericalPolicy`, names it null or blank, or names any other policy than
+  `fx_reporting_leaf_half_even_18_v1`; a value that is not a string is refused
+  as malformed (`request_format`, HTTP 400). It no longer translates money under
+  that policy unnamed, and a converted result now states `numericalPolicy`. A
+  unit price conversion (`price`) is exact and takes no policy; one that names a
+  policy is refused with `fx_convert_input`. Name the policy the FX workspace
+  read states (`policies.numerical`) on money conversions only, as the
+  **Markets → FX markets** page now does. The API and page ship in the same
+  release image. A page loaded before the upgrade names no policy: if it is
+  still open when the upgraded API starts, its money conversions are refused
+  until it is reloaded, and its price conversions continue. After a return to
+  an earlier release, a page loaded from this one sends a field the earlier API
+  does not accept, so its money conversions are refused as malformed until it is
+  reloaded. No migration and nothing stored: conversion is a read.
+  Prerequisite: none.
 
 ### ISO FTR / CRR / TCR / TCC obligations (D561, migration 0527)
 

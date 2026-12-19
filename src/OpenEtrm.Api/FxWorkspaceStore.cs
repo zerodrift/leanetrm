@@ -39,6 +39,7 @@ public sealed record FxConvertRequest(
     string SourceCurrency,
     string TargetCurrency,
     string? Amount = null,
+    string? NumericalPolicy = null,
     string? Price = null,
     string? SourceQuantity = null,
     string? SourceMultiplier = null,
@@ -551,6 +552,10 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
         var hasPrice = !string.IsNullOrWhiteSpace(body.Price);
         if (hasAmount == hasPrice)
             throw new MarketDataException("fx_convert_input", "Supply either a money amount or a unit price to convert.");
+        // Translating money rounds under the caller's numerical policy; converting a unit price is exact.
+        var policy = hasAmount ? FxReportingNumerics.Select(body.NumericalPolicy) : null;
+        if (hasPrice && body.NumericalPolicy is not null)
+            throw new MarketDataException("fx_convert_input", "A unit price converts exactly and takes no numerical policy.");
 
         var ctx = await ResolveContext(connection, body.EffectiveOn, body.KnownAt, body.KnowledgeMode, ct);
         await PinnedContext.BindExact(connection, Catalog, ctx, ct);
@@ -610,14 +615,15 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
             extrapolationPolicy = q.ExtrapolationPolicy
         }).ToArray();
 
-        if (hasAmount)
+        if (policy is not null)
         {
             var sourceMoney = ParseMoney(body.Amount, srcCurrency, "fx_convert_input", "amount");
-            var converted = table.ConvertMoney(sourceMoney, dstCurrency, selectedLegs, valueDate, FxReportingNumerics.Policy);
+            var converted = table.ConvertMoney(sourceMoney, dstCurrency, selectedLegs, valueDate, policy);
             return new
             {
                 status = "converted",
                 mode = "money",
+                numericalPolicy = policy,
                 tableId = table.TableId,
                 revision = table.Revision,
                 code = table.Code,
@@ -717,8 +723,7 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
     {
         if (body.Items.IsDefaultOrEmpty || body.Items.Length > 2048 || string.IsNullOrWhiteSpace(body.ReportingCurrency))
             throw new MarketDataException("fx_dated_cash_input", "Supply a reporting currency and between 1 and 2,048 dated cash items.");
-        FxReportingNumerics.Select(body.NumericalPolicy);
-        var policy = body.NumericalPolicy;
+        var policy = FxReportingNumerics.Select(body.NumericalPolicy);
         var ctx = await ResolveContext(connection, body.EffectiveOn, body.KnownAt, body.KnowledgeMode, ct);
         await PinnedContext.BindExact(connection, Catalog, ctx, ct);
         var rawTables = await ReadRawTables(connection, Catalog, ctx.ContextId!.Value, ct);

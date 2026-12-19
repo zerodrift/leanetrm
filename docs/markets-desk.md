@@ -491,7 +491,11 @@ presentation-only workspace over the `/api/fx/*` operations:
 - **Conversion and triangulation calculator:** convert exact money amounts and
   unit prices (`POST /api/fx/tables/convert`) and discover explicit direct or
   triangulated paths (`POST /api/fx/tables/paths`) without inferring rates or
-  defaulting missing pairs.
+  defaulting missing pairs. A unit price converts exactly. On branch
+  `claude/keen-cray-tr78ky` (pending review and merge), a money conversion names
+  the workspace's numerical policy, its result states it, and a price
+  conversion that names one is refused
+  ([numerical policy](fx-reporting-design.md#numerical-policy)).
 - **FX fixings, dated cash projection and currency discount defaults:** record
   observed FX fixings (`POST /api/fx/fixings/record`, `ImportObservations`),
   project dated multi-currency cash (`POST /api/fx/dated-cash`), and govern

@@ -14027,14 +14027,31 @@ malformed (`request_format`, HTTP 400), as for the request's other required
 fields. Before projecting anything, the endpoint refuses with
 `fx_numeric_policy` (HTTP 422) a request that names any other policy than
 `fx_reporting_leaf_half_even_18_v1`, blank or in other letter case included.
-Money conversion through `POST /api/fx/tables/convert` still applies that policy
-without the caller naming it and is listed as open in the
-[plan](plan.md#lifecycle-pl-and-fx-qualification). Every version of the
-**Markets → FX markets** page names the policy the workspace read states, so no
-page is refused. Dated cash is a read: nothing is stored, so there is no
-migration and no replay or retained result to convert. The transition is
-recorded in the
+Every version of the **Markets → FX markets** page names the policy the
+workspace read states, so no page is refused. Dated cash is a read: nothing is
+stored, so there is no migration and no replay or retained result to convert.
+The transition is recorded in the
 [pilot operations guide](hosted-pilot.md#removed-compatibility-entry-points).
+
+Amended 2026-12-19 under D541 (same branch, pending review and merge).
+`POST /api/fx/tables/convert` translated a money amount under
+`fx_reporting_leaf_half_even_18_v1` without the caller naming any policy, and
+its result did not state one. A money conversion now names `numericalPolicy`.
+Before reading anything, a money conversion that names none, null, blank or any
+other policy, in other letter case included, is refused with
+`fx_numeric_policy` (HTTP 422), and a converted result states the policy it
+used; a value that is not a string is refused as malformed (`request_format`,
+HTTP 400). The field is optional in the request because a unit price conversion is
+exact and rounds nothing: one that names a policy is refused with
+`fx_convert_input` rather than read as applying it. The page names the
+workspace's policy on every money conversion and none on a price conversion. A
+page loaded from an earlier release names none, so its money conversions are
+refused until it is reloaded; its price conversions are unaffected. After a
+return to an earlier release, a page loaded from this one sends a field the
+earlier API does not accept, so its money conversions are refused as malformed
+until it is reloaded. Conversion is a read: nothing is stored, migrated or
+replayed. The transition is recorded
+in the [pilot operations guide](hosted-pilot.md#removed-compatibility-entry-points).
 
 
 ## D553 — Positive quote multipliers across regional commodity modules, captured IANA DST gas-day clocks and multi-currency display hygiene

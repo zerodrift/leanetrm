@@ -135,6 +135,17 @@ test('FX workspace renders human labels, backend CSV save, triangulation path ch
  await waitFor(evaluate,"document.querySelector('[data-fx=\"convert-output\"]').textContent.includes('Multiple triangulation paths')");
  await evaluate(`document.querySelector('[data-fx="convert-output"] button').click()`);
  await waitFor(evaluate,"document.querySelector('[data-fx=\"convert-output\"]').textContent.includes('113.636363636363636364 EUR')");
+ const moneyCalls=await evaluate("window.__calls.filter(c=>c.path==='fx/tables/convert').map(c=>c.body.numericalPolicy)");
+ assert.deepEqual(moneyCalls,['fx_reporting_exact_rational_4096_v1','fx_reporting_exact_rational_4096_v1'],'Every money conversion must send the numerical policy the workspace read states');
+ await evaluate(`(()=>{
+  const mode=document.querySelector('[data-fx="convert-mode"]');
+  mode.value='price';mode.dispatchEvent(new Event('change'));
+  document.querySelector('[data-fx="convert-run"]').click();
+ })()`);
+ await waitFor(evaluate,"window.__calls.filter(c=>c.path==='fx/tables/convert').length===3");
+ const priceCall=await evaluate("window.__calls.filter(c=>c.path==='fx/tables/convert')[2].body");
+ assert.equal(priceCall.price,'100');
+ assert.ok(!('numericalPolicy' in priceCall),'A unit price conversion is exact and must send no numerical policy');
 
  // Verify CSV upload posts raw CSV text to backend
  await evaluate(`(()=>{
