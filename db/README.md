@@ -24,8 +24,16 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (555 contiguous migrations on this branch):
+Recent schema groups and their contracts (556 contiguous migrations on this branch):
 
+- [0556](migrations/0556_fx_cash_fixing_at_anchor.sql) admits a second scheduled
+  FX cash fixing policy on `market_data.fx_curves`: `fx_scheduled_final_mid_v2`
+  converts cash with the bundle of the latest scheduled anchor at or before the
+  payment instant, beside `fx_scheduled_final_mid_v1`, which waits for the
+  scheduled release. No row is rewritten; a sealed definition keeps the policy
+  it was sealed with. The migration takes the write epoch, the shared advisory
+  lock and then the table, the order the FX operations use (D610,
+  `-- module: core`).
 - [0555](migrations/0555_document_register.sql) adds the document register,
   per-kind document authority, recorded downloads, and transaction-bound
   malware-scan receipts over the agreement file store (D607, `-- module: core`).
