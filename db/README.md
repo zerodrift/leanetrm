@@ -24,8 +24,14 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (555 contiguous migrations on this branch):
+Recent schema groups and their contracts (556 contiguous migrations on this branch):
 
+- [0556](migrations/0556_fx_fixing_corrections.sql) replaces
+  `security.record_fx_fixing` so an FX fixing correction can be recorded: 0520
+  held the corrected observation in a variable named like an observations
+  column, and PL/pgSQL refused every correction as ambiguous. Inputs, outcomes,
+  stored commands and authorization are unchanged; it replaces only the exact
+  function 0520 installed (D552, `-- module: core`).
 - [0555](migrations/0555_document_register.sql) adds the document register,
   per-kind document authority, recorded downloads, and transaction-bound
   malware-scan receipts over the agreement file store (D607, `-- module: core`).

@@ -4,17 +4,23 @@ import time
 from collections.abc import Callable
 from decimal import Decimal
 from fractions import Fraction
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 from uuid import uuid4
 
 from preview_client import PreviewClient, initial_frame
+from preview_fixture import fixture as preview_fixture
 from preview_fixture import futures_brokers, trade_booking
 from synthetic_side_calendars import all_dates_policy
 
 
 def prepare(market: str, manifest: dict[str, Any]) -> str:
-    """Inject synthetic EUR/GBP/CAD currencies, an alternate USD rate curve, and a synthetic EUR gas forward curve."""
+    """Inject the synthetic market definitions the FX workspace checks need.
+
+    These are EUR/GBP/CAD currencies, an alternate USD rate curve, a synthetic EUR gas forward curve, and a synthetic
+    EUR/USD covered interest parity FX curve with its EUR rate curve and spot fixing series.
+    """
     catalog = manifest["catalogId"]
     def_rev = manifest["revisionId"]
     ref_cat = manifest["referenceCatalogId"]
@@ -40,6 +46,8 @@ def prepare(market: str, manifest: dict[str, Any]) -> str:
         f"WHERE (p.catalog_id,p.revision_id,p.code)=({ref_pair},'test_price');\n"
         "INSERT INTO ref_data.settlement_targets(catalog_id,revision_id,code,kind,index_a_code,index_b_code) "
         f"VALUES ({ref_pair},'test_eur_gas_target','index','test_eur_gas_index',NULL);\n"
+        # An FX spot fixing is a strictly positive dimensionless rate.
+        f"INSERT INTO ref_data.value_specifications VALUES ({ref_pair},'test_fx_rate','dimensionless',NULL,NULL,0.000001,1000);\n"
     )
     from rate_curve_fixture import dated_curve
 
@@ -61,6 +69,31 @@ def prepare(market: str, manifest: dict[str, Any]) -> str:
         "'forward','2021-01-01','2021-02-01','2020-12-29 20:00:00+00',NULL);\n"
         f"INSERT INTO market_data.curve_members VALUES ('{catalog}','{def_rev}','eur_gas_forward','{eur_cid}',0);\n"
         f"INSERT INTO market_data.series VALUES ('{catalog}','{def_rev}','{eur_sid}','eur_gas_forward_jan21',{ref_pair},'{eur_cid}','test_eur_gas_outright',NULL);\n"
+    )
+    eur_rate_pillars = ["2021-01-18", "2021-06-18", "2021-12-18"]
+    eur_rate_series = [f"90000000-0000-0000-0000-00000000091{i}" for i in range(3)]
+    eur_rate_series_sql = "\n".join(
+        f"INSERT INTO market_data.series VALUES('{catalog}','{def_rev}','{sid}','zero_rate_eur_{i}',{ref_pair},NULL,NULL,'test_zero_rate');"
+        for i, sid in enumerate(eur_rate_series)
+    )
+    # A synthetic EUR/USD covered interest parity curve: London 16:00 fixings
+    # released at 16:05, spot two London business days on, settled on New York days.
+    # The discount-default upgrade check (tools/check_discount_default_upgrade.py) loads this
+    # fixture into schemas that predate FX curves (0462).
+    fx_spot_series = "90000000-0000-0000-0000-000000000960"
+    fx_curve_sql = (
+        f"INSERT INTO market_data.series VALUES('{catalog}','{def_rev}','{fx_spot_series}','fx_eur_usd_spot',{ref_pair},NULL,NULL,'test_fx_rate');\n"
+        "DO $fx_curve$ BEGIN IF to_regclass('market_data.fx_curves') IS NOT NULL THEN\n"
+        "INSERT INTO market_data.fx_curves(catalog_id,revision_id,code,reference_catalog_id,reference_revision_id,"
+        "base_currency_code,quote_currency_code,spot_series_id,source_code,base_rate_curve_code,quote_rate_curve_code,"
+        "publication_calendar_code,counting_calendar_code,value_calendar_code,source_clock_code,settlement_clock_code,"
+        "anchor_time,release_time,settlement_time,spot_lag,basis_policy,bundle_policy,fixing_policy,carry_policy,"
+        f"settlement_policy,date_policy) VALUES ('{catalog}','{def_rev}','fx_eur_usd',{ref_pair},'eur','usd',"
+        f"'{fx_spot_series}','fixture','interest_rates_eur','interest_rates','test_london_days','test_london_days',"
+        "'test_new_york_days','test_london_clock','test_new_york_clock','16:00','16:05','17:00',2,"
+        "'fx_zero_basis_covered_interest_parity_v1','fx_same_anchor_bundle_v1','fx_scheduled_final_mid_v1',"
+        "'fx_scheduled_gap_frozen_curves_v1','fx_local_days_usd_value_date_v1','fx_source_local_date_explicit_spot_time_v1');\n"
+        "END IF; END $fx_curve$;\n"
     )
     eur_obs_sql = (
         f"\nINSERT INTO market_data.observations VALUES ('{catalog}','{eur_oid}','{def_rev}','{eur_sid}',{ref_pair},"
@@ -90,7 +123,23 @@ def prepare(market: str, manifest: dict[str, Any]) -> str:
             named=True,
         )
         + "\n"
+        + eur_rate_series_sql
+        + "\n"
+        + dated_curve(
+            catalog,
+            def_rev,
+            ref_pair,
+            "interest_rates_eur",
+            "Synthetic EUR rates",
+            eur_rate_pillars,
+            eur_rate_series,
+            currency="eur",
+            source="fixture",
+            interest_rate=None,
+        )
+        + "\n"
         + eur_curve_sql
+        + fx_curve_sql
     )
     assert "UPDATE ref_data.revisions SET" in market
     assert "UPDATE market_data.revisions SET" in market
@@ -108,6 +157,132 @@ def prepare(market: str, manifest: dict[str, Any]) -> str:
         head, sep, tail = market.rpartition("COMMIT;")
         return head + eur_obs_sql + sep + tail
     return market + eur_obs_sql
+
+
+def fixture(root: Path) -> tuple[str, str, str, dict[str, Any]]:
+    """Return the standard synthetic preview fixture with this check's FX definitions, for the FX markets recording."""
+    reference, market, access, manifest = preview_fixture(root)
+    return reference, prepare(market, manifest), access, manifest
+
+
+# Each FX write, as the workspace read names it, and the endpoint that performs it.
+FX_WRITE_ENDPOINTS = {
+    "canWriteTables": "fx/tables/save",
+    "canImportFixings": "fx/fixings/record",
+    "canSealDefaults": "fx/currency-discount-defaults",
+}
+
+
+def stated_writes(held: set[str]) -> dict[str, bool]:
+    """Return the write flags a workspace read states to a person who holds only the given FX writes."""
+    return {flag: flag in held for flag in FX_WRITE_ENDPOINTS}
+
+
+def check_stated_writes(
+    person: PreviewClient,
+    workspace_read: str,
+    held: set[str],
+    requests: dict[str, dict[str, Any]],
+) -> None:
+    """Check a person's workspace read states the FX writes they hold, and each other endpoint denies them access.
+
+    Args:
+        person: The signed-in demo person.
+        workspace_read: The current-knowledge workspace read path.
+        held: The workspace flags of the FX writes the person's seeded role holds.
+        requests: A well-formed request for each write, by workspace flag.
+    """
+    stated = person.call(workspace_read)["permissions"]
+    assert stated == stated_writes(held), (held, stated)
+    for flag, endpoint in FX_WRITE_ENDPOINTS.items():
+        if flag not in held:
+            refusal = person.call(endpoint, requests[flag], expected=403)
+            assert refusal["code"] == "access_denied", (endpoint, refusal)
+
+
+def check_fixing_release(
+    editor: PreviewClient,
+    viewer: PreviewClient,
+    workspace_read: str,
+    body: dict[str, Any],
+) -> None:
+    """Check the editor records the fixing release the others were refused, and that its correction is a revision (D238, D375).
+
+    Args:
+        editor: The demo person who may import observations.
+        viewer: A demo person who may only read market data.
+        workspace_read: The current-knowledge workspace read path.
+        body: A first release of the synthetic EUR/USD fixing.
+    """
+    unknown_curve = editor.call(
+        "fx/fixings/record",
+        {**body, "requestId": str(uuid4()), "curveCode": "fx_unknown"},
+        expected=403,
+    )
+    assert unknown_curve["code"] == "fx_fixing_source", unknown_curve
+    first = editor.call("fx/fixings/record", body)
+    assert first["changed"] is True and first["value"] == "1.2", first
+    assert first["firstObservationId"] == first["observationId"], first
+    assert first["correctsObservationId"] is None, first
+    assert editor.call("fx/fixings/record", body) == first
+    conflict = editor.call("fx/fixings/record", {**body, "value": "1.21"}, expected=409)
+    assert conflict["code"] == "fx_fixing_request_conflict", conflict
+
+    def fixings(path: str) -> list[tuple[str, str]]:
+        """Return the curve's listed fixings, latest first, as (observation, value)."""
+        (curve,) = [
+            c for c in viewer.call(path)["fxCurves"] if c["code"] == body["curveCode"]
+        ]
+        return [(f["observationId"], f["value"]) for f in curve["fixings"]]
+
+    restated = editor.call(
+        "fx/fixings/record",
+        {**body, "requestId": str(uuid4()), "value": "1.25"},
+        expected=409,
+    )
+    assert restated["code"] == "fx_fixing_conflict", restated
+    assert fixings(workspace_read) == [(first["observationId"], "1.2")]
+    # This read's knowledge time follows the first fixing and precedes the correction sent after it.
+    before_correction = viewer.call(workspace_read)["context"]["knownAt"]
+    correction_body = {
+        **body,
+        "value": "1.21",
+        "sourceRevisionId": "2",
+        "correctsObservationId": first["observationId"],
+    }
+    correction = editor.call(
+        "fx/fixings/record", {**correction_body, "requestId": str(uuid4())}
+    )
+    assert correction["changed"] is True, correction
+    assert correction["firstObservationId"] == first["observationId"], correction
+    assert correction["correctsObservationId"] == first["observationId"], correction
+    listed = [(correction["observationId"], "1.21"), (first["observationId"], "1.2")]
+    assert fixings(workspace_read) == listed
+    resent = str(uuid4())
+    again = editor.call("fx/fixings/record", {**correction_body, "requestId": resent})
+    assert again == {**correction, "changed": False, "requestId": resent}, again
+    other_event = editor.call(
+        "fx/fixings/record",
+        {
+            **correction_body,
+            "requestId": str(uuid4()),
+            "sourceEventId": "synthetic-fixing-2020-12-18-other",
+        },
+        expected=422,
+    )
+    assert other_event["code"] == "fx_fixing_lineage", other_event
+    assert fixings(workspace_read) == listed
+    cutoff = (
+        f"{workspace_read}&knowledgeMode=at&knownAt={quote(before_correction, safe='')}"
+    )
+    assert fixings(cutoff) == [(first["observationId"], "1.2")]
+    print(
+        "PASS FX fixing release: the editor records, replays and corrects the synthetic EUR/USD fixing; the correction is a "
+        "new revision of the same release, unseen at an earlier knowledge cutoff; the same fact under a new request "
+        "returns it unchanged; an unknown curve, another value for the same source revision and a correction naming "
+        "another source event are refused",
+        flush=True,
+    )
 
 
 def run_checks(
@@ -138,26 +313,7 @@ def run_checks(
 
     # 1. Workspace discovery & RBAC boundaries.
     v_ws = viewer.call(f"fx/workspace?snapshotId={snap_id}")
-    assert v_ws["permissions"] == {
-        "canWriteTables": False,
-        "canImportFixings": False,
-        "canSealDefaults": False,
-    }, v_ws["permissions"]
     assert {c["code"] for c in v_ws["currencies"]} >= {"usd", "eur", "gbp", "cad"}
-
-    e_ws = editor.call(f"fx/workspace?snapshotId={snap_id}")
-    assert e_ws["permissions"] == {
-        "canWriteTables": True,
-        "canImportFixings": True,
-        "canSealDefaults": False,
-    }, f"Expected editor write permissions in working view, got {e_ws['permissions']}"
-
-    a_ws = approver.call(f"fx/workspace?snapshotId={snap_id}")
-    assert a_ws["permissions"] == {
-        "canWriteTables": False,
-        "canImportFixings": False,
-        "canSealDefaults": True,
-    }, f"Expected approver seal permission in working view, got {a_ws['permissions']}"
 
     entries_rev1 = [
         {
@@ -204,10 +360,44 @@ def run_checks(
         "reason": "Initial live HTTP desk FX table",
         "entries": entries_rev1,
     }
-    viewer.call("fx/tables/save", save_body, expected=403)
+    # The seeded roles: the editor writes definitions and imports observations, the approver seals, the viewer reads.
+    write_requests = {
+        "canWriteTables": save_body,
+        "canImportFixings": {
+            "requestId": str(uuid4()),
+            "definitionRevisionId": def_rev,
+            "curveCode": "fx_eur_usd",
+            "anchorAt": "2020-12-18T16:00:00Z",
+            "publishedAt": "2020-12-18T16:05:00Z",
+            "value": "1.20",
+            "sourceEventId": "synthetic-fixing-2020-12-18",
+            "sourceRevisionId": "1",
+        },
+        "canSealDefaults": {
+            "requestId": str(uuid4()),
+            "definitionRevisionId": def_rev,
+            "currencyCode": "usd",
+            "curveCode": "interest_rates_alt",
+            "effectiveAt": "2020-12-18T16:00:00Z",
+        },
+    }
+    writers = (
+        (editor, {"canWriteTables", "canImportFixings"}),
+        (approver, {"canSealDefaults"}),
+    )
+    for person, held in ((viewer, set()), *writers):
+        check_stated_writes(
+            person, f"fx/workspace?snapshotId={snap_id}", held, write_requests
+        )
     print(
-        "PASS FX workspace RBAC: viewer denied table write (403) and sees read-only permissions",
+        "PASS FX workspace RBAC: each person's read states the FX writes they hold and every other write endpoint denies them access (403)",
         flush=True,
+    )
+    check_fixing_release(
+        editor,
+        viewer,
+        f"fx/workspace?snapshotId={snap_id}",
+        write_requests["canImportFixings"],
     )
 
     # 2. Save Rev 1 (JSON), D238 replay, 409 request conflict, 422 duplicate inverse pair, CSV upload, Rev 2 & D375 cutoff.
@@ -779,14 +969,7 @@ def run_checks(
     )
 
     # 5. Currency discount default governance over HTTP.
-    dd_body = {
-        "requestId": str(uuid4()),
-        "definitionRevisionId": def_rev,
-        "currencyCode": "usd",
-        "curveCode": "interest_rates_alt",
-        "effectiveAt": "2020-12-18T16:00:00Z",
-    }
-    editor.call("fx/currency-discount-defaults", dd_body, expected=403)
+    dd_body = write_requests["canSealDefaults"]
     dd_saved = approver.call("fx/currency-discount-defaults", dd_body)
     assert (
         dd_saved["changed"] is True and dd_saved["curveCode"] == "interest_rates_alt"
@@ -806,7 +989,7 @@ def run_checks(
         dd_revert["changed"] is True and dd_revert["curveCode"] == "interest_rates"
     ), dd_revert
     print(
-        "PASS FX currency discount default HTTP: 403 without SealMarketDefinitions, D238 replay, 409 conflict and revert",
+        "PASS FX currency discount default HTTP: the approver's save, D238 replay, 409 conflict and revert",
         flush=True,
     )
 
